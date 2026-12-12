@@ -22,6 +22,7 @@ import type {
   MessageReference,
   ToolActivity,
 } from "../../types/message";
+import { THINKING_WORD_INTERVAL_MS, thinkingWord } from "./thinkingWords";
 import styles from "./ChatStreamRenderer.module.css";
 
 interface ChatStreamRendererProps {
@@ -293,6 +294,16 @@ function ToolActivityList({ activities, debug }: { activities: ToolActivity[]; d
   );
 }
 
+/** The wait indicator: a rotating word, never the backend's progress text. */
+function ThinkingWord() {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((current) => current + 1), THINKING_WORD_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return <>{thinkingWord(tick)}…</>;
+}
+
 export function ChatStreamRenderer({
   messages,
   streamingContent,
@@ -346,7 +357,7 @@ export function ChatStreamRenderer({
               {statusMessage && (
                 <div className={styles.status} role="status">
                   <Loader2 className={styles.smallSpinner} />
-                  {statusMessage}
+                  <ThinkingWord />
                 </div>
               )}
               {extraNode}
