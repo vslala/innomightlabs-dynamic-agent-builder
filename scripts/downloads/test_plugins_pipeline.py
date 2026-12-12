@@ -112,7 +112,7 @@ class PluginsPipelineTests(unittest.TestCase):
         self.assertIn(f"{SLUG}/assets/js/chat.js", actual)
         self.assertIn(f"{SLUG}/uninstall.php", actual)
         readme = (self.output / build["readme_local_name"]).read_text()
-        self.assertTrue(readme.startswith("# Innomight AI Search\n"))
+        self.assertTrue(readme.startswith("# InnomightLabs AI\n"))
         self.assertIn("## Description\n", readme)
         self.assertIn("### Do I need an Innomight Labs account?\n", readme)
         self.assertIn("https://innomightlabs.com/", readme)
