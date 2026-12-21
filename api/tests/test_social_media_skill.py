@@ -66,9 +66,9 @@ async def publish(text: str = "Hello LinkedIn", ctx: dict | None = None, **argum
     return await actions.publish({"text": text, **arguments}, {}, ctx or context())
 
 
-def test_the_skill_is_in_the_catalog_with_its_four_actions():
+def test_the_skill_is_in_the_catalog_with_its_five_actions():
     manifest = get_skill_registry().get("social_media").manifest
-    assert [action.name for action in manifest.actions] == ["accounts", "check", "recent_posts", "publish"]
+    assert [action.name for action in manifest.actions] == ["accounts", "check", "recent_posts", "analytics", "post_analytics", "publish"]
     assert manifest.owner_only
 
 
@@ -287,3 +287,135 @@ async def test_a_sign_in_facebook_refuses_while_reading_asks_for_a_reconnect(dyn
     with pytest.raises(ValueError, match="no longer accepts"):
         await actions.recent_posts({"social_account_id": page.social_account_id}, {}, context())
     assert SocialAccountRepository().get(ACCOUNT_ID, page.social_account_id).status == SocialAccountStatus.NEEDS_RECONNECT
+
+
+@pytest.fixture
+def linkedin_page(monkeypatch):
+    from src.connectors.social.networks.linkedin_pages import LinkedInPagesNetwork
+    from tests.test_connectors_social_linkedin_pages import FakeLinkedIn
+
+    fake = FakeLinkedIn()
+    monkeypatch.setattr(networks, "NETWORKS", (LinkedInNetwork(), LinkedInPagesNetwork(transport=httpx.MockTransport(fake))))
+    monkeypatch.setattr(settings, "social_apps", {"linked_in": SocialAppCredentials("id", "secret"),
+                                                  "linked_in_pages": SocialAppCredentials("pages-id", "pages-secret")})
+    return fake
+
+
+def connect_linkedin_page() -> SocialAccount:
+    return SocialAccountRepository().connect(SocialAccount(
+        account_id=ACCOUNT_ID, network="linkedin_page", external_id="111", handle="@acme", display_name="Acme",
+        encrypted_credentials=encrypt(json.dumps(
+            {"access_token": "page-token", "author_urn": "urn:li:organization:111", "role": "ADMINISTRATOR"})),
+        connected_by=user_id_for(TEST_USER_EMAIL),
+    ))
+
+
+@pytest.mark.asyncio
+async def test_analytics_reads_a_linkedin_pages_performance_with_the_window_clamped(dynamodb_table, linkedin_page):
+    page = connect_linkedin_page()
+    described = {account["network"]: account for account in (await actions.accounts({}, {}, context()))["accounts"]}
+    assert described["linkedin_page"]["reads_analytics"] is True
+
+    result = await actions.analytics({"social_account_id": page.social_account_id, "days": 5000}, {}, context())
+
+    assert result["supported"] is True and result["days"] == 365 and result["handle"] == "@acme"
+    assert result["metrics"]["followers"] == 1234 and result["metrics"]["impressions"] == 150
+    assert result["metrics"]["page_views"] == 40
+    assert "page-token" not in json.dumps(result)
+
+
+@pytest.mark.asyncio
+async def test_analytics_says_when_a_network_cannot_read_it(dynamodb_table, linkedin_page):
+    member = connect()
+    result = await actions.analytics({"social_account_id": member.social_account_id}, {}, context())
+    assert result == {"supported": False, "reason": "LinkedIn doesn't let apps read analytics"}
+
+
+@pytest.mark.asyncio
+async def test_analytics_a_refused_sign_in_asks_for_a_reconnect(dynamodb_table, linkedin_page):
+    page = connect_linkedin_page()
+    linkedin_page.statistics_status = 401
+    with pytest.raises(ValueError, match="no longer accepts"):
+        await actions.analytics({"social_account_id": page.social_account_id}, {}, context())
+    assert SocialAccountRepository().get(ACCOUNT_ID, page.social_account_id).status == SocialAccountStatus.NEEDS_RECONNECT
+
+
+@pytest.mark.asyncio
+async def test_analytics_rejects_a_days_that_is_not_a_number(dynamodb_table, linkedin_page):
+    page = connect_linkedin_page()
+    with pytest.raises(ValueError, match="whole number"):
+        await actions.analytics({"social_account_id": page.social_account_id, "days": "last week"}, {}, context())
+
+
+@pytest.mark.asyncio
+async def test_analytics_names_only_the_metrics_asked_for_and_lists_the_rest(dynamodb_table, linkedin_page):
+    page = connect_linkedin_page()
+    result = await actions.analytics(
+        {"social_account_id": page.social_account_id, "metrics": ["impressions", "clicks"]}, {}, context())
+
+    assert result["metrics"] == {"impressions": 150, "clicks": 10}
+    assert "page_views" in result["available"] and "daily" not in result
+
+
+@pytest.mark.asyncio
+async def test_analytics_daily_rows_carry_the_columns_once(dynamodb_table, linkedin_page):
+    page = connect_linkedin_page()
+    result = await actions.analytics(
+        {"social_account_id": page.social_account_id, "metrics": ["impressions"], "daily": True}, {}, context())
+
+    assert result["daily"] == {"columns": ["date", "impressions"], "rows": [["2026-12-01", 100], ["2026-12-02", 50]]}
+    assert result["trend"] == {} and "at least 5 days" in result["note"], "two days are too few for a trend"
+
+
+@pytest.mark.asyncio
+async def test_analytics_refuses_a_metric_the_account_did_not_report(dynamodb_table, linkedin_page):
+    page = connect_linkedin_page()
+    with pytest.raises(ValueError, match="Not reported for this account: reach"):
+        await actions.analytics({"social_account_id": page.social_account_id, "metrics": ["reach"]}, {}, context())
+
+
+@pytest.mark.asyncio
+async def test_post_analytics_ranks_the_posts_by_what_was_asked(dynamodb_table, linkedin_page):
+    page = connect_linkedin_page()
+    described = {account["network"]: account for account in (await actions.accounts({}, {}, context()))["accounts"]}
+    assert described["linkedin_page"]["reads_post_analytics"] is True
+
+    by_rate = await actions.post_analytics({"social_account_id": page.social_account_id}, {}, context())
+    by_clicks = await actions.post_analytics({"social_account_id": page.social_account_id, "rank_by": "clicks"}, {}, context())
+
+    assert by_rate["ranked_by"] == "engagement_rate"
+    assert [post["url"].rsplit("/", 1)[1] for post in by_rate["posts"]] == ["urn:li:share:1", "urn:li:share:2"]
+    assert by_rate["posts"][0]["metrics"]["likes"] == 8 and by_rate["posts"][0]["posted_at"].startswith("2025-")
+    assert [post["metrics"]["clicks"] for post in by_clicks["posts"]] == [10, 1]
+    with pytest.raises(ValueError, match="rank_by"):
+        await actions.post_analytics({"social_account_id": page.social_account_id, "rank_by": "vibes"}, {}, context())
+
+
+@pytest.mark.asyncio
+async def test_post_analytics_says_when_a_network_cannot_read_it(dynamodb_table, linkedin_page):
+    member = connect()
+    result = await actions.post_analytics({"social_account_id": member.social_account_id}, {}, context())
+    assert result["supported"] is False and result["posts"] == []
+
+
+@pytest.mark.asyncio
+async def test_post_analytics_keeps_only_posts_inside_the_window_and_says_whether_the_limit_cut_it_short(
+        dynamodb_table, linkedin_page, monkeypatch):
+    class Dec_1_2025(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2025, 12, 1, tzinfo=tz)
+
+    monkeypatch.setattr(actions, "datetime", Dec_1_2025)
+    page = connect_linkedin_page()
+    arguments = {"social_account_id": page.social_account_id}
+
+    # The fake page's posts went out on 2025-11-24 and 2025-11-12 (the first being 7 days before "now")
+    week = await actions.post_analytics({**arguments, "days": 10}, {}, context())
+    assert [post["url"].rsplit("/", 1)[1] for post in week["posts"]] == ["urn:li:share:1"]
+    assert week["covers_window"] is True, "an older post was reached, so nothing in the window is missing"
+
+    # Every post fetched is inside the window and the limit was 2: older ones may be past it
+    capped = await actions.post_analytics({**arguments, "days": 365, "limit": 2}, {}, context())
+    assert capped["covers_window"] is False
+    assert "covers_window" not in await actions.post_analytics(arguments, {}, context())

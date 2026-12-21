@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -153,11 +154,7 @@ class LinkedInNetwork:
     async def publish(self, credentials: dict[str, Any], post: PreparedPost) -> PublishedPost:
         #: Who the post is by: the member, or a page they administer (which stores `author_urn`)
         author = str(credentials.get("author_urn") or credentials["person_urn"])
-        headers = {
-            "Authorization": f"Bearer {credentials['access_token']}",
-            "LinkedIn-Version": API_VERSION,
-            "X-Restli-Protocol-Version": "2.0.0",
-        }
+        headers = _headers(str(credentials["access_token"]))
         body: dict[str, Any] = {
             "author": author,
             "commentary": escape_commentary(post.text),
@@ -240,6 +237,15 @@ class LinkedInNetwork:
         return app
 
 
+def _headers(access_token: str) -> dict[str, str]:
+    """Every versioned LinkedIn call carries the same three headers."""
+    return {
+        "Authorization": f"Bearer {access_token}",
+        "LinkedIn-Version": API_VERSION,
+        "X-Restli-Protocol-Version": "2.0.0",
+    }
+
+
 def _json(response: httpx.Response) -> dict[str, Any]:
     try:
         body = response.json()
@@ -255,6 +261,11 @@ def _expiry(tokens: dict[str, Any]) -> datetime:
 
 def escape_commentary(text: str) -> str:
     return "".join(f"\\{char}" if char in RESERVED else char for char in text)
+
+
+def unescape_commentary(text: str) -> str:
+    """The post as the person wrote it: LinkedIn hands back the backslashes `escape_commentary` added."""
+    return re.sub(f"\\\\([{re.escape(RESERVED)}])", r"\1", text)
 
 
 def _content(images: list[dict[str, str]]) -> dict[str, Any]:

@@ -1,21 +1,39 @@
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4, uuid5, NAMESPACE_URL
 
 from src.connectors.social.models import SocialAccount
 from src.connectors.social.networks import network_for
-from src.connectors.social.networks.base import PublishError, PublishErrorKind
+from src.connectors.social.networks.base import (
+    AnalyticsReader,
+    PostAnalyticsReader,
+    PostPerformance,
+    PublishError,
+    PublishErrorKind,
+    RecentPost,
+    SocialNetwork,
+)
 from src.connectors.social.publisher import PublishRequest, SocialPublisher
 from src.connectors.social.repository import SocialAccountRepository
 from src.consent.preview import FieldsBlock, ImagesBlock, PreviewField, PreviewImage, PreviewTarget, TargetsBlock, TextBlock
 from src.skills.runtime_context import account_of
 
+from .analytics_view import shape
 from .documents import resolve_document
 from .images import load_images, resolve_images
 
+ANALYTICS_DEFAULT_DAYS = 28
+#: LinkedIn's share statistics only go back a rolling year; a longer window would silently under-report
+ANALYTICS_MAX_DAYS = 365
 RECENT_POSTS_DEFAULT = 10
 RECENT_POSTS_MAX = 25
+POST_ANALYTICS_MAX = 50
+POST_RANKINGS = ("engagement_rate", "impressions", "clicks", "likes", "comments", "shares")
+POST_RANKING_DEFAULT = "engagement_rate"
 #: Per post, so ten long posts can't flood the agent's context
 RECENT_POST_TEXT_MAX = 2000
 
@@ -59,24 +77,99 @@ async def publish(arguments: dict[str, Any], config: dict[str, Any], context: di
 async def recent_posts(arguments: dict[str, Any], config: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
     """The account's own newest posts, so the agent doesn't repeat itself. Read-only, so it asks no consent."""
     del config
-    account = SocialAccountRepository().get(account_of(context), str(arguments.get("social_account_id") or ""))
-    if account is None:
-        raise ValueError("No connected social account with that social_account_id. Call accounts for the ids.")
-    network = network_for(account.network)
+    account, network = _account_and_network(arguments, context)
     if not network.reads_posts:
         return {"supported": False, "posts": [], "reason": f"{network.display_name} doesn't let apps read posts"}
     limit = max(1, min(int(arguments.get("limit") or RECENT_POSTS_DEFAULT), RECENT_POSTS_MAX))
+    posts = await _read(account, network, lambda credentials: network.recent_posts(credentials, limit))
+    return {"supported": True, "posts": [_described(post) for post in posts]}
+
+
+async def post_analytics(arguments: dict[str, Any], config: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    """How each of an account's newest posts performed, best first, so the agent can tell which worked. Read-only."""
+    del config
+    account, network = _account_and_network(arguments, context)
+    if not isinstance(network, PostAnalyticsReader):
+        return {"supported": False, "posts": [], "reason": f"{network.display_name} doesn't let apps read post analytics"}
+    rank_by = str(arguments.get("rank_by") or POST_RANKING_DEFAULT)
+    if rank_by not in POST_RANKINGS:
+        raise ValueError(f"rank_by must be one of: {', '.join(POST_RANKINGS)}")
+    limit = max(1, min(int(arguments.get("limit") or RECENT_POSTS_DEFAULT), POST_ANALYTICS_MAX))
+    performed = await _read(account, network, lambda credentials: network.post_analytics(credentials, limit))
+    window = _window(arguments, performed, limit)
+    performed = window.posts
+    # A post that didn't report the ranking metric goes last, not first
+    ranked = sorted(performed, key=lambda item: (getattr(item, rank_by) is None, -(getattr(item, rank_by) or 0)))
+    return {"supported": True, "ranked_by": rank_by, **window.coverage,
+            "posts": [{**_described(item.post), "metrics": item.reported()} for item in ranked]}
+
+
+@dataclass(frozen=True)
+class PostWindow:
+    """The posts that fall inside the days asked for, and whether the limit left any out."""
+
+    posts: list[PostPerformance]
+    #: Empty when no window was asked for; otherwise `covers_window`, false when the limit stopped before its start
+    coverage: dict[str, bool]
+
+
+def _window(arguments: dict[str, Any], performed: list[PostPerformance], limit: int) -> PostWindow:
+    if not arguments.get("days"):
+        return PostWindow(performed, {})
+    cutoff = datetime.now(UTC) - timedelta(days=_days(arguments))
+    inside = [item for item in performed if item.post.posted_at >= cutoff]
+    # Newest first: if every post fetched is inside the window, older ones in it may be past the limit
+    return PostWindow(inside, {"covers_window": len(performed) < limit or len(inside) < len(performed)})
+
+
+def _described(post: RecentPost) -> dict[str, Any]:
+    return {"posted_at": post.posted_at.isoformat(), "text": post.text[:RECENT_POST_TEXT_MAX], "url": post.url,
+            "media": post.media}
+
+
+def _account_and_network(arguments: dict[str, Any], context: dict[str, Any]) -> tuple[SocialAccount, SocialNetwork]:
+    account = SocialAccountRepository().get(account_of(context), str(arguments.get("social_account_id") or ""))
+    if account is None:
+        raise ValueError("No connected social account with that social_account_id. Call accounts for the ids.")
+    return account, network_for(account.network)
+
+
+async def _read[T](account: SocialAccount, network: SocialNetwork, read: Callable[[dict[str, Any]], Awaitable[T]]) -> T:
+    """Run a read with the account's fresh credentials; a refused sign-in marks the account for reconnecting."""
     try:
-        posts = await network.recent_posts(await SocialPublisher().fresh(account, network), limit)
+        return await read(await SocialPublisher().fresh(account, network))
     except PublishError as error:
         if error.kind == PublishErrorKind.AUTH:
             SocialAccountRepository().mark_needs_reconnect(account, str(error))
         raise ValueError(str(error)) from error
-    return {"supported": True, "posts": [
-        {"posted_at": post.posted_at.isoformat(), "text": post.text[:RECENT_POST_TEXT_MAX], "url": post.url,
-         "media": post.media}
-        for post in posts
-    ]}
+
+
+async def analytics(arguments: dict[str, Any], config: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    """How one connected account performed, so the agent can measure what it posted. Read-only, so no consent."""
+    del config
+    account, network = _account_and_network(arguments, context)
+    if not isinstance(network, AnalyticsReader):
+        return {"supported": False, "reason": f"{network.display_name} doesn't let apps read analytics"}
+    result = await _read(account, network, lambda credentials: network.analytics(credentials, _days(arguments)))
+    shaped = shape(result, _metrics(arguments), bool(arguments.get("daily")))
+    return {"supported": True, "network": account.network, "handle": account.handle, "days": result.days, **shaped}
+
+
+def _metrics(arguments: dict[str, Any]) -> list[str] | None:
+    named = arguments.get("metrics")
+    if not named:
+        return None
+    if not isinstance(named, list) or not all(isinstance(name, str) for name in named):
+        raise ValueError("metrics must be a list of metric names")
+    return named
+
+
+def _days(arguments: dict[str, Any]) -> int:
+    try:
+        requested = int(arguments.get("days") or ANALYTICS_DEFAULT_DAYS)
+    except (TypeError, ValueError):
+        raise ValueError("days must be a whole number of days") from None
+    return max(1, min(requested, ANALYTICS_MAX_DAYS))
 
 
 async def publish_preview(arguments: dict[str, Any], config: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
@@ -143,5 +236,7 @@ def _describe(account: SocialAccount) -> dict[str, Any]:
         "requires_image": network.limits.requires_image,
         "document_formats": [suffix[1:] for suffix in network.limits.documents.formats] if network.limits.documents else [],
         "reads_posts": network.reads_posts,
+        "reads_analytics": isinstance(network, AnalyticsReader),
+        "reads_post_analytics": isinstance(network, PostAnalyticsReader),
         **({"token_expires_at": account.token_expires_at.isoformat()} if account.token_expires_at else {}),
     }

@@ -4,10 +4,10 @@ protocol, so a new network is one file in this folder and one line in `networks/
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, fields
+from datetime import date, datetime
 from enum import Enum
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 
 class ConnectError(Exception):
@@ -142,6 +142,63 @@ class RecentPost:
 
 
 @dataclass(frozen=True)
+class DailyMetrics:
+    """One day of an account's performance: only what the network reported for that day, by metric name."""
+
+    day: date
+    values: dict[str, int | float]
+
+
+@dataclass(frozen=True)
+class AccountAnalytics:
+    """How an account performed over a window, as `analytics` reads it back.
+
+    These are the metrics networks share. A network that reports more subclasses this with its own fields (see
+    `LinkedInPageAnalytics`). A field is None when the network didn't report it, never a made-up zero.
+    """
+
+    #: Days the window covers, ending today
+    days: int
+    #: Followers right now (not windowed)
+    followers: int | None = None
+    followers_gained: int | None = None
+    impressions: int | None = None
+    clicks: int | None = None
+    likes: int | None = None
+    comments: int | None = None
+    shares: int | None = None
+    #: Engagements per impression over the window, as a fraction
+    engagement_rate: float | None = None
+    #: The same metrics (not followers) day by day, oldest first, for a network that reports them daily
+    daily: tuple[DailyMetrics, ...] = ()
+
+    def reported(self) -> dict[str, int | float]:
+        """The metrics the network reported, by name, for the agent to read: a missing one stays missing."""
+        return {field.name: value for field in fields(self)
+                if field.name not in ("days", "daily") and (value := getattr(self, field.name)) is not None}
+
+
+@dataclass(frozen=True)
+class PostPerformance:
+    """One published post and what it earned over its lifetime, as `post_analytics` reads it back.
+    A field is None when the network didn't report it, never a made-up zero."""
+
+    post: RecentPost
+    impressions: int | None = None
+    clicks: int | None = None
+    likes: int | None = None
+    comments: int | None = None
+    shares: int | None = None
+    #: Engagements per impression, as a fraction
+    engagement_rate: float | None = None
+
+    def reported(self) -> dict[str, int | float]:
+        """The metrics the network reported for this post, by name: a missing one stays missing."""
+        return {field.name: value for field in fields(self)
+                if field.name != "post" and (value := getattr(self, field.name)) is not None}
+
+
+@dataclass(frozen=True)
 class RefreshedCredentials:
     """A renewed token, to be saved before it is used."""
 
@@ -191,4 +248,22 @@ class SocialNetwork(Protocol):
 
     async def recent_posts(self, credentials: dict[str, Any], limit: int) -> list[RecentPost]:
         """The account's own newest posts, newest first. Raises PublishError."""
+        ...
+
+
+@runtime_checkable
+class AnalyticsReader(Protocol):
+    """A network that can read how an account performed. One that can't simply doesn't have `analytics`."""
+
+    async def analytics(self, credentials: dict[str, Any], days: int) -> AccountAnalytics:
+        """Performance over the last `days` days. Raises PublishError."""
+        ...
+
+
+@runtime_checkable
+class PostAnalyticsReader(Protocol):
+    """A network that can read how each of an account's posts performed. One that can't simply doesn't have this."""
+
+    async def post_analytics(self, credentials: dict[str, Any], limit: int) -> list[PostPerformance]:
+        """The account's newest posts with their lifetime performance, newest first. Raises PublishError."""
         ...
