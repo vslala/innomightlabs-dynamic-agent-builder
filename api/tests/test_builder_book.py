@@ -79,6 +79,14 @@ def test_a_skill_example_is_a_valid_skill_entry():
     validate_blueprint(yaml.safe_dump(text, sort_keys=False), PARAMS)
 
 
+def test_a_skill_page_lists_every_action_with_its_description():
+    for skill_id, variant in skill_variants().items():
+        body = BOOK.get(f"skill/{skill_id}").body
+        for action in variant.skill.manifest.actions:
+            assert f"- `{action.name}`: {' '.join(action.description.split())}" in body, f"{skill_id}.{action.name}"
+    assert "- `post_analytics`:" in BOOK.get("skill/social_media").body
+
+
 def test_skills_that_cant_be_built_say_so_in_the_index():
     assert "not buildable yet" in BOOK.get("skill/aws_cli").note
     not_ready = blueprint_book(ready={"google_mail": False})

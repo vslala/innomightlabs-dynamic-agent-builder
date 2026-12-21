@@ -243,6 +243,7 @@ def skill_page(variant: SkillVariant, ready: bool = True) -> Page:
         manifest.description.strip(),
         "",
     ]
+    body += ["### Actions", *(f"- `{action.name}`: {' '.join(action.description.split())}" for action in manifest.actions), ""]
     requirements = requirement_note(variant.skill)
     if requirements:
         body += [requirements, ""]
