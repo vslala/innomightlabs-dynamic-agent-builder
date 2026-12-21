@@ -354,6 +354,10 @@ export function ConversationDetail() {
   // Ila shows the tool she's running as one line instead of a list, then the next; it steps aside once her reply streams in.
   const ilaWorkingStatus = isIlaConversation ? ilaStatus(toolActivities, isSending && !streamingContent) : null;
 
+  // From send until the reply begins, the backend may say nothing for a while; the thinking word fills that gap.
+  const isAwaitingReply =
+    isSending && !isIlaConversation && !streamingContent && !streamingImagePreview && !activeConnect && !activeForm;
+
   const currentAgent = conversation
     ? agents.find((agent) => agent.agent_id === conversation.agent_id)
     : null;
@@ -1060,7 +1064,7 @@ export function ConversationDetail() {
                   streamingContent={streamingContent}
                   toolActivities={showsToolActivity(conversation.agent_id, featureFlags.showToolActivity) ? toolActivities : []}
                   debugToolActivity={debugEnabled}
-                  statusMessage={isIlaConversation ? null : statusMessage}
+                  statusMessage={isIlaConversation ? null : statusMessage ?? (isAwaitingReply ? "Thinking" : null)}
                   userPicture={userInfo?.picture}
                   userName={userInfo?.name}
                   onExpandCanvas={setExpandedCanvas}
