@@ -1,0 +1,33 @@
+/* The Email tab: providers to connect, then the mailboxes already connected. Rows reuse ConnectorCatalog.module.css. */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.accounts {
+  display: flex;
+  flex-direction: column;
+}
+
+.address {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.accountNote {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.accountNoteWarning {
+  color: var(--warning, #f59e0b);
+}
+
+.accountActions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

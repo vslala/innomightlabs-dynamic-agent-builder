@@ -35,6 +35,7 @@ from src.widget import widget_router, WidgetAuthMiddleware
 from src.contact.router import router as contact_router
 from src.connectors.router import router as connectors_router
 from src.connectors.oauth_completion import router as oauth_completion_router
+from src.connectors.mail.router import router as mail_connectors_router
 from src.connectors.mcp.router import public_router as mcp_connectors_public_router
 from src.connectors.mcp.router import router as mcp_connectors_router
 from src.connectors.social.meta_callbacks import router as social_meta_callbacks_router
@@ -193,6 +194,7 @@ def create_app() -> FastAPI:
     app.include_router(router=social_connectors_public_router)
     app.include_router(router=social_meta_callbacks_router)
     app.include_router(router=social_connectors_router)
+    app.include_router(router=mail_connectors_router)
     app.include_router(router=skills_router)
     app.include_router(router=automations_router)
     app.include_router(router=downloads_router)

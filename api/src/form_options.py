@@ -30,6 +30,8 @@ class FormOptionSourceType:
     VISION_MODELS = "vision_models"
     #: Models that can draw: what the account's Image Generation setting chooses from.
     IMAGE_GENERATION_MODELS = "image_generation_models"
+    #: The mailboxes the member's agents may use: their own and the account's shared ones.
+    MAIL_ACCOUNTS = "mail_accounts"
 
 
 @dataclass
@@ -43,7 +45,7 @@ class FormOptionsContext:
 
 #: Sources whose options are complete even when there are none. Other sources can come back empty because a
 #: listing failed, so an empty list accepts any value; no configured provider means none can be chosen.
-COMPLETE_OPTION_SOURCES = frozenset({FormOptionSourceType.AGENT_MODEL_PROVIDERS})
+COMPLETE_OPTION_SOURCES = frozenset({FormOptionSourceType.AGENT_MODEL_PROVIDERS, FormOptionSourceType.MAIL_ACCOUNTS})
 
 
 class FormOptionsResolver(Protocol):
@@ -144,6 +146,17 @@ class ImageGenerationModelsOptionsResolver:
         return load_agent_model_choices(context).image_generation_models
 
 
+class MailAccountsOptionsResolver:
+    def resolve(self, context: FormOptionsContext) -> list[SelectOption]:
+        from src.connectors.mail.repository import MailAccountRepository
+
+        owner = context.owner
+        return [
+            SelectOption(value=mailbox.mail_account_id, label=mailbox.display_name or mailbox.address)
+            for mailbox in MailAccountRepository().list_usable(owner.account_id, owner.user_id)
+        ]
+
+
 class VisionModelsOptionsResolver:
     def resolve(self, context: FormOptionsContext) -> list[SelectOption]:
         return load_agent_model_choices(context).vision_models
@@ -230,4 +243,5 @@ FORM_OPTIONS_RESOLVERS: dict[str, FormOptionsResolver] = {
     FormOptionSourceType.AGENT_MODELS: AgentModelsOptionsResolver(),
     FormOptionSourceType.VISION_MODELS: VisionModelsOptionsResolver(),
     FormOptionSourceType.IMAGE_GENERATION_MODELS: ImageGenerationModelsOptionsResolver(),
+    FormOptionSourceType.MAIL_ACCOUNTS: MailAccountsOptionsResolver(),
 }

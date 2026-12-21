@@ -264,6 +264,40 @@ export interface SocialAccount {
   created_at: string;
 }
 
+/** A mail provider a mailbox can be connected on (`GET /connectors/mail/providers`). */
+export interface MailProvider {
+  key: string;
+  display_name: string;
+  description: string;
+  /** A brand mark key in `src/assets/connectors`. */
+  icon: string;
+  /** Where the person creates an app password, when the provider has such a page. */
+  app_password_url: string | null;
+}
+
+export type MailAccountStatus = "active" | "needs_reconnect";
+/** Personal: only the member who connected it. Shared: every agent in the account (admins choose). */
+export type MailVisibility = "personal" | "shared";
+
+/** One connected mailbox. The password never reaches the browser. */
+export interface MailAccount {
+  mail_account_id: string;
+  provider: string;
+  address: string;
+  display_name: string;
+  visibility: MailVisibility;
+  connected_by_me: boolean;
+  status: MailAccountStatus;
+  last_error: string | null;
+  created_at: string;
+}
+
+export interface MailConnectRequest {
+  provider: string;
+  values: Record<string, string>;
+  visibility?: MailVisibility;
+}
+
 /** Which of a connection's tools ask the agent's owner before they run (docs/LLD-action-consent.md). */
 export interface MCPToolPolicy {
   tools: {

@@ -14,6 +14,7 @@ import { connectorsTabFromSearch, returnToConnectors, type ConnectorsTab } from 
 import { platform } from "../../platform";
 import { connectionIcon } from "./connectors/connectionIcon";
 import { SchemaFormDialog } from "./connectors/SchemaFormDialog";
+import { MailAccountsTab } from "./connectors/mail/MailAccountsTab";
 import { SocialAccountsTab } from "./connectors/social/SocialAccountsTab";
 
 /** What the details dialog is open on: a catalog item, or one hand-added server. */
@@ -24,7 +25,7 @@ export function ConnectorsPage() {
   const [mcpConnections, setMCPConnections] = useState<MCPConnection[]>([]);
   const [providers, setProviders] = useState<MCPProvider[]>([]);
   const [loading, setLoading] = useState(true);
-  // MCPs (and the Google accounts) or social accounts; `?tab=social` is where social sign-ins return
+  // MCPs (and the Google accounts), social accounts or mailboxes; `?tab=social` is where social sign-ins return
   const [tab, setTab] = useState<ConnectorsTab>(() => connectorsTabFromSearch(window.location.search));
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [startingMCPOAuthId, setStartingMCPOAuthId] = useState<string | null>(null);
@@ -91,7 +92,7 @@ export function ConnectorsPage() {
   };
 
   const changeTab = (next: string) => {
-    const value = next === "social" ? "social" : "mcp";
+    const value = next === "social" || next === "mail" ? next : "mcp";
     setTab(value);
     const params = new URLSearchParams(window.location.search);
     params.set("tab", value);
@@ -255,6 +256,7 @@ export function ConnectorsPage() {
         <TabsList>
           <TabsTrigger value="mcp">MCPs</TabsTrigger>
           <TabsTrigger value="social">Social</TabsTrigger>
+          <TabsTrigger value="mail">Email</TabsTrigger>
         </TabsList>
         <TabsContent value="mcp">
           {error && <div className={styles.error}>{error}</div>}
@@ -274,6 +276,9 @@ export function ConnectorsPage() {
         </TabsContent>
         <TabsContent value="social">
           <SocialAccountsTab canManage={canManage} />
+        </TabsContent>
+        <TabsContent value="mail">
+          <MailAccountsTab canManage={canManage} />
         </TabsContent>
       </Tabs>
 

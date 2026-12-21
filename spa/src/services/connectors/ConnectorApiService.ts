@@ -16,6 +16,10 @@ import type {
   MCPStdioPackage,
   MCPToolCatalog,
   MCPToolPolicy,
+  MailAccount,
+  MailConnectRequest,
+  MailProvider,
+  MailVisibility,
   SocialAccount,
   SocialNetwork,
   UpdateAgentMCPConnectionRequest,
@@ -60,6 +64,33 @@ class ConnectorApiService {
 
   async discoverMCPOAuth(payload: MCPOAuthDiscoveryRequest): Promise<MCPOAuthDiscoveryResponse> {
     return httpClient.post<MCPOAuthDiscoveryResponse>("/connectors/mcp/oauth/discover", payload);
+  }
+
+  async listMailProviders(): Promise<MailProvider[]> {
+    return httpClient.get<MailProvider[]>("/connectors/mail/providers");
+  }
+
+  async getMailProviderForm(provider: string): Promise<FormSchema> {
+    return httpClient.get<FormSchema>(`/connectors/mail/providers/${encodeURIComponent(provider)}/form`);
+  }
+
+  async listMailAccounts(): Promise<MailAccount[]> {
+    return httpClient.get<MailAccount[]>("/connectors/mail/accounts");
+  }
+
+  async connectMailAccount(request: MailConnectRequest): Promise<MailAccount> {
+    return httpClient.post<MailAccount>("/connectors/mail/accounts", request);
+  }
+
+  async updateMailAccount(
+    mailAccountId: string,
+    changes: { display_name?: string; visibility?: MailVisibility }
+  ): Promise<MailAccount> {
+    return httpClient.patch<MailAccount>(`/connectors/mail/accounts/${encodeURIComponent(mailAccountId)}`, changes);
+  }
+
+  async disconnectMailAccount(mailAccountId: string): Promise<void> {
+    await httpClient.delete<void>(`/connectors/mail/accounts/${encodeURIComponent(mailAccountId)}`);
   }
 
   async listSocialNetworks(): Promise<SocialNetwork[]> {

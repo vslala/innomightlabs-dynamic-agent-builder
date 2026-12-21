@@ -113,6 +113,9 @@ export SOCIAL_MEDIA_URL_TTL_SECONDS="$(get_var_default 'SOCIAL_MEDIA_URL_TTL_SEC
 # Meta fetches Threads and Instagram images from this base: localhost is unreachable, so set a tunnel URL
 export SOCIAL_MEDIA_BASE_URL="$(get_var_default 'SOCIAL_MEDIA_BASE_URL' "${api_base_url}")"
 export SOCIAL_PUBLISH_TIMEOUT_SECONDS="$(get_var_default 'SOCIAL_PUBLISH_TIMEOUT_SECONDS' '120')"
+export MAIL_SOCKET_TIMEOUT_SECONDS="$(get_var_default 'MAIL_SOCKET_TIMEOUT_SECONDS' '20')"
+export MAIL_MAX_FETCH_BYTES="$(get_var_default 'MAIL_MAX_FETCH_BYTES' '2000000')"
+export MAIL_PROVIDERS_DISABLED="$(get_var_default 'MAIL_PROVIDERS_DISABLED' '')"
 export JWT_SECRET="$(get_var 'JWT_SECRET')"
 export COGNITO_DOMAIN_PREFIX="$(get_var 'COGNITO_DOMAIN_PREFIX')"
 export COGNITO_DOMAIN="$(get_var_default 'COGNITO_DOMAIN' "$(get_var 'COGNITO_DOMAIN_URL')")"

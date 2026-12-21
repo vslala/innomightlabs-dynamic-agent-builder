@@ -367,6 +367,10 @@ set_railway_var "SOCIAL_META_GRAPH_VERSION" "$(get_var_default 'SOCIAL_META_GRAP
 set_railway_var "SOCIAL_MEDIA_URL_TTL_SECONDS" "$(get_var_default 'SOCIAL_MEDIA_URL_TTL_SECONDS' '3600')"
 set_railway_var "SOCIAL_MEDIA_BASE_URL" "$(get_prod_var_default 'SOCIAL_MEDIA_BASE_URL' "$(url_for '')")"
 set_railway_var "SOCIAL_PUBLISH_TIMEOUT_SECONDS" "$(get_var_default 'SOCIAL_PUBLISH_TIMEOUT_SECONDS' '120')"
+# Mail connector (IMAP/SMTP). Only PROD_* values apply, so a local shell value never reaches production.
+set_railway_var "MAIL_SOCKET_TIMEOUT_SECONDS" "$(get_prod_var_default 'MAIL_SOCKET_TIMEOUT_SECONDS' '20')"
+set_railway_var "MAIL_MAX_FETCH_BYTES" "$(get_prod_var_default 'MAIL_MAX_FETCH_BYTES' '2000000')"
+set_railway_var "MAIL_PROVIDERS_DISABLED" "$(get_prod_var_default 'MAIL_PROVIDERS_DISABLED' '')"
 
 set_railway_var "OPENAI_OAUTH_CLIENT_ID" "$(get_var 'OPENAI_OAUTH_CLIENT_ID')"
 set_railway_var "OPENAI_OAUTH_SCOPES" "$(get_var 'OPENAI_OAUTH_SCOPES')"

@@ -1,6 +1,6 @@
 # Connectors Contribution Guide
 
-`connectors/` owns what an account has connected to the outside world. The top level is the small set of Google OAuth connectors that skills depend on (Drive, Gmail, Ads). `social/` holds the social accounts agents post to (see its own `CONTRIBUTION.md`). `mcp/` is the larger half: MCP (Model Context Protocol) servers an account installs, links to agents, shares, and calls on an agent's behalf. Connections belong to the account; admins manage them, any member may list them.
+`connectors/` owns what an account has connected to the outside world. The top level is the small set of Google OAuth connectors that skills depend on (Drive, Gmail, Ads). `social/` holds the social accounts agents post to (see its own `CONTRIBUTION.md`). `mail/` holds mailboxes connected over IMAP, read through the `mail` skill (see its own `CONTRIBUTION.md`). `mcp/` is the larger half: MCP (Model Context Protocol) servers an account installs, links to agents, shares, and calls on an agent's behalf. Connections belong to the account; admins manage them, any member may list them.
 
 ## Layout
 

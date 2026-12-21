@@ -8,6 +8,8 @@ import os
 # This ensures settings module loads with test values
 os.environ["DYNAMODB_TABLE"] = "test-table"
 os.environ["AWS_REGION_NAME"] = "us-east-1"
+# The account deletion Lambda reads this one, and moto's table is in us-east-1 whatever the developer's shell says
+os.environ["AWS_REGION"] = "us-east-1"
 os.environ["AWS_ACCESS_KEY_ID"] = "testing"
 os.environ["AWS_SECRET_ACCESS_KEY"] = "testing"
 os.environ["JWT_SECRET"] = "test-secret"
@@ -108,6 +110,22 @@ def automation_repository(dynamodb_table):
     """Create AutomationRepository with mocked DynamoDB."""
     from src.automations.repository import AutomationRepository
     return AutomationRepository()
+
+
+@pytest.fixture
+def team_account(dynamodb_table) -> str:
+    """A shared account owned by the test user, who is its admin; the second seeded person is a plain member of it."""
+    from src.accounts import AccountService, Member
+    from src.iam.service import IamService
+    from src.identity import IdentityRepository
+    from tests.mock_data import TEST_USER_EMAIL_2
+
+    created = AccountService().create_account(IdentityRepository().get(user_id_for(TEST_USER_EMAIL)), "Team")
+    identity = IdentityRepository().find_by_email(TEST_USER_EMAIL_2)
+    dynamodb_table.put_item(Item=Member(account_id=created.account_id, user_id=identity.user_id,
+                                        email=TEST_USER_EMAIL_2, name=identity.name).to_dynamo_item())
+    IamService().attach(created.account_id, user_id_for(TEST_USER_EMAIL), "member", identity.user_id, "MemberAccess")
+    return created.account_id
 
 
 @pytest.fixture

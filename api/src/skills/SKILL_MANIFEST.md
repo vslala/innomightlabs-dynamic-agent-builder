@@ -828,6 +828,7 @@ Current source types:
 - `agents`
 - `agent_model_providers`
 - `agent_models`
+- `mail_accounts`: the mailboxes the installing member may use (their own and shared ones); complete, so nothing else can be chosen
 
 Example from `agent_invocation` install form:
 

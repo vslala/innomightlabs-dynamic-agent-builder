@@ -225,6 +225,12 @@ class Settings:
     social_media_base_url: str = ""
     #: How long publishing waits for Threads or Instagram to process a post's media
     social_publish_timeout_seconds: int = 120
+    #: Mail connector (docs/LLD-mail-imap-smtp-connector.md): the longest one IMAP or SMTP socket operation waits
+    mail_socket_timeout_seconds: int = 20
+    #: The most of one message a `read` downloads; a larger one is fetched in part and reported as cut short
+    mail_max_fetch_bytes: int = 2_000_000
+    #: Comma-separated provider keys to hide, to switch off a provider that changed its rules without a deploy
+    mail_providers_disabled: str = ""
     cli_runner_base_url: str = ""
     cli_runner_shared_token: str = ""
     cli_runner_timeout_seconds: int = 30
@@ -664,6 +670,9 @@ class Settings:
             social_media_url_ttl_seconds=int(os.getenv("SOCIAL_MEDIA_URL_TTL_SECONDS", "3600")),
             social_media_base_url=os.getenv("SOCIAL_MEDIA_BASE_URL", "").strip() or api_base_url,
             social_publish_timeout_seconds=int(os.getenv("SOCIAL_PUBLISH_TIMEOUT_SECONDS", "120")),
+            mail_socket_timeout_seconds=positive_env_int("MAIL_SOCKET_TIMEOUT_SECONDS", 20),
+            mail_max_fetch_bytes=positive_env_int("MAIL_MAX_FETCH_BYTES", 2_000_000),
+            mail_providers_disabled=os.getenv("MAIL_PROVIDERS_DISABLED", "").strip(),
             cli_runner_base_url=os.getenv("CLI_RUNNER_BASE_URL", ""),
             cli_runner_shared_token=os.getenv("CLI_RUNNER_SHARED_TOKEN", ""),
             cli_runner_timeout_seconds=int(os.getenv("CLI_RUNNER_TIMEOUT_SECONDS", "30")),

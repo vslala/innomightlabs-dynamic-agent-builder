@@ -99,6 +99,12 @@ class AccountDeletionHandler:
         # Lambda holds no network strategies, and deleting our copy is what they asked for.
         counts["social"] = self._delete_social_accounts(f"Account#{personal_account_id(user_id)}")
 
+        # 9a-2. Delete mailboxes: each one's encrypted app password goes with the account. Revoking the app password at
+        # the mail provider is left to the person, as for social accounts.
+        counts["mail_accounts"] = self._delete_items_by_pattern(
+            f"Account#{personal_account_id(user_id)}", "MailAccount#"
+        )
+
         # 9b. Delete Leads: forms, statuses, captures and their counts (the personal account's, as above)
         counts["leads"] = sum(
             self._delete_items_by_pattern(f"Account#{personal_account_id(user_id)}", sk_prefix)
