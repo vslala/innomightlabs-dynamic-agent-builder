@@ -1022,6 +1022,7 @@ export function ConversationDetail() {
       <ConversationTopBar
         title={conversation.title}
         agentName={agentDisplayName(agents, conversation.agent_id)}
+        agentHref={isIlaConversation ? undefined : `/dashboard/agents/${conversation.agent_id}`}
         description={conversation.description}
         supportsImages={supportsImageGeneration}
         debugEnabled={debugEnabled}

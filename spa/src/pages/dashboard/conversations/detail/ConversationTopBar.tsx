@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { Bug, ChevronLeft, Cpu, Maximize2, Minimize2, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import { Button } from "../../../../components/ui/button";
 import {
@@ -13,6 +14,8 @@ import styles from "./ConversationTopBar.module.css";
 interface ConversationTopBarProps {
   title: string;
   agentName: string;
+  /** The agent's page; absent where the agent has none, as with Ila. */
+  agentHref?: string;
   description?: string | null;
   supportsImages: boolean;
   debugEnabled: boolean;
@@ -31,6 +34,7 @@ interface ConversationTopBarProps {
 export function ConversationTopBar({
   title,
   agentName,
+  agentHref,
   description,
   supportsImages,
   debugEnabled,
@@ -51,7 +55,13 @@ export function ConversationTopBar({
       <div className={styles.text} title={description || undefined}>
         <h1 className={styles.title}>{title}</h1>
         <p className={styles.subtitle}>
-          {agentName}
+          {agentHref ? (
+            <Link to={agentHref} className={styles.agentLink}>
+              {agentName}
+            </Link>
+          ) : (
+            agentName
+          )}
           {supportsImages && <span className={styles.badge}>Images</span>}
         </p>
       </div>

@@ -76,3 +76,15 @@
     font-size: 1.0625rem;
   }
 }
+
+.agentLink {
+  color: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agentLink:hover,
+.agentLink:focus-visible {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
