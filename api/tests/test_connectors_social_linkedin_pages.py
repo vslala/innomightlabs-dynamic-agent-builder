@@ -17,6 +17,25 @@ from src.connectors.social.repository import SocialAccountRepository
 from tests.mock_data import TEST_USER_EMAIL, account_for
 from tests.oauth_handoff import handoff_result, owner_headers
 
+#: Two days of statistics, as LinkedIn answers them; the second day is quiet and reports almost nothing
+STATISTICS = {
+    "organizationalEntityShareStatistics": {"elements": [
+        {"totalShareStatistics": {"impressionCount": 100, "uniqueImpressionsCount": 80, "clickCount": 10,
+                                  "likeCount": 5, "commentCount": 2, "shareCount": 3, "engagement": 0.2}},
+        {"totalShareStatistics": {"impressionCount": 50, "uniqueImpressionsCount": 40, "clickCount": 0,
+                                  "likeCount": 0, "commentCount": 0, "shareCount": 0}},
+    ]},
+    "organizationalEntityFollowerStatistics": {"elements": [
+        {"followerGains": {"organicFollowerGain": 4, "paidFollowerGain": 1}},
+        {"followerGains": {"organicFollowerGain": 2}},
+    ]},
+    "organizationPageStatistics": {"elements": [
+        {"totalPageStatistics": {"views": {"allPageViews": {"pageViews": 30, "uniquePageViews": 25}}}},
+        {"totalPageStatistics": {"views": {"allPageViews": {"pageViews": 10}}}},
+    ]},
+    "networkSizes": {"firstDegreeSize": 1234},
+}
+
 RETURN_TO = "http://localhost:5173/dashboard/connectors?tab=social"
 REDIRECT = "http://localhost:8000/connectors/social/oauth/callback"
 
@@ -25,6 +44,7 @@ class FakeLinkedIn:
     """LinkedIn's token, page-roles, page-details, posts and revoke endpoints."""
 
     def __init__(self) -> None:
+        self.statistics_status = 200
         self.roles = [("111", "ADMINISTRATOR"), ("222", "CONTENT_ADMIN"), ("333", "ANALYST")]
         self.names = {"111": ("Acme", "acme"), "222": ("Acme Labs", None)}
         self.requests: list[httpx.Request] = []
@@ -42,6 +62,11 @@ class FakeLinkedIn:
             if name is None:
                 return httpx.Response(404, json={})
             return httpx.Response(200, json={"localizedName": name[0], **({"vanityName": name[1]} if name[1] else {})})
+        if path in ("/rest/organizationalEntityShareStatistics", "/rest/organizationalEntityFollowerStatistics",
+                    "/rest/organizationPageStatistics") or path.startswith("/rest/networkSizes/"):
+            if self.statistics_status != 200:
+                return httpx.Response(self.statistics_status, json={"message": "nope"})
+            return httpx.Response(200, json=STATISTICS[path.rsplit("/", 1)[1] if "networkSizes" not in path else "networkSizes"])
         if path == "/rest/posts":
             return httpx.Response(201, headers={"x-restli-id": "urn:li:share:9"})
         return httpx.Response(200)
@@ -90,7 +115,8 @@ def test_the_pages_sign_in_asks_for_the_page_scopes_with_its_own_app(test_client
     query = parse_qs(urlparse(start.json()["authorize_url"]).query)
     assert query["client_id"] == ["pages-id"]
     assert query["scope"] == [LinkedInPagesNetwork.scopes]
-    assert {"rw_organization_admin", "w_organization_social"} <= set(LinkedInPagesNetwork.scopes.split())
+    assert {"rw_organization_admin", "w_organization_social", "r_organization_followers",
+            "r_member_postAnalytics"} <= set(LinkedInPagesNetwork.scopes.split())
 
 
 def test_one_sign_in_connects_every_page_the_member_can_post_as(test_client, linkedin):
@@ -103,6 +129,8 @@ def test_one_sign_in_connects_every_page_the_member_can_post_as(test_client, lin
     saved = {account.external_id: account for account in SocialAccountRepository().list(account_for(TEST_USER_EMAIL))}
     assert saved["111"].handle == "@acme" and saved["222"].handle == "Acme Labs"
     assert saved["111"].credentials()["author_urn"] == "urn:li:organization:111"
+    assert saved["111"].credentials()["role"] == "ADMINISTRATOR"
+    assert saved["222"].credentials()["role"] == "CONTENT_ADMIN", "kept: analytics needs a super admin, posting doesn't"
     assert "page-token" not in json.dumps(accounts(test_client))
 
 
@@ -140,3 +168,59 @@ def test_disconnecting_one_page_keeps_the_grant_the_others_use_until_the_last_go
 
     test_client.delete(f"/connectors/social/accounts/{second['social_account_id']}", headers=owner_headers())
     assert len(linkedin.calls("/revoke")) == 1
+
+
+PAGE_CREDENTIALS = {"access_token": "page-token", "author_urn": "urn:li:organization:111", "role": "ADMINISTRATOR"}
+
+
+@pytest.mark.asyncio
+async def test_analytics_sums_the_window_across_linkedin_statistics(linkedin):
+    network = LinkedInPagesNetwork(transport=httpx.MockTransport(linkedin))
+    result = await network.analytics(PAGE_CREDENTIALS, days=28)
+
+    assert result.days == 28 and result.follower_count == 1234 and result.followers_gained == 7
+    assert (result.impressions, result.unique_impressions) == (150, 120)
+    assert (result.clicks, result.likes, result.comments, result.shares) == (10, 5, 2, 3)
+    assert result.engagement_rate == round(20 / 150, 4)
+    assert (result.page_views, result.unique_page_views) == (40, 25)
+    for path in ("organizationalEntityShareStatistics", "organizationalEntityFollowerStatistics",
+                 "organizationPageStatistics"):
+        [request] = linkedin.calls(path)
+        assert request.headers["linkedin-version"] and request.headers["x-restli-protocol-version"] == "2.0.0"
+        assert request.url.params["timeIntervals.timeGranularityType"] == "DAY"
+    assert linkedin.calls("organizationalEntityShareStatistics")[0].url.params["organizationalEntity"] == \
+        "urn:li:organization:111"
+    assert linkedin.calls("organizationPageStatistics")[0].url.params["organization"] == "urn:li:organization:111"
+
+
+@pytest.mark.asyncio
+async def test_analytics_is_refused_for_a_content_admin_without_calling_linkedin(linkedin):
+    from src.connectors.social.networks.base import PublishError
+
+    network = LinkedInPagesNetwork(transport=httpx.MockTransport(linkedin))
+    with pytest.raises(PublishError, match="super admin"):
+        await network.analytics({**PAGE_CREDENTIALS, "role": "CONTENT_ADMIN"}, days=28)
+    assert linkedin.requests == []
+
+
+@pytest.mark.asyncio
+async def test_analytics_without_a_kept_role_maps_linkedin_refusal_to_the_super_admin_reason(linkedin):
+    from src.connectors.social.networks.base import PublishError, PublishErrorKind
+
+    linkedin.statistics_status = 403
+    network = LinkedInPagesNetwork(transport=httpx.MockTransport(linkedin))
+    credentials = {key: value for key, value in PAGE_CREDENTIALS.items() if key != "role"}
+    with pytest.raises(PublishError, match="super admin") as refused:
+        await network.analytics(credentials, days=28)
+    assert refused.value.kind == PublishErrorKind.REJECTED
+
+
+@pytest.mark.asyncio
+async def test_analytics_a_refused_sign_in_asks_for_a_reconnect(linkedin):
+    from src.connectors.social.networks.base import PublishError, PublishErrorKind
+
+    linkedin.statistics_status = 401
+    network = LinkedInPagesNetwork(transport=httpx.MockTransport(linkedin))
+    with pytest.raises(PublishError) as refused:
+        await network.analytics(PAGE_CREDENTIALS, days=28)
+    assert refused.value.kind == PublishErrorKind.AUTH

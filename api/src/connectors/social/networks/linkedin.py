@@ -18,6 +18,7 @@ import httpx
 
 from src.config import settings
 from src.connectors.social.networks.base import (
+    AccountAnalytics,
     ConnectedProfile,
     ConnectError,
     DocumentLimits,
@@ -68,6 +69,8 @@ class LinkedInNetwork:
     limits = NetworkLimits(max_text=3000, max_images=20, documents=DOCUMENT_LIMITS)
     #: A member's posts can't be read back without a partner product
     reads_posts = False
+    #: Nor can a member's analytics; a Page's can (see linkedin_pages)
+    reads_analytics = False
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
         #: Tests answer LinkedIn's endpoints through this
@@ -153,11 +156,7 @@ class LinkedInNetwork:
     async def publish(self, credentials: dict[str, Any], post: PreparedPost) -> PublishedPost:
         #: Who the post is by: the member, or a page they administer (which stores `author_urn`)
         author = str(credentials.get("author_urn") or credentials["person_urn"])
-        headers = {
-            "Authorization": f"Bearer {credentials['access_token']}",
-            "LinkedIn-Version": API_VERSION,
-            "X-Restli-Protocol-Version": "2.0.0",
-        }
+        headers = _headers(str(credentials["access_token"]))
         body: dict[str, Any] = {
             "author": author,
             "commentary": escape_commentary(post.text),
@@ -189,6 +188,9 @@ class LinkedInNetwork:
 
     async def recent_posts(self, credentials: dict[str, Any], limit: int) -> list[RecentPost]:
         raise PublishError(PublishErrorKind.REJECTED, f"{self.display_name} doesn't let apps read posts")
+
+    async def analytics(self, credentials: dict[str, Any], days: int) -> AccountAnalytics:
+        raise PublishError(PublishErrorKind.REJECTED, f"{self.display_name} doesn't let apps read analytics")
 
     async def _upload(self, client: httpx.AsyncClient, headers: dict[str, str], owner: str, image: PreparedImage) -> dict[str, str]:
         """Two steps, neither of which makes a visible post: ask for an upload address, then send the bytes to it."""
@@ -238,6 +240,15 @@ class LinkedInNetwork:
         if app is None:
             raise ConnectError("LinkedIn is not set up on this server")
         return app
+
+
+def _headers(access_token: str) -> dict[str, str]:
+    """Every versioned LinkedIn call carries the same three headers."""
+    return {
+        "Authorization": f"Bearer {access_token}",
+        "LinkedIn-Version": API_VERSION,
+        "X-Restli-Protocol-Version": "2.0.0",
+    }
 
 
 def _json(response: httpx.Response) -> dict[str, Any]:

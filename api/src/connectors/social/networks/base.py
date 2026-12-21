@@ -142,6 +142,28 @@ class RecentPost:
 
 
 @dataclass(frozen=True)
+class AccountAnalytics:
+    """How an account performed over a window, as `analytics` reads it back. Counts are the network's own;
+    a field is None when the network doesn't report it (never a made-up zero)."""
+
+    #: Days the window covers, ending today
+    days: int
+    #: Followers right now (not windowed), when the network reports a total
+    follower_count: int | None = None
+    followers_gained: int | None = None
+    impressions: int | None = None
+    unique_impressions: int | None = None
+    clicks: int | None = None
+    likes: int | None = None
+    comments: int | None = None
+    shares: int | None = None
+    #: Engagements per impression over the window, as a fraction
+    engagement_rate: float | None = None
+    page_views: int | None = None
+    unique_page_views: int | None = None
+
+
+@dataclass(frozen=True)
 class RefreshedCredentials:
     """A renewed token, to be saved before it is used."""
 
@@ -163,6 +185,8 @@ class SocialNetwork(Protocol):
     limits: NetworkLimits
     #: `recent_posts` works; a network whose scopes can't read the account's posts says False
     reads_posts: bool
+    #: `analytics` works; a network whose scopes can't read performance says False
+    reads_analytics: bool
 
     def configured(self) -> bool:
         """Its OAuth app is registered: the network is offered only then."""
@@ -191,4 +215,8 @@ class SocialNetwork(Protocol):
 
     async def recent_posts(self, credentials: dict[str, Any], limit: int) -> list[RecentPost]:
         """The account's own newest posts, newest first. Raises PublishError."""
+        ...
+
+    async def analytics(self, credentials: dict[str, Any], days: int) -> AccountAnalytics:
+        """Performance over the last `days` days. Raises PublishError."""
         ...

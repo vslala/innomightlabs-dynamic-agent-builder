@@ -66,9 +66,9 @@ async def publish(text: str = "Hello LinkedIn", ctx: dict | None = None, **argum
     return await actions.publish({"text": text, **arguments}, {}, ctx or context())
 
 
-def test_the_skill_is_in_the_catalog_with_its_four_actions():
+def test_the_skill_is_in_the_catalog_with_its_five_actions():
     manifest = get_skill_registry().get("social_media").manifest
-    assert [action.name for action in manifest.actions] == ["accounts", "check", "recent_posts", "publish"]
+    assert [action.name for action in manifest.actions] == ["accounts", "check", "recent_posts", "analytics", "publish"]
     assert manifest.owner_only
 
 
@@ -286,4 +286,54 @@ async def test_a_sign_in_facebook_refuses_while_reading_asks_for_a_reconnect(dyn
 
     with pytest.raises(ValueError, match="no longer accepts"):
         await actions.recent_posts({"social_account_id": page.social_account_id}, {}, context())
+    assert SocialAccountRepository().get(ACCOUNT_ID, page.social_account_id).status == SocialAccountStatus.NEEDS_RECONNECT
+
+
+@pytest.fixture
+def linkedin_page(monkeypatch):
+    from src.connectors.social.networks.linkedin_pages import LinkedInPagesNetwork
+    from tests.test_connectors_social_linkedin_pages import FakeLinkedIn
+
+    fake = FakeLinkedIn()
+    monkeypatch.setattr(networks, "NETWORKS", (LinkedInNetwork(), LinkedInPagesNetwork(transport=httpx.MockTransport(fake))))
+    monkeypatch.setattr(settings, "social_apps", {"linked_in": SocialAppCredentials("id", "secret"),
+                                                  "linked_in_pages": SocialAppCredentials("pages-id", "pages-secret")})
+    return fake
+
+
+def connect_linkedin_page() -> SocialAccount:
+    return SocialAccountRepository().connect(SocialAccount(
+        account_id=ACCOUNT_ID, network="linkedin_page", external_id="111", handle="@acme", display_name="Acme",
+        encrypted_credentials=encrypt(json.dumps(
+            {"access_token": "page-token", "author_urn": "urn:li:organization:111", "role": "ADMINISTRATOR"})),
+        connected_by=user_id_for(TEST_USER_EMAIL),
+    ))
+
+
+@pytest.mark.asyncio
+async def test_analytics_reads_a_linkedin_pages_performance_with_the_window_clamped(dynamodb_table, linkedin_page):
+    page = connect_linkedin_page()
+    described = {account["network"]: account for account in (await actions.accounts({}, {}, context()))["accounts"]}
+    assert described["linkedin_page"]["reads_analytics"] is True
+
+    result = await actions.analytics({"social_account_id": page.social_account_id, "days": 5000}, {}, context())
+
+    assert result["supported"] is True and result["days"] == 365 and result["handle"] == "@acme"
+    assert result["follower_count"] == 1234 and result["impressions"] == 150 and result["page_views"] == 40
+    assert "page-token" not in json.dumps(result)
+
+
+@pytest.mark.asyncio
+async def test_analytics_says_when_a_network_cannot_read_it(dynamodb_table, linkedin_page):
+    member = connect()
+    result = await actions.analytics({"social_account_id": member.social_account_id}, {}, context())
+    assert result == {"supported": False, "reason": "LinkedIn doesn't let apps read analytics"}
+
+
+@pytest.mark.asyncio
+async def test_analytics_a_refused_sign_in_asks_for_a_reconnect(dynamodb_table, linkedin_page):
+    page = connect_linkedin_page()
+    linkedin_page.statistics_status = 401
+    with pytest.raises(ValueError, match="no longer accepts"):
+        await actions.analytics({"social_account_id": page.social_account_id}, {}, context())
     assert SocialAccountRepository().get(ACCOUNT_ID, page.social_account_id).status == SocialAccountStatus.NEEDS_RECONNECT

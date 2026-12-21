@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from src.connectors.social.networks.base import (
+    AccountAnalytics,
     ConnectedProfile,
     NetworkLimits,
     NothingToPostAs,
@@ -25,8 +26,18 @@ from src.connectors.social.networks.base import (
     RecentPost,
     RefreshedCredentials,
 )
-from src.connectors.social.networks.facebook_login import FacebookLogin, diagnostic, graph_url, permission_problem
-from src.connectors.social.networks.meta import bearer, graph_call, permalink, wait_for_container
+from src.connectors.social.networks.facebook_login import (
+    FacebookLogin,
+    diagnostic,
+    graph_url,
+    permission_problem,
+)
+from src.connectors.social.networks.meta import (
+    bearer,
+    graph_call,
+    permalink,
+    wait_for_container,
+)
 
 NAME = "Instagram"
 #: The permissions connecting and posting need, as the person would describe what each allows
@@ -55,6 +66,7 @@ class InstagramNetwork:
                            max_image_bytes=8 * 1024 * 1024, aspect_range=(4 / 5, 1.91), max_hashtags=30,
                            max_mentions=20, public_media=True)
     reads_posts = True
+    reads_analytics = False
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._login = FacebookLogin(transport)
@@ -123,6 +135,9 @@ class InstagramNetwork:
                                          created=True, headers=headers, data={"creation_id": creation})
             post_id = str(published.get("id") or "")
             return PublishedPost(external_id=post_id, url=await permalink(client, graph_url(f"/{post_id}"), headers))
+
+    async def analytics(self, credentials: dict[str, Any], days: int) -> AccountAnalytics:
+        raise PublishError(PublishErrorKind.REJECTED, f"{self.display_name} doesn't let apps read analytics")
 
     async def recent_posts(self, credentials: dict[str, Any], limit: int) -> list[RecentPost]:
         async with self._login.client() as client:

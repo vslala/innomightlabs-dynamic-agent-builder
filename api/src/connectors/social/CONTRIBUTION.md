@@ -5,7 +5,7 @@ to them. It sits beside `connectors/mcp/`: both connect the person to an outside
 connection they belong to the account (admins connect and disconnect with `settings:Manage`; any member lists them).
 Design: [docs/LLD-social-cross-posting.md](../../../../docs/LLD-social-cross-posting.md), and for Meta's networks
 [docs/LLD-meta-social-networks.md](../../../../docs/LLD-meta-social-networks.md). It connects, lists and disconnects
-accounts, publishes to them, and reads back a network's own recent posts where the network allows it.
+accounts, publishes to them, and reads back a network's own recent posts and analytics where the network allows it.
 
 ## Layout
 
@@ -61,7 +61,9 @@ src/connectors/social/
 ## Add a network
 
 1. Write `networks/<key>.py` implementing `SocialNetwork` (copy `linkedin.py`): `key`, `display_name`, `icon`, `app`,
-   `description` (one line the dashboard shows under the name: what the agent will post as), `shares_grant` (true when one sign-in connects several accounts on one token, so disconnecting one keeps the grant for the others), `limits` (`NetworkLimits`), `configured`, `authorize_url`, `complete`, `fresh_credentials`, `publish`, `revoke`, and `reads_posts` with `recent_posts` (False, and a `REJECTED` PublishError, when the network can't read the account's posts). A network that names who granted access sets `ConnectedProfile.grant_id`. `publish` raises `PublishError` with a kind: use `TRANSIENT` only when nothing can have been created, and `UNCERTAIN` for any final create call that timed out or returned 5xx (it is never retried). Take an optional `transport` so tests can answer its endpoints.
+   `description` (one line the dashboard shows under the name: what the agent will post as), `shares_grant` (true when one sign-in connects several accounts on one token, so disconnecting one keeps the grant for the others), `limits` (`NetworkLimits`), `configured`, `authorize_url`, `complete`, `fresh_credentials`, `publish`, `revoke`, `reads_posts` with `recent_posts`, and `reads_analytics` with `analytics` (each False, and a
+   `REJECTED` PublishError, when the network can't read them). `analytics` answers an `AccountAnalytics` of counts
+   over a window; a metric the network doesn't report is None, never a made-up zero. A network that names who granted access sets `ConnectedProfile.grant_id`. `publish` raises `PublishError` with a kind: use `TRANSIENT` only when nothing can have been created, and `UNCERTAIN` for any final create call that timed out or returned 5xx (it is never retried). Take an optional `transport` so tests can answer its endpoints.
 2. Add it to `NETWORKS` in `networks/__init__.py`.
 3. Add a brand mark `spa/src/assets/connectors/<icon>.svg|png` (and a row in that folder's README).
 4. Set `SOCIAL_<APP>_CLIENT_ID` and `SOCIAL_<APP>_CLIENT_SECRET`, where `<APP>` is the strategy's `app` upper-cased
