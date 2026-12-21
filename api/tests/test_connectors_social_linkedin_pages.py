@@ -357,3 +357,13 @@ async def test_a_post_linkedin_has_no_statistics_for_had_no_activity(linkedin):
 
     assert first.reported() == {"impressions": 0, "clicks": 0, "likes": 0, "comments": 0, "shares": 0}, \
         "LinkedIn leaves a silent post out and says to read it as zero; no rate, as nothing was seen"
+
+
+@pytest.mark.asyncio
+async def test_a_refused_statistics_request_carries_linkedins_reason(linkedin):
+    from src.connectors.social.networks.base import PublishError
+
+    linkedin.statistics_status = 400
+    network = LinkedInPagesNetwork(transport=httpx.MockTransport(linkedin))
+    with pytest.raises(PublishError, match=r"\(400\): nope"):
+        await network.analytics(PAGE_CREDENTIALS, days=28)

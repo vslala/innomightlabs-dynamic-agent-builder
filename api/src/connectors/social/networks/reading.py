@@ -34,4 +34,14 @@ def read_error(response: httpx.Response, network: str, *, forbidden: str) -> Pub
         return PublishError(PublishErrorKind.RATE_LIMITED, f"{network} is limiting how often statistics can be read")
     if status >= 500:
         return PublishError(PublishErrorKind.TRANSIENT, f"{network} failed while reading statistics ({status})")
-    return PublishError(PublishErrorKind.REJECTED, f"{network} refused the statistics request ({status})")
+    return PublishError(PublishErrorKind.REJECTED, f"{network} refused the statistics request ({status}){_reason(response)}")
+
+
+def _reason(response: httpx.Response) -> str:
+    """The network's own explanation (it names the rejected parameter and carries no secret), so a refusal is fixable."""
+    try:
+        body = response.json()
+    except ValueError:
+        return ""
+    message = str(body.get("message") or "")[:300] if isinstance(body, dict) else ""
+    return f": {message}" if message else ""
