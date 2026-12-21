@@ -34,7 +34,7 @@ import { connectedMessage } from "../../services/builder/connect";
 import { ConnectAccountCard, type ConnectRequestPayload } from "../../components/chat/ConnectAccountCard";
 import { ConsentCard } from "../../components/chat/consent/ConsentCard";
 import { IlaWorking } from "../../components/chat/IlaWorking";
-import { ilaStatus } from "../../components/chat/ilaStatus";
+import { ilaStatus, ilaSteps } from "../../components/chat/ilaStatus";
 import { chatService, type ActiveTurn } from "../../services/chat";
 import { authService } from "../../services/auth";
 import type { ConsentDecision, ConsentRequest } from "../../types/consent";
@@ -353,6 +353,8 @@ export function ConversationDetail() {
   const isIlaConversation = isIla(conversation?.agent_id);
   // Ila shows the tool she's running as one line instead of a list, then the next; it steps aside once her reply streams in.
   const ilaWorkingStatus = isIlaConversation ? ilaStatus(toolActivities, isSending && !streamingContent) : null;
+  // The trace of her finished tool calls stays up while the turn runs, even once her reply starts to stream.
+  const ilaTrace = isIlaConversation && isSending ? ilaSteps(toolActivities) : [];
 
   // From send until the reply begins, the backend may say nothing for a while; the thinking word fills that gap.
   const isAwaitingReply =
@@ -1070,9 +1072,9 @@ export function ConversationDetail() {
                   onExpandCanvas={setExpandedCanvas}
                   renderConsent={renderConsent}
                   extraNode={
-                    (ilaWorkingStatus || activeConnect || activeForm || streamingImagePreview) && (
+                    (ilaWorkingStatus || ilaTrace.length > 0 || activeConnect || activeForm || streamingImagePreview) && (
                       <>
-                        {ilaWorkingStatus && <IlaWorking label={ilaWorkingStatus} />}
+                        {(ilaWorkingStatus || ilaTrace.length > 0) && <IlaWorking label={ilaWorkingStatus} steps={ilaTrace} />}
                         {activeConnect && (
                           <ConnectAccountCard
                             request={activeConnect}

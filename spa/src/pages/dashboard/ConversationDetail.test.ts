@@ -18,6 +18,6 @@ describe("conversation form submission UI", () => {
 
   it("keeps submission history and Ila's live working indicator", () => {
     expect(source).toContain("`Submitted: ${label}`");
-    expect(source).toContain("<IlaWorking label={ilaWorkingStatus} />");
+    expect(source).toContain("<IlaWorking label={ilaWorkingStatus} steps={ilaTrace} />");
   });
 });

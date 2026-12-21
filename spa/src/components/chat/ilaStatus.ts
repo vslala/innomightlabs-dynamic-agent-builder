@@ -36,8 +36,26 @@ const TOOL_PHRASES: Record<string, Phrase> = {
  */
 export function ilaStatus(activities: ToolActivity[], turnRunning: boolean): string | null {
   const running = [...activities].reverse().find((activity) => activity.status === "running");
-  if (running) return (TOOL_PHRASES[running.tool_name]?.(running.tool_args) ?? "Working on it");
+  if (running) return phraseFor(running);
   return turnRunning ? "Thinking" : null;
+}
+
+/** A tool call she has made, in plain words. */
+export interface IlaStep {
+  id: string;
+  label: string;
+  failed: boolean;
+}
+
+/** The tool calls she has finished this turn, oldest first: the trace shown above her live line. */
+export function ilaSteps(activities: ToolActivity[]): IlaStep[] {
+  return activities
+    .filter((activity) => activity.status !== "running")
+    .map((activity) => ({ id: activity.id, label: phraseFor(activity), failed: activity.status === "error" }));
+}
+
+function phraseFor(activity: ToolActivity): string {
+  return TOOL_PHRASES[activity.tool_name]?.(activity.tool_args) ?? "Working on it";
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ToolActivity } from "../../types/message";
-import { holdDelay, ilaStatus, MIN_SHOWN_MS, pageLabel } from "./ilaStatus";
+import { holdDelay, ilaStatus, ilaSteps, MIN_SHOWN_MS, pageLabel } from "./ilaStatus";
 
 function activity(
   tool_name: string,
@@ -61,6 +61,20 @@ describe("what Ila is doing", () => {
     expect(ilaStatus([activity("open_pages", "running", { page_ids: ["kind/Agent"] }), activity("show_form", "running")], true)).toBe(
       "Preparing a few questions",
     );
+  });
+});
+
+describe("the steps she has taken", () => {
+  it("lists finished tool calls in order, in plain words, and leaves out the running one", () => {
+    const steps = ilaSteps([
+      { ...activity("open_pages", "success", { page_ids: ["kind/Agent"] }), id: "a" },
+      { ...activity("plan_blueprint", "error"), id: "b" },
+      { ...activity("apply_blueprint", "running"), id: "c" },
+    ]);
+    expect(steps).toEqual([
+      { id: "a", label: "Reading about agents", failed: false },
+      { id: "b", label: "Planning your blueprint", failed: true },
+    ]);
   });
 });
 
