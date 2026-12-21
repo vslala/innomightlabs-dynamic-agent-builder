@@ -113,7 +113,7 @@ export function ChatComposer({
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     if (window.matchMedia(TOUCH_QUERY).matches) return;
     event.preventDefault();
-    onSubmit();
+    if (!isSubmitting) onSubmit();
   };
 
   const dropEnabled = Boolean(onDropFiles) && !busy;
@@ -152,7 +152,8 @@ export function ChatComposer({
       ref={textareaRef}
       value={value}
       rows={1}
-      disabled={busy}
+      // Not disabled while submitting: a disabled textarea drops focus, and the next message should be typed straight away.
+      disabled={disabled}
       placeholder={placeholder}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={handleKeyDown}
