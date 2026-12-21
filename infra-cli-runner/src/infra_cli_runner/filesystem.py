@@ -496,6 +496,25 @@ class FileSystemService:
             raise FileSystemOperationError("not_found", f"{raw} doesn't exist in the workspace")
         return path
 
+    @property
+    def workspace_quota_bytes(self) -> int:
+        return self._workspace_quota_bytes
+
+    def put_file(self, workspace_id: str, raw: str, data: bytes) -> dict[str, Any]:
+        """Writes a file the API brings into the workspace (a conversation's image, for a script to use), by the same
+        path rules as `write_file`, replacing one already there. Any bytes: only the workspace quota caps the size."""
+        workspace = self.workspace(workspace_id)
+        path = self._path(workspace, raw)
+        if path.is_symlink():
+            raise FileSystemOperationError("invalid_path", "Writing through a symlink is not allowed")
+        if path.is_dir():
+            raise FileSystemOperationError("invalid_path", "Path is a directory")
+        self._check_quota(workspace, path, len(data))
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._validate_existing_components(path.parent, workspace)
+        self._atomic_write(path, data)
+        return {"path": self._relative(path, workspace), "size_bytes": len(data)}
+
     def staging_dir(self, workspace: Path) -> Path:
         """A private directory for output that is still being written (a video the browser flushes on close). It sits in
         the workspace's reserved `.runs`, so it is hidden from listings and not counted against the quota."""

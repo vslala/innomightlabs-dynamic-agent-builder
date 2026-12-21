@@ -195,6 +195,37 @@ class FileSystemTests(unittest.IsolatedAsyncioTestCase):
             link.symlink_to("/etc/passwd")
             self.assertEqual(client.get("/v1/filesystem/files", params={**query, "path": "link.mp4"}, headers=auth).status_code, 400)
 
+    def test_the_api_can_put_a_file_of_any_type_into_the_workspace(self) -> None:
+        from unittest.mock import patch
+
+        from fastapi.testclient import TestClient
+
+        from src.infra_cli_runner.filesystem import get_file_system_service
+
+        app.dependency_overrides[get_file_system_service] = lambda: self.service
+        self.addCleanup(app.dependency_overrides.clear)
+        client = TestClient(app)
+        query = {"workspace_id": WORKSPACE_ID, "path": "images/1.png"}
+        png = b"\x89PNG\r\n\x1a\n" + bytes(range(256))
+        with patch.dict(os.environ, {"CLI_RUNNER_SHARED_TOKEN": "secret"}):
+            auth = {"Authorization": "Bearer secret"}
+            self.assertEqual(client.put("/v1/filesystem/files", params=query, content=png).status_code, 401)
+            ok = client.put("/v1/filesystem/files", params=query, content=png, headers=auth)
+            self.assertEqual(ok.json(), {"path": "images/1.png", "size_bytes": len(png)})
+            self.assertEqual((self.service.workspace(WORKSPACE_ID) / "images" / "1.png").read_bytes(), png)
+            again = client.put("/v1/filesystem/files", params=query, content=b"\x89PNG new", headers=auth)
+            self.assertEqual(again.status_code, 200, "copying again replaces the file")
+
+            for bad in ("../x.png", "%2e%2e/x.png", ".runs/x.png", "images"):
+                response = client.put("/v1/filesystem/files", params={**query, "path": bad}, content=png, headers=auth)
+                self.assertEqual(response.status_code, 400, bad)
+            link = self.service.workspace(WORKSPACE_ID) / "link.png"
+            link.symlink_to("/tmp/elsewhere.png")
+            self.assertEqual(client.put("/v1/filesystem/files", params={**query, "path": "link.png"}, content=png,
+                                        headers=auth).status_code, 400)
+            too_big = client.put("/v1/filesystem/files", params={**query, "path": "big.bin"}, content=b"x" * 5000, headers=auth)
+            self.assertEqual(too_big.status_code, 413, "the workspace quota caps what can be put")
+
     def test_the_sweeper_deletes_only_workspaces_nobody_used_for_the_ttl(self) -> None:
         import time
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Depends, File, Header, HTTPException, Path, Query, Response, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, Header, HTTPException, Path, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse, JSONResponse
 
 from src.infra_cli_runner.models import (
@@ -135,6 +135,27 @@ async def download_workspace_file(
         return FileResponse(service.resolve_file(workspace_id, path), media_type="application/octet-stream")
     except FileSystemOperationError as exc:
         code = status.HTTP_404_NOT_FOUND if exc.code == "not_found" else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=code, detail=f"{exc.code}: {exc.message}") from exc
+
+
+@router.put("/v1/filesystem/files")
+async def upload_workspace_file(
+    request: Request,
+    workspace_id: Annotated[str, Query(pattern=r"^[a-f0-9]{48}$")],
+    path: Annotated[str, Query(min_length=1, max_length=1024)],
+    service: Annotated[FileSystemService, Depends(get_file_system_service)],
+    runner_service: Annotated[CliRunnerService, Depends(get_cli_runner_service)],
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Writes the request body to one workspace file: how the API hands a script a conversation's image."""
+    _authorize(runner_service, authorization)
+    declared = int(request.headers.get("content-length") or 0)
+    if declared > service.workspace_quota_bytes:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="workspace_quota_exceeded")
+    try:
+        return service.put_file(workspace_id, path, await request.body())
+    except FileSystemOperationError as exc:
+        code = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE if exc.code == "workspace_quota_exceeded" else status.HTTP_400_BAD_REQUEST
         raise HTTPException(status_code=code, detail=f"{exc.code}: {exc.message}") from exc
 
 
