@@ -19,6 +19,7 @@ import httpx
 from src.config import settings
 from src.config.settings import SocialAppCredentials
 from src.connectors.social.networks.base import (
+    AccountAnalytics,
     ConnectedProfile,
     ConnectError,
     NetworkLimits,
@@ -77,6 +78,7 @@ class ThreadsNetwork:
     limits = NetworkLimits(max_text=500, max_images=20, max_image_side=1440, max_image_bytes=8 * 1024 * 1024,
                            text_length=threads_length, public_media=True)
     reads_posts = True
+    reads_analytics = False
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
         #: Tests answer the Threads API through this
@@ -175,6 +177,9 @@ class ThreadsNetwork:
                                          headers=headers, data={"creation_id": creation})
             post_id = str(published.get("id") or "")
             return PublishedPost(external_id=post_id, url=await permalink(client, f"{API}/{post_id}", headers))
+
+    async def analytics(self, credentials: dict[str, Any], days: int) -> AccountAnalytics:
+        raise PublishError(PublishErrorKind.REJECTED, f"{self.display_name} doesn't let apps read analytics")
 
     async def recent_posts(self, credentials: dict[str, Any], limit: int) -> list[RecentPost]:
         async with self._client() as client:

@@ -2,7 +2,7 @@ id: social_media
 namespace: integrations.social
 owner_only: true
 name: Social media
-description: See your connected social accounts, check a post against each network's limits, and publish it to them, with images or a document.
+description: See your connected social accounts, check a post against each network's limits, publish it to them with images or a document, and read back how an account performed.
 system_prompt: |
   Use this skill to prepare and publish posts to the person's connected social accounts: LinkedIn, LinkedIn Pages,
   Facebook Pages, Instagram and Threads.
@@ -13,6 +13,9 @@ system_prompt: |
     An account whose status is needs_reconnect can't be posted to: tell the person to reconnect it in Connectors, on
     the Social tab.
   - To avoid repeating a post or to continue a series, call `recent_posts` for an account whose reads_posts is true.
+  - To see how an account performed (followers, impressions, clicks, likes, comments, shares, page views), call
+    `analytics` for an account whose reads_analytics is true. Quote only the metrics it returns: one it leaves out
+    was not reported, it is not zero. LinkedIn Pages analytics needs the person to be a Page super admin.
   - To post images, pass their ids in `images`: the id in a <generated_image> or
     <attached_image> tag, the `image_id` image_generation just returned, or the `artifact_id` of a picture saved with
     upload_file as artifact_type image (PNG, JPEG, WebP or GIF; render an SVG to PNG first). Write `alt_texts` for them.
@@ -80,6 +83,19 @@ actions:
           type: integer
           description: How many, 1 to 25. Defaults to 10.
     handler: actions:recent_posts
+  - name: analytics
+    description: How one connected account performed over the last days (default 28) - followers and followers gained, impressions, clicks, likes, comments, shares, engagement rate and page views, where the network reports them. Works for accounts whose reads_analytics is true (LinkedIn Pages).
+    input_schema:
+      type: object
+      required: [social_account_id]
+      properties:
+        social_account_id:
+          type: string
+          description: An id from accounts.
+        days:
+          type: integer
+          description: How many days back, 1 to 365. Defaults to 28.
+    handler: actions:analytics
   - name: publish
     description: Publish the text to the selected accounts. Public and permanent; the person approves the exact post first.
     consent:

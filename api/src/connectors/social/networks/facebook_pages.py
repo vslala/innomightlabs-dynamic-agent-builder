@@ -14,16 +14,24 @@ from typing import Any
 import httpx
 
 from src.connectors.social.networks.base import (
+    AccountAnalytics,
     ConnectedProfile,
     NetworkLimits,
     NothingToPostAs,
     PreparedImage,
     PreparedPost,
     PublishedPost,
+    PublishError,
+    PublishErrorKind,
     RecentPost,
     RefreshedCredentials,
 )
-from src.connectors.social.networks.facebook_login import FacebookLogin, diagnostic, graph_url, permission_problem
+from src.connectors.social.networks.facebook_login import (
+    FacebookLogin,
+    diagnostic,
+    graph_url,
+    permission_problem,
+)
 from src.connectors.social.networks.meta import bearer, graph_call
 
 NAME = "Facebook"
@@ -47,6 +55,7 @@ class FacebookPagesNetwork:
     scopes = "pages_show_list,pages_manage_posts,pages_read_engagement"
     limits = NetworkLimits(max_text=63_206, max_images=10, max_image_bytes=10 * 1024 * 1024)
     reads_posts = True
+    reads_analytics = False
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._login = FacebookLogin(transport)
@@ -103,6 +112,9 @@ class FacebookPagesNetwork:
                                         headers=headers, data=data)
                 post_id = str(body.get("id") or "")
         return PublishedPost(external_id=post_id, url=f"{POST_URL}{post_id}" if post_id else None)
+
+    async def analytics(self, credentials: dict[str, Any], days: int) -> AccountAnalytics:
+        raise PublishError(PublishErrorKind.REJECTED, f"{self.display_name} doesn't let apps read analytics")
 
     async def recent_posts(self, credentials: dict[str, Any], limit: int) -> list[RecentPost]:
         async with self._login.client() as client:

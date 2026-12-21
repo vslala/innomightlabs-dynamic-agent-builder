@@ -14,6 +14,9 @@ from src.skills.runtime_context import account_of
 from .documents import resolve_document
 from .images import load_images, resolve_images
 
+ANALYTICS_DEFAULT_DAYS = 28
+#: LinkedIn's share statistics only go back a rolling year; a longer window would silently under-report
+ANALYTICS_MAX_DAYS = 365
 RECENT_POSTS_DEFAULT = 10
 RECENT_POSTS_MAX = 25
 #: Per post, so ten long posts can't flood the agent's context
@@ -77,6 +80,27 @@ async def recent_posts(arguments: dict[str, Any], config: dict[str, Any], contex
          "media": post.media}
         for post in posts
     ]}
+
+
+async def analytics(arguments: dict[str, Any], config: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    """How one connected account performed, so the agent can measure what it posted. Read-only, so no consent."""
+    del config
+    account = SocialAccountRepository().get(account_of(context), str(arguments.get("social_account_id") or ""))
+    if account is None:
+        raise ValueError("No connected social account with that social_account_id. Call accounts for the ids.")
+    network = network_for(account.network)
+    if not network.reads_analytics:
+        return {"supported": False, "reason": f"{network.display_name} doesn't let apps read analytics"}
+    days = max(1, min(int(arguments.get("days") or ANALYTICS_DEFAULT_DAYS), ANALYTICS_MAX_DAYS))
+    try:
+        result = await network.analytics(await SocialPublisher().fresh(account, network), days)
+    except PublishError as error:
+        if error.kind == PublishErrorKind.AUTH:
+            SocialAccountRepository().mark_needs_reconnect(account, str(error))
+        raise ValueError(str(error)) from error
+    # A metric the network didn't report is left out, not zeroed: the agent must not quote it as a real zero
+    metrics = {field: value for field, value in vars(result).items() if value is not None}
+    return {"supported": True, "network": account.network, "handle": account.handle, **metrics}
 
 
 async def publish_preview(arguments: dict[str, Any], config: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
@@ -143,5 +167,6 @@ def _describe(account: SocialAccount) -> dict[str, Any]:
         "requires_image": network.limits.requires_image,
         "document_formats": [suffix[1:] for suffix in network.limits.documents.formats] if network.limits.documents else [],
         "reads_posts": network.reads_posts,
+        "reads_analytics": network.reads_analytics,
         **({"token_expires_at": account.token_expires_at.isoformat()} if account.token_expires_at else {}),
     }
