@@ -82,6 +82,15 @@ export interface Capture {
   updated_at?: string | null;
 }
 
+/** What to keep where two leads disagree: the lead kept, the one merged into it, or both. */
+export type MergeChoice = "first" | "second" | "both";
+
+export interface MergeCapturesRequest {
+  /** The lead merged into the other, and then removed. */
+  source_id: string;
+  choices: Record<string, MergeChoice>;
+}
+
 export interface CaptureFilters {
   agent_id?: string;
   form?: string;

@@ -148,6 +148,22 @@ class LeadFiles:
             content_type=capture_file.content_type,
         )
 
+    def copy_into(self, merged: Capture, absorbed: Capture) -> None:
+        """The absorbed lead's files that the merged lead keeps, copied under it."""
+        for file in merged.files:
+            if file in absorbed.files:
+                self.storage.copy(
+                    file.storage_key(absorbed.account_id, absorbed.capture_id),
+                    file.storage_key(merged.account_id, merged.capture_id),
+                )
+
+    def delete_merged(self, before: Capture, merged: Capture, *, absorbed: Capture) -> None:
+        """What a merge left behind: the absorbed lead's originals and any file not chosen to be kept."""
+        self.delete_for(absorbed)
+        for file in before.files:
+            if file not in merged.files:
+                self.storage.delete(file.storage_key(before.account_id, before.capture_id))
+
     def delete_for(self, capture: Capture) -> None:
         if capture.files:
             self.storage.delete_prefix(capture_files_prefix(capture.account_id, capture.capture_id))

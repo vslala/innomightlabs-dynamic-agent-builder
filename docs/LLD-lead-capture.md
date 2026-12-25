@@ -68,6 +68,20 @@ below, this section is right:
   also used by skill installs); multi-limit upload slots moved to `rate_limits/slots.py`; automation run dispatch
   moved to `automations/dispatch.py`; the runner's run creation is one `_create_run`.
 
+### Merging leads (added 2026-12-24)
+
+Admins drag one lead onto another in the dashboard, or use "Merge with…" on an open lead. The rules live in
+`leads/merge.py`; `spa/.../leads/merge.ts` only decides what to ask.
+
+- Only two leads of the same stored form, both real or both test leads. Locked leads can't be merged.
+- Fields are matched by name. A field one lead answered is carried over; equal answers are kept once; different
+  answers need a choice: the kept lead's, the other's, or both.
+- "Both" joins lists (checked boxes, files) and writes anything else as `a, b`. A field that can't hold that
+  (number, email, phone, URL, date, pick-one) becomes plain text **on the merged lead only**; the form is unchanged.
+- The lead dropped onto keeps its id, status, date, conversation and plan count. The other is deleted, so the same
+  answers captured again make a new lead. Unchosen files are deleted.
+- No `LeadEvent` is written: a merge starts no automations.
+
 ## Decisions from the KAN-97 discussion
 
 These supersede the wording of the ticket where they differ.
@@ -548,6 +562,7 @@ split and error translation.
 | `GET /leads/captures/{capture_id}` | `leads:ViewCaptures` | Detail with field snapshot |
 | `PATCH /leads/captures/{capture_id}` | `leads:ManageCaptures` | Status |
 | `DELETE /leads/captures/{capture_id}` | `leads:ManageCaptures` | Remove a capture (privacy requests) |
+| `POST /leads/captures/{capture_id}/merge` | `leads:ManageCaptures` | Merge another lead of the same form into this one (see Implementation notes) |
 | `GET /leads/settings` | `leads:ListForms` | Statuses (every member needs labels to read the page) |
 | `PUT /leads/settings` | `leads:ManageSettings` | Edit statuses, with `replace_with` for removed ones in use |
 | `GET /leads/usage` | `leads:ViewCaptures` | Forms and captures this month against the plan limits |

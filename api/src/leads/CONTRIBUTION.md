@@ -12,6 +12,7 @@ src/leads/
   service.py     LeadsService: forms, statuses, capture (validate, count, save), list and read with plan locking
   repository.py  LeadsRepository: every DynamoDB access; the key structure is in its docstring
   router.py      /leads: forms, settings, usage, captures (admins; members may only list forms)
+  merge.py       two leads of one form made into one
   events.py      LeadEvent and its repository: the durable note that a lead was captured, which starts automations
   errors.py      LeadsError(code, message, status), rendered by the handler in src/exceptions.py
 ```
@@ -32,6 +33,8 @@ src/leads/
 - **A capture starts automations through an event, never directly.** `save_capture` writes a `LeadEvent` in the
   capture's own transaction (none for a locked lead); the scheduler's `LeadEventDispatcher` handles it. Don't call
   automations from `LeadsService`.
+- **A merge is not a capture.** `merge.py` decides the result; `repository.merge_captures` writes it conditionally
+  on both leads' answers being unchanged. No `LeadEvent`, so no automations.
 - **Plan locking is computed, not stored.** A capture keeps `month_seq`; `Capture.is_locked(limit)` decides with the
   current plan, so an upgrade unlocks at once. Test captures (`source=dashboard`) have no `month_seq`.
 - **Permissions.** `leads:ListForms` (members), `leads:ManageForms`, `leads:ManageSettings`, `leads:ViewCaptures`,
@@ -41,6 +44,6 @@ src/leads/
 ## Testing
 
 ```bash
-uv run pytest tests/test_leads_service.py tests/test_leads_routes.py tests/test_migrate_leads_to_captures.py -q
+uv run pytest tests/test_leads_service.py tests/test_leads_routes.py tests/test_leads_merge.py tests/test_migrate_leads_to_captures.py -q
 uv run ruff check src/leads && uv run mypy src/leads
 ```

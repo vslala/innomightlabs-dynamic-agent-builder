@@ -44,6 +44,8 @@ function render(overrides: Partial<Capture> = {}): string {
         capture={{ ...capture, ...overrides }}
         agentName="Infrastructure support agent"
         statuses={statuses}
+        mergeable={[]}
+        onMerge={vi.fn()}
         onChange={vi.fn()}
         onDelete={vi.fn()}
       />

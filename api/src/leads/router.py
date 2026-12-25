@@ -22,6 +22,7 @@ from src.leads.models import (
     LeadSettings,
     LeadSettingsRequest,
     LeadUsage,
+    MergeCapturesRequest,
     UpdateCaptureRequest,
 )
 from src.leads.service import LeadsService
@@ -157,6 +158,17 @@ async def update_capture(
     leads: Service,
 ) -> Capture:
     return leads.update_capture_status(principal.account_id, capture_id, body.status)
+
+
+@router.post("/captures/{capture_id}/merge", response_model=Capture)
+async def merge_captures(
+    capture_id: str,
+    body: MergeCapturesRequest,
+    principal: Annotated[Principal, Depends(allowed_to("leads:ManageCaptures"))],
+    leads: Service,
+) -> Capture:
+    """Folds another lead of the same form into this one and removes it."""
+    return leads.merge_captures(principal.account_id, capture_id, body)
 
 
 @router.get("/captures/{capture_id}/files/{file_id}", response_model=FileDownload)

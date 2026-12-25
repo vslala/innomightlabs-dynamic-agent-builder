@@ -21,6 +21,8 @@ import { leadsApiService } from "../../../services/leads";
 import type { Capture, CaptureFilters, CapturePage, LeadForm, LeadStatus } from "../../../types/leads";
 import { CaptureDetail } from "./CaptureDetail";
 import { leadsErrorMessage } from "./errors";
+import { canMerge } from "./merge";
+import { MergeDialog } from "./MergeDialog";
 import { captureHeadline, filtersFromSearch, formatWhen, searchFromFilters } from "./leads";
 import styles from "./Leads.module.css";
 import { platform } from "../../../platform";
@@ -42,6 +44,9 @@ export function CapturesPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedButton = useRef<HTMLButtonElement | null>(null);
+  const [dragged, setDragged] = useState<Capture | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [merging, setMerging] = useState<{ first: Capture; second: Capture } | null>(null);
 
   useEffect(() => {
     void Promise.all([agentApiService.listAgents({ usage: false }), leadsApiService.listForms(), leadsApiService.getSettings()])
@@ -89,6 +94,21 @@ export function CapturesPage() {
     setPage((current) => current && { ...current, items: current.items.filter((item) => item.capture_id !== captureId) });
   };
 
+  const endDrag = () => {
+    setDragged(null);
+    setDropTargetId(null);
+  };
+  const merged = (result: Capture, removedId: string) => {
+    setMerging(null);
+    setSelectedId((current) => (current === removedId ? result.capture_id : current));
+    setPage((current) => current && {
+      ...current,
+      items: current.items
+        .filter((item) => item.capture_id !== removedId)
+        .map((item) => (item.capture_id === result.capture_id ? result : item)),
+    });
+  };
+
   const captures = page?.items ?? [];
   const selected = captures.find((capture) => capture.capture_id === selectedId) ?? null;
   const agentName = (agentId: string) => choices.agents.find((agent) => agent.id === agentId)?.name ?? "Unknown agent";
@@ -97,7 +117,10 @@ export function CapturesPage() {
   return (
     <section className={styles.content} aria-labelledby="leads-heading" aria-busy={loading} data-selected={Boolean(selected)}>
       <div className={styles.toolbar}>
-        <h2 id="leads-heading" className={styles.heading}>Leads</h2>
+        <div>
+          <h2 id="leads-heading" className={styles.heading}>Leads</h2>
+          <p className={styles.muted}>Drag one lead onto another from the same form to merge them.</p>
+        </div>
         <div className={styles.filters}>
           <FilterSelect label="Agent" value={filters.agent_id} onChange={(agent_id) => filterBy({ agent_id })}
             options={choices.agents.map((agent) => ({ value: agent.id, label: agent.name }))} />
@@ -138,7 +161,25 @@ export function CapturesPage() {
           <div className={`${styles.panel} ${styles.listPane}`}>
             <ul className={styles.list} aria-label="Leads">
               {captures.map((capture) => (
-                <li key={capture.capture_id}>
+                <li key={capture.capture_id} draggable className={styles.draggableRow}
+                  data-drop-target={dropTargetId === capture.capture_id}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("text/plain", capture.capture_id); // Firefox won't drag without data
+                    event.dataTransfer.effectAllowed = "move";
+                    setDragged(capture);
+                  }}
+                  onDragOver={(event) => {
+                    if (!dragged || !canMerge(capture, dragged)) return;
+                    event.preventDefault();
+                    setDropTargetId(capture.capture_id);
+                  }}
+                  onDragLeave={() => setDropTargetId(null)}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    if (dragged && canMerge(capture, dragged)) setMerging({ first: capture, second: dragged });
+                    endDrag();
+                  }}
+                  onDragEnd={endDrag}>
                   <Button type="button" variant="ghost" className={styles.rowButton} aria-current={capture.capture_id === selectedId}
                     onClick={(event) => {
                       selectedButton.current = event.currentTarget;
@@ -169,12 +210,17 @@ export function CapturesPage() {
                 <ArrowLeft aria-hidden="true" />Back to leads
               </Button>
               <CaptureDetail key={selected.capture_id} capture={selected} agentName={agentName(selected.agent_id)}
-                statuses={choices.statuses} onChange={replace} onDelete={forget} />
+                statuses={choices.statuses} onChange={replace} onDelete={forget}
+                mergeable={captures.filter((item) => canMerge(selected, item))}
+                onMerge={(other) => setMerging({ first: selected, second: other })} />
             </div>
           ) : (
             <div className={`${styles.panel} ${styles.emptyDetail}`}><div className={styles.panelBody}><p className={styles.muted}>Select a lead to see everything it holds.</p></div></div>
           )}
         </div>
+      )}
+      {merging && (
+        <MergeDialog first={merging.first} second={merging.second} onClose={() => setMerging(null)} onMerged={merged} />
       )}
     </section>
   );

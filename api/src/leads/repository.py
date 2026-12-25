@@ -39,6 +39,10 @@ class DuplicateCapture(Exception):
     """This capture was saved before (a retried or repeated call)."""
 
 
+class CaptureChanged(Exception):
+    """A lead's answers changed, or it was removed, between reading and writing it."""
+
+
 class LeadsRepository:
     def __init__(self) -> None:
         self.table = get_dynamodb_resource().Table(settings.dynamodb_table)
@@ -168,18 +172,35 @@ class LeadsRepository:
         return capture.model_copy(update={"status": status, "updated_at": now})
 
     def delete_capture(self, capture: Capture) -> None:
-        writes: list[dict[str, Any]] = [
-            {"Delete": {"Key": {"pk": capture.pk, "sk": capture.sk}}},
-            {"Delete": {"Key": {"pk": capture.pk, "sk": f"CaptureId#{capture.capture_id}"}}},
-        ]
-        if capture.form_id:
-            writes.append({"Update": {
-                "Key": {"pk": capture.pk, "sk": f"LeadForm#{capture.form_id}"},
-                "UpdateExpression": "SET capture_count = capture_count - :one",
-                "ConditionExpression": "capture_count > :zero",
-                "ExpressionAttributeValues": {":zero": 0, ":one": 1},
-            }})
-        self._transact(writes)
+        self._transact(_capture_deletes(capture))
+
+    def merge_captures(self, before: Capture, merged: Capture, *, absorbed: Capture) -> None:
+        """Rewrites the kept lead's answers and removes the absorbed one, provided neither's answers changed since
+        they were read. Status is left alone, so a change to it at the same moment survives."""
+        item = merged.to_dynamo_item()
+        fields = ("form_inputs", "answers", "files", "updated_at")
+        update = {"Update": {
+            "Key": {"pk": before.pk, "sk": before.sk},
+            "UpdateExpression": "SET " + ", ".join(f"#{field} = :{field}" for field in fields),
+            "ConditionExpression": "#answers = :before",
+            "ExpressionAttributeNames": {f"#{field}": field for field in fields},
+            "ExpressionAttributeValues": {
+                **{f":{field}": item[field] for field in fields},
+                ":before": before.to_dynamo_item()["answers"],
+            },
+        }}
+        remove, *rest = _capture_deletes(absorbed)
+        remove["Delete"].update(
+            ConditionExpression="#answers = :answers",
+            ExpressionAttributeNames={"#answers": "answers"},
+            ExpressionAttributeValues={":answers": absorbed.to_dynamo_item()["answers"]},
+        )
+        try:
+            self._transact([update, remove, *rest])
+        except ClientError as error:
+            if _cancelled(error):
+                raise CaptureChanged(before.capture_id) from error
+            raise
 
     def list_captures(
         self,
@@ -297,6 +318,22 @@ def _slug_item(form: LeadForm) -> dict[str, Any]:
 def _capture_guard_item(capture: Capture) -> dict[str, Any]:
     return {"pk": capture.pk, "sk": f"CaptureId#{capture.capture_id}", "capture_sk": capture.sk,
             "entity_type": "LeadCaptureId"}
+
+
+def _capture_deletes(capture: Capture) -> list[dict[str, Any]]:
+    """Removing a capture: the item, its guard and its place in the form's count. The item comes first."""
+    writes: list[dict[str, Any]] = [
+        {"Delete": {"Key": {"pk": capture.pk, "sk": capture.sk}}},
+        {"Delete": {"Key": {"pk": capture.pk, "sk": f"CaptureId#{capture.capture_id}"}}},
+    ]
+    if capture.form_id:
+        writes.append({"Update": {
+            "Key": {"pk": capture.pk, "sk": f"LeadForm#{capture.form_id}"},
+            "UpdateExpression": "SET capture_count = capture_count - :one",
+            "ConditionExpression": "capture_count > :zero",
+            "ExpressionAttributeValues": {":zero": 0, ":one": 1},
+        }})
+    return writes
 
 
 def _capture_filter(filters: CaptureFilters, monthly_limit: int) -> ConditionBase | None:

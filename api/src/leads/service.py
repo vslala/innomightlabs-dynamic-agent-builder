@@ -26,12 +26,14 @@ from src.leads.models import (
     LeadSettingsRequest,
     LabelledAnswer,
     LeadUsage,
+    MergeCapturesRequest,
     ad_hoc_form,
     capture_id_for,
 )
 from src.leads.events import LeadEvent
 from src.leads.files import LeadFiles
-from src.leads.repository import DuplicateCapture, FormHasCaptures, LeadsRepository, SlugTaken
+from src.leads.merge import merge_answers
+from src.leads.repository import CaptureChanged, DuplicateCapture, FormHasCaptures, LeadsRepository, SlugTaken
 from src.rate_limits.service import RateLimitService
 from src.skills.models import ActorKind
 
@@ -273,6 +275,29 @@ class LeadsService:
         if status not in self.settings(account_id).status_keys:
             raise LeadsError("UNKNOWN_STATUS", f"'{status}' is not one of this account's lead statuses.")
         return self.repository.update_capture_status(capture, status)
+
+    def merge_captures(self, account_id: str, capture_id: str, request: MergeCapturesRequest) -> Capture:
+        """Folds `request.source_id` into `capture_id`, which keeps its status, date and conversation. No event is
+        written: a merge is not a new lead, so it starts no automations."""
+        if capture_id == request.source_id:
+            raise LeadsError("SAME_LEAD", "Pick two different leads.")
+        first = self.get_capture(account_id, capture_id)
+        second = self.get_capture(account_id, request.source_id)
+        if first.form_id is None or first.form_id != second.form_id:
+            raise LeadsError("DIFFERENT_FORMS", "Only leads from the same form can be merged.")
+        if first.is_test != second.is_test:
+            raise LeadsError("TEST_LEAD", "A test lead can only be merged with another test lead.")
+        merged = merge_answers(first, second, request.choices).model_copy(update={"updated_at": _now()})
+        _require_size(merged.answers)
+
+        # Copied before the write so the merged lead never names a file it doesn't have; removed only after it
+        self.files.copy_into(merged, second)
+        try:
+            self.repository.merge_captures(first, merged, absorbed=second)
+        except CaptureChanged:
+            raise LeadsError("LEAD_CHANGED", "One of these leads just changed. Reload and try again.", 409) from None
+        self.files.delete_merged(first, merged, absorbed=second)
+        return merged
 
     def delete_capture(self, account_id: str, capture_id: str) -> None:
         """Allowed for locked leads too: privacy requests don't wait for an upgrade."""

@@ -500,6 +500,17 @@ class UpdateCaptureRequest(BaseModel):
     status: str
 
 
+#: What to keep where two leads disagree: the lead kept, the lead merged into it, or both
+MergeChoice = Literal["first", "second", "both"]
+
+
+class MergeCapturesRequest(BaseModel):
+    #: The lead merged into this one, and then removed
+    source_id: str
+    #: By field name, for each field the two leads answer differently
+    choices: dict[str, MergeChoice] = Field(default_factory=dict)
+
+
 class LeadSettingsRequest(BaseModel):
     statuses: list[LeadStatus] = Field(min_length=1, max_length=20)
     #: For each removed status that captures still have, the status to move them to

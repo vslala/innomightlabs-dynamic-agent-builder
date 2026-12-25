@@ -9,6 +9,7 @@ import type {
   LeadSettings,
   LeadSettingsRequest,
   LeadUsage,
+  MergeCapturesRequest,
 } from "../../types/leads";
 
 /** /leads: the account's lead forms, statuses and captures. Agents capture through their skill, never from here. */
@@ -68,6 +69,10 @@ class LeadsApiService {
 
   updateCaptureStatus(captureId: string, status: string): Promise<Capture> {
     return httpClient.patch<Capture>(`/leads/captures/${encodeURIComponent(captureId)}`, { status });
+  }
+
+  mergeCaptures(captureId: string, request: MergeCapturesRequest): Promise<Capture> {
+    return httpClient.post<Capture>(`/leads/captures/${encodeURIComponent(captureId)}/merge`, request);
   }
 
   async deleteCapture(captureId: string): Promise<void> {

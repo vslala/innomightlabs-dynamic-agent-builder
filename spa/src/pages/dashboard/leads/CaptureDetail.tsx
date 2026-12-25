@@ -15,19 +15,22 @@ import {
 import { leadsApiService } from "../../../services/leads";
 import type { Capture, LeadStatus } from "../../../types/leads";
 import { leadsErrorMessage } from "./errors";
-import { answerText, formatWhen } from "./leads";
+import { answerText, captureHeadline, formatWhen } from "./leads";
 import styles from "./Leads.module.css";
 
 interface CaptureDetailProps {
   capture: Capture;
   agentName: string;
   statuses: LeadStatus[];
+  /** Loaded leads this one can take in: the keyboard and touch way to do what dragging does. */
+  mergeable: Capture[];
+  onMerge: (other: Capture) => void;
   onChange: (capture: Capture) => void;
   onDelete: (captureId: string) => void;
 }
 
 /** Everything a lead holds, by the labels its form had when it came in. Answers are shown as text, never markup. */
-export function CaptureDetail({ capture, agentName, statuses, onChange, onDelete }: CaptureDetailProps) {
+export function CaptureDetail({ capture, agentName, statuses, mergeable, onMerge, onChange, onDelete }: CaptureDetailProps) {
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -110,6 +113,23 @@ export function CaptureDetail({ capture, agentName, statuses, onChange, onDelete
             <LinkButton to={`/dashboard/conversations/${capture.conversation_id}`} variant="outline" size="sm">
               <ExternalLink aria-hidden="true" />Conversation
             </LinkButton>
+          )}
+          {mergeable.length > 0 && (
+            <Select value="" onValueChange={(id) => {
+              const other = mergeable.find((item) => item.capture_id === id);
+              if (other) onMerge(other);
+            }}>
+              <SelectTrigger className={styles.filter} aria-label="Merge with another lead">
+                <SelectValue placeholder="Merge with…" />
+              </SelectTrigger>
+              <SelectContent>
+                {mergeable.map((item) => (
+                  <SelectItem key={item.capture_id} value={item.capture_id}>
+                    {captureHeadline(item)} · {formatWhen(item.created_at)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
           <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(true)}>
             <Trash2 aria-hidden="true" />Delete
