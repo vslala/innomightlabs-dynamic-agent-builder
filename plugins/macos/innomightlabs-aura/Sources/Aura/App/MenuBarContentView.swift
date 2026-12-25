@@ -7,6 +7,7 @@ struct MenuBarContentView: View {
     @StateObject private var cameraPicker = CameraPickerViewModel()
     @StateObject private var microphonePicker = MicrophonePickerViewModel()
     let reviewWindows: ReviewWindowPresenter
+    let settingsWindow: SettingsWindowPresenter
 
     /// Enumerated once when the menu opens rather than on every body pass — reading it
     /// twice per pass meant a directory scan per redraw on the main thread.
@@ -54,6 +55,8 @@ struct MenuBarContentView: View {
                     }
                 }
             }
+
+            Button("Settings…") { settingsWindow.open() }
 
             Button("Quit") {
                 NSApplication.shared.terminate(nil)

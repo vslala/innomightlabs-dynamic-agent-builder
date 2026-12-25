@@ -6,6 +6,9 @@ options:
     macOS: "15.0"
 
 packages:
+  # Aura's own modules. Separate targets, so the compiler enforces which way they depend.
+  AuraCore:
+    path: Packages/AuraCore
   # The repository's old name, on purpose: `speech-swift` depends on it under that name, and
   # SwiftPM treats the new name as a second package with the same targets and refuses to resolve.
   WhisperKit:
@@ -25,6 +28,10 @@ targets:
     sources:
       - path: Sources/Aura
     dependencies:
+      - package: AuraCore
+        product: AgentKit
+      - package: AuraCore
+        product: AgentACP
       - package: WhisperKit
       - package: SpeechSwift
         product: F5TTS

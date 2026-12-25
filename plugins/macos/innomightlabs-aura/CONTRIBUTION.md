@@ -70,6 +70,9 @@ flowchart LR
 | `Audio/`, `Voice/` | Signal analysis, wake word | Depend on `Review/` |
 | `App/` | App shell, menus, preferences, feature flags | Hold domain logic |
 
+`Packages/AuraCore` holds modules with no UI or video dependencies: `AgentKit` (what the app sees of any agent)
+and `AgentACP` (the Agent Client Protocol). A vendor's differences go in its `ACPProvider`, nowhere else.
+
 The edit layer is the center. Put pure logic at the bottom and a thin view on top. A feature that needs
 AVFoundation, a file read, or a network call keeps that part in a small adapter and leaves the decision
 logic pure.

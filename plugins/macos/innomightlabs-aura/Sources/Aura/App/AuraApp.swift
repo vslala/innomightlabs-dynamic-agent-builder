@@ -7,6 +7,7 @@ struct AuraApp: App {
     /// Held by the app, not by a view: review windows outlive the menu that opened them, and
     /// the menu's content view does not exist most of the time.
     private let reviewWindows = ReviewWindowPresenter()
+    private let settingsWindow = SettingsWindowPresenter()
 
     // Behind `FeatureFlags.isWakeWordListenerEnabled` and off by default — see there for why.
     // Still the Stage 2 manual-verification wiring: detections only reach a debug log, so
@@ -63,7 +64,11 @@ struct AuraApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuBarContentView(controller: recordingController, reviewWindows: reviewWindows)
+            MenuBarContentView(
+                controller: recordingController,
+                reviewWindows: reviewWindows,
+                settingsWindow: settingsWindow
+            )
         } label: {
             // `.original` keeps the mark's colour. A menu bar image is templated by default,
             // and the silhouette of this logo is a shapeless blob — the gradient *is* the

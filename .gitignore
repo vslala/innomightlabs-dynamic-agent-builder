@@ -54,5 +54,6 @@ PRODUCT_REPORT_README.md
 *.xcodeproj/
 xcuserdata/
 DerivedData/
+plugins/macos/*/Packages/*/.build/
 *.xcscmblueprint
 *.xccheckout
