@@ -55,10 +55,13 @@ if [ "${AURA_SKIP_TESTS:-0}" != "1" ]; then
 fi
 
 step "Archiving (Release)"
+# Apple Silicon only: the speech models run on MLX, and Chatterbox does not compile for Intel.
+# Given here because a project setting does not reach the packages' own targets.
 xcodebuild \
   -project InnomightLabsAura.xcodeproj \
   -scheme Aura \
   -configuration Release \
+  ARCHS=arm64 \
   -archivePath "$ARCHIVE" \
   archive \
   -skipPackagePluginValidation \

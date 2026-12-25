@@ -33,6 +33,9 @@ final class SpeechEngineInstallerTests: XCTestCase {
 
     private var bundle: SpeechModelBundle {
         SpeechModelBundle(
+            id: "test",
+            feature: "Speech Replacement",
+            acceptanceKey: "Aura.speechLicenceAcceptance",
             repository: "someone/model",
             revision: "rev1",
             files: contents.keys.sorted().map {

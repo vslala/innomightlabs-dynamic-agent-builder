@@ -14,9 +14,7 @@ actor F5SpeechEngine: SpeechSynthesizing {
     /// audible difference. The cost is roughly double the speaking time.
     private let steps: Int
     private var model: F5TTSModel?
-    private var unloadTask: Task<Void, Never>?
-
-    private static let idleBeforeUnloading: Duration = .seconds(300)
+    private var idle = IdleTimer()
 
     init(bundleDirectory: URL, steps: Int = 32) {
         self.bundleDirectory = bundleDirectory
@@ -24,8 +22,8 @@ actor F5SpeechEngine: SpeechSynthesizing {
     }
 
     func synthesize(sentence: String, voice: VoiceSample) async throws -> [Float] {
-        unloadTask?.cancel()
-        defer { scheduleUnload() }
+        idle.cancel()
+        defer { idle.restart { [weak self] in await self?.unload() } }
 
         let model = try await loadedModel()
         // A fixed seed: the same text in the same voice comes out the same, so a clip that has
@@ -43,14 +41,6 @@ actor F5SpeechEngine: SpeechSynthesizing {
         let loaded = try await F5TTSModel.fromBundle(bundleDirectory)
         model = loaded
         return loaded
-    }
-
-    private func scheduleUnload() {
-        unloadTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.idleBeforeUnloading)
-            guard !Task.isCancelled else { return }
-            await self?.unload()
-        }
     }
 
     private func unload() {

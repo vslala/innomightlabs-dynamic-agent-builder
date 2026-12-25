@@ -35,6 +35,8 @@ targets:
       - package: WhisperKit
       - package: SpeechSwift
         product: F5TTS
+      - package: SpeechSwift
+        product: ChatterboxTTS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.innomightlabs.aura
@@ -50,7 +52,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Aura
         INFOPLIST_KEY_NSHumanReadableCopyright: "Copyright © InnomightLabs. All rights reserved."
         INFOPLIST_KEY_NSCameraUsageDescription: "Aura uses your camera to record webcam video alongside your screen recording."
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Aura uses your microphone to record narration audio alongside your screen recording."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Aura uses your microphone to record narration audio alongside your screen recording, and to learn your voice when you ask it to in Voice Studio."
       configs:
         # Off for Debug so the development loop is unaffected, on for Release because
         # notarization requires it — and the entitlements above exist to satisfy it.

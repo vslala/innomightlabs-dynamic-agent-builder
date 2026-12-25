@@ -437,27 +437,70 @@ scene's composition at an offset, with alternating A/B tracks for transitions. S
 the ACP agent's `PATH`, so the agent's own shell produces charts and images into the workspace.
 
 **Voice.** `ChatterboxSpeechEngine` conforms to `SpeechSynthesizing`; `ChatterboxTTS` is in the already pinned
-`speech-swift`. Voice Studio is built next, ahead of the tool framework, as a `voice` page in the settings window:
+`speech-swift`. Voice Studio is the **Voice** page of the settings window (built 2026-12-25):
 
-1. **Install.** `SpeechEngineInstaller` with a pinned Chatterbox bundle, on consent. It already takes the bundle as
-   a parameter; the folder and the consent key become per bundle. The model is loaded from that folder
-   (`fromPretrained(localDir:)`), never downloaded by the library.
-2. **Sample.** Record while reading a shown script, or upload an audio file. Both are checked for length (at least
-   10 s), level and noise. A recording starts with a consent line checked by on-device transcription; an upload
-   needs a ticked statement that it is the person's voice or they have permission.
-3. **Profile.** Chatterbox is zero-shot: nothing is trained. The speaker embedding, prompt tokens and S3Gen
-   reference are computed once (all public on `ChatterboxTTSModel`'s parts) and cached with the profile.
-4. **Style.** One sentence is spoken three ways, as `exaggeration` and `cfgWeight` presets (steady, natural,
-   expressive). The person picks one by ear.
-5. **Try it.** Type a script and listen. The model does not stream, so it is spoken sentence by sentence and playback
-   starts after the first. Speed on the target Macs is not yet measured.
+1. **Install.** `SpeechEngineInstaller` with `SpeechModelBundle.chatterbox`, on consent. Each bundle has its own
+   folder and consent record, and its own `SpeechEngineHub`. The model loads from the verified folder
+   (`fromPretrained(localDir:)`), so the library downloads nothing itself.
+2. **Sample.** Record while reading a shown script, or upload a file of up to three hours. `VoiceSampleCheck`
+   refuses fewer than 10 s of speech, a level that is too low and clipping, warns about noise, trims, and keeps at
+   most 20 s. A recording ends with a consent sentence checked by on-device transcription (last, so the model's
+   opening seconds are narration); an upload needs a ticked statement that it is the person's voice or they have
+   permission.
+3. **Profile.** Chatterbox is zero-shot: nothing is trained. `VoiceProfileStore` keeps the prepared reference, the
+   chosen style, one spoken sample per style, and sometimes a longer reference. The conditioning is recomputed for
+   each sentence, inside the library's `clone`; caching it would mean copying that function.
 
-The sample and profile never leave the Mac. Without a profile, narration uses a system voice.
+4. **Style.** `VoiceStyle` (steady, natural, expressive) is a preset of `exaggeration` and `cfgWeight`. One sentence
+   is spoken in each and the person picks by ear.
+5. **Try it.** Type a script, create the audio, then play or save it. The model speaks a sentence at a time; all
+   are made first and `SpeechStitcher` joins them, replacing the model's dead air with a pause that follows the
+   punctuation. Playing while still generating was dropped: generation is slower than speech, so it stuttered.
+
+The sample and profile never leave the Mac. Voice Studio speaks English only for now. Narration and speech
+replacement do not use it yet.
+
+Measured on the owner's Mac (16 GB, Release build, synthetic `say` voice): a sentence takes about 1.2 times its
+own length to make, more on the first call while the model loads.
+A Debug build is slower, about 1.7 times. Peak process footprint was 4.9 GB, with the transcriber also loaded.
+
+**Apple Silicon only.** `speech-swift`'s Chatterbox sources do not compile for Intel, so `scripts/package.sh`
+archives with `ARCHS=arm64`. A project setting does not reach package targets.
+
+#### Uploads
+
+```mermaid
+flowchart LR
+    File[Uploaded file] --> Scan[SoundScanning<br/>speech and music per window]
+    Scan --> Clean[CleanSpeech<br/>stretches without music]
+    Clean --> Pick[Up to 5 parts<br/>person plays and picks one]
+    Pick --> Short[reference.wav<br/>up to 20 s]
+    Clean --> Match[SpeakerComparing<br/>same voice as the pick]
+    Pick --> Match
+    Match --> Long[reference-long.wav<br/>pick first, up to 60 s]
+```
+
+*Nothing is learnt until the person picks a part.*
+
+- **Music.** `SystemSoundScanner` uses the classifier built into macOS (`SoundAnalysis`), 1 s windows overlapping by
+  half. It streams the file. `CleanSpeech` drops windows with a music score of 0.38 or more, so talking over music is
+  dropped too. Music is skipped, not removed from under speech.
+- **Several people.** The classifier only hears "speech". Parts are offered from across the file, each is checked
+  for a change of voice and labelled, and the person picks by ear.
+- **Longer sample.** The model's first 10 s decide most of the delivery; only the voice fingerprint reads the whole
+  reference. So the pick always comes first, and other stretches are added only when their fingerprint matches it
+  (cosine similarity 0.86 or more). The person compares both by ear; the shorter one is used until they choose.
+
+Measured on 2026-12-25 with synthetic voices and music (a mock podcast: intro, host over music, host, guest, host,
+outro): music and talking over it were left out; the one part spanning a change of speaker was flagged; no guest audio
+reached the host's longer sample; one voice against itself scored 0.93 or more and different voices 0.84 or less; an
+hour scanned in 12 s. **Not yet measured on a real podcast**, whose voices vary more and whose classifier scores may
+differ, so both thresholds may need adjusting.
 
 | | F5-TTS (today) | Chatterbox |
 | --- | --- | --- |
 | Model licence | CC BY-NC 4.0 | MIT |
-| Download for the Swift port | about 0.7 GB | about 1.85 GB |
+| Download for the Swift port | about 0.7 GB | about 1.85 GB (MLX fp16, with the speech tokenizer) |
 | Reference | audio and its transcript | audio only |
 | Upstream | maintained code | declared retired research, August 2026 |
 

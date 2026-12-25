@@ -1,12 +1,12 @@
 import Foundation
 
 enum SpeechEngineError: Error, LocalizedError {
-    case notEnabled
+    case notEnabled(feature: String)
     case unavailable(String)
 
     var errorDescription: String? {
         switch self {
-        case .notEnabled: return "Turn on Speech Replacement in Settings first."
+        case .notEnabled(let feature): return "Turn on \(feature) in Settings first."
         case .unavailable(let reason): return reason
         }
     }
@@ -32,10 +32,18 @@ final class SpeechEngineHub: ObservableObject {
         self.makeEngine = makeEngine
     }
 
+    /// Voice Studio's engine. A second hub, so it installs and loads apart from Speech Replacement's.
+    static func voiceStudio() -> SpeechEngineHub {
+        SpeechEngineHub(
+            installer: SpeechEngineInstaller(bundle: .chatterbox),
+            makeEngine: { ChatterboxSpeechEngine(bundleDirectory: $0) }
+        )
+    }
+
     var isReady: Bool { installer.isReady }
 
     func synthesizer() throws -> any SpeechSynthesizing {
-        guard installer.isReady else { throw SpeechEngineError.notEnabled }
+        guard installer.isReady else { throw SpeechEngineError.notEnabled(feature: installer.bundle.feature) }
 
         // Rebuilt if the installed model moved (uninstalled and installed again), never reused
         // across that.

@@ -4,6 +4,9 @@
 builds the disk image, and notarizes — skipping whichever of those it lacks credentials for and
 saying so rather than producing something that looks finished and is not.
 
+The build is for Apple Silicon only: the speech models run on MLX, and Chatterbox does not compile for Intel. A
+Release build made by hand needs `ARCHS=arm64` on the command line.
+
 ```
 ./scripts/package.sh                                  # build what's possible now
 AURA_NOTARY_PROFILE=AuraNotary ./scripts/package.sh    # the full, shareable build

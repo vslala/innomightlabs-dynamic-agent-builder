@@ -50,6 +50,7 @@ final class SpeechReplacementFlowTests: XCTestCase {
     private func readyHub() async -> SpeechEngineHub {
         let data = Data("model".utf8)
         let bundle = SpeechModelBundle(
+            id: "test", feature: "Speech Replacement", acceptanceKey: "Aura.testAcceptance",
             repository: "x/y", revision: "r", files: [
                 .init(name: "m.bin", bytes: Int64(data.count), sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
             ],

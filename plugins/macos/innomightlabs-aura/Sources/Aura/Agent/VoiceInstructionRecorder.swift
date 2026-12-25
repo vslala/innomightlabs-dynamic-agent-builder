@@ -64,11 +64,7 @@ final class VoiceInstructionRecorder: ObservableObject {
         }
 
         do {
-            let transcript = try await transcriber.transcribe(microphoneURL: fileURL)
-            let text = transcript.segments
-                .map(\.text)
-                .joined(separator: " ")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = try await transcriber.transcribe(microphoneURL: fileURL).plainText
             state = .idle
             return text.isEmpty ? nil : text
         } catch {

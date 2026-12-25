@@ -99,6 +99,11 @@ struct Transcript: Codable, Equatable, Sendable {
 
     var allWords: [Word] { segments.flatMap(\.words) }
 
+    /// Everything said, as one line.
+    var plainText: String {
+        segments.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var wordsByID: [Int: Word] {
         Dictionary(allWords.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }

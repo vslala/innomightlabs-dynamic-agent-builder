@@ -1,4 +1,3 @@
-import AVFoundation
 import Foundation
 
 /// Speech made from text, fitted to a selection, before it is written as a clip.
@@ -28,8 +27,6 @@ enum SpeechRenderError: Error, Equatable, LocalizedError {
 enum SpeechReplacementRenderer {
     /// Silence between sentences, which the model does not produce on its own.
     static let gapBetweenSentences: TimeInterval = 0.25
-    /// Fades at both ends of every clip, so splicing it in cannot click.
-    private static let edgeFade: TimeInterval = 0.008
 
     /// - Parameters:
     ///   - selection: how long the words being replaced last, which the speech is fitted to.
@@ -65,42 +62,9 @@ enum SpeechReplacementRenderer {
     static func write(_ spoken: SpokenText, to destination: URL) throws -> TimeInterval {
         let rate = SpeechAudio.sampleRate
         var samples = spoken.samples
-        applyEdgeFades(to: &samples, rate: rate)
+        SpeechStitcher.applyEdgeFades(to: &samples)
 
-        try FileManager.default.createDirectory(
-            at: destination.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
-        let partial = destination.deletingLastPathComponent()
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathExtension("m4a")
-        defer { try? FileManager.default.removeItem(at: partial) }
-
-        // The scope ends the file's life, which finalizes it — `AVAudioFile` has no close().
-        do {
-            let file = try AVAudioFile(forWriting: partial, settings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: rate,
-                AVNumberOfChannelsKey: 1,
-                AVEncoderBitRateKey: 64_000
-            ], commonFormat: .pcmFormatFloat32, interleaved: false)
-
-            let format = file.processingFormat
-            let chunk = 32_768
-            var position = 0
-            while position < samples.count {
-                let count = min(chunk, samples.count - position)
-                let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
-                buffer.frameLength = AVAudioFrameCount(count)
-                samples[position..<(position + count)].withUnsafeBufferPointer {
-                    buffer.floatChannelData![0].update(from: $0.baseAddress!, count: count)
-                }
-                try file.write(from: buffer)
-                position += count
-            }
-        }
-
-        try? FileManager.default.removeItem(at: destination)
-        try FileManager.default.moveItem(at: partial, to: destination)
+        try SpeechAudioFile.writeAAC(samples, to: destination)
         return Double(samples.count) / rate
     }
 
@@ -123,15 +87,5 @@ enum SpeechReplacementRenderer {
     private static func exactly(_ samples: [Float], count: Int) -> [Float] {
         if samples.count >= count { return Array(samples.prefix(count)) }
         return samples + [Float](repeating: 0, count: count - samples.count)
-    }
-
-    private static func applyEdgeFades(to samples: inout [Float], rate: Double) {
-        let length = min(Int(edgeFade * rate), samples.count / 2)
-        guard length > 0 else { return }
-        for index in 0..<length {
-            let gain = Float(index) / Float(length)
-            samples[index] *= gain
-            samples[samples.count - 1 - index] *= gain
-        }
     }
 }

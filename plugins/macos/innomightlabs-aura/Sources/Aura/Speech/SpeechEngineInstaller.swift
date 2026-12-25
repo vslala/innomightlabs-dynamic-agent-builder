@@ -8,7 +8,7 @@ struct SpeechLicenceAcceptance: Codable, Equatable, Sendable {
     let acceptedAt: Date
 }
 
-/// Turns Speech Replacement on: shows what the licence allows, downloads the model after the
+/// Turns a speech model on: shows what the licence allows, downloads the model after the
 /// user agrees, checks every file, and removes it all again on request.
 ///
 /// Nothing is bundled with Aura and nothing downloads until `acceptLicence()`. Downloads go
@@ -35,19 +35,18 @@ final class SpeechEngineInstaller: ObservableObject {
     private let freeSpace: @Sendable (URL) -> Int64?
     private var installTask: Task<Void, Never>?
 
-    private static let acceptanceKey = "Aura.speechLicenceAcceptance"
     /// Room left over after the model, so the install cannot fill the disk to the brim.
     private static let spaceMargin: Int64 = 300_000_000
 
     init(
         bundle: SpeechModelBundle = .f5TTSv1Base,
-        engineDirectory: URL = SpeechEngineInstaller.defaultDirectory,
+        engineDirectory: URL? = nil,
         defaults: UserDefaults = .standard,
         downloader: any FileDownloading = URLSessionDownloader(),
         freeSpace: @escaping @Sendable (URL) -> Int64? = SpeechEngineInstaller.availableBytes
     ) {
         self.bundle = bundle
-        self.engineDirectory = engineDirectory
+        self.engineDirectory = engineDirectory ?? Self.defaultDirectory(for: bundle)
         self.defaults = defaults
         self.downloader = downloader
         self.freeSpace = freeSpace
@@ -55,9 +54,9 @@ final class SpeechEngineInstaller: ObservableObject {
         if isInstalled && acceptance?.revision == bundle.revision { state = .ready }
     }
 
-    static var defaultDirectory: URL {
+    static func defaultDirectory(for bundle: SpeechModelBundle) -> URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Aura/Engines/f5tts", isDirectory: true)
+            .appendingPathComponent("Aura/Engines/\(bundle.id)", isDirectory: true)
     }
 
     nonisolated static func availableBytes(at url: URL) -> Int64? {
@@ -80,7 +79,7 @@ final class SpeechEngineInstaller: ObservableObject {
     var isReady: Bool { state == .ready }
 
     var acceptance: SpeechLicenceAcceptance? {
-        defaults.data(forKey: Self.acceptanceKey).flatMap { try? JSONDecoder().decode(SpeechLicenceAcceptance.self, from: $0) }
+        defaults.data(forKey: bundle.acceptanceKey).flatMap { try? JSONDecoder().decode(SpeechLicenceAcceptance.self, from: $0) }
     }
 
     /// Cheap enough to run at launch: sizes, not hashes. Hashes were checked when each file was
@@ -100,8 +99,8 @@ final class SpeechEngineInstaller: ObservableObject {
 
         if let free = freeSpace(engineDirectory), free < bundle.totalBytes + Self.spaceMargin {
             state = .failed(String(
-                format: "Speech Replacement needs about %.0f MB free, and this Mac has %.0f MB.",
-                Double(bundle.totalBytes + Self.spaceMargin) / 1_000_000, Double(free) / 1_000_000
+                format: "%@ needs about %.0f MB free, and this Mac has %.0f MB.",
+                bundle.feature, Double(bundle.totalBytes + Self.spaceMargin) / 1_000_000, Double(free) / 1_000_000
             ))
             return
         }
@@ -118,7 +117,7 @@ final class SpeechEngineInstaller: ObservableObject {
         guard state == .awaitingLicence else { return }
 
         let record = SpeechLicenceAcceptance(licence: bundle.licenceName, revision: bundle.revision, acceptedAt: Date())
-        defaults.set(try? JSONEncoder().encode(record), forKey: Self.acceptanceKey)
+        defaults.set(try? JSONEncoder().encode(record), forKey: bundle.acceptanceKey)
         install()
     }
 
@@ -212,9 +211,12 @@ final class SpeechEngineInstaller: ObservableObject {
         defer { try? handle.close() }
 
         var hasher = SHA256()
-        while let chunk = try? handle.read(upToCount: 4 * 1_024 * 1_024), !chunk.isEmpty {
+        // Pooled per chunk, or the chunks of a gigabyte file pile up until the loop ends.
+        while autoreleasepool(invoking: {
+            guard let chunk = try? handle.read(upToCount: 4 * 1_024 * 1_024), !chunk.isEmpty else { return false }
             hasher.update(data: chunk)
-        }
+            return true
+        }) {}
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
