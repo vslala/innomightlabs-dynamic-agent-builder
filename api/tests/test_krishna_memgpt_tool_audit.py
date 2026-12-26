@@ -1,7 +1,7 @@
 import json
 
 from src.agents.agentic_loop import PromptRefreshNeeded, TurnComplete
-from src.agents.architectures.krishna_memgpt import KrishnaMemGPTArchitecture
+from src.agents.architectures.krishna import KrishnaArchitecture
 from src.agents.architectures.krishna_memgpt_families import TOOL_FAMILIES
 from src.agents.tool_runtime.families import active_families
 from src.agents.tool_display import derive_display_tool
@@ -168,7 +168,7 @@ async def test_krishna_memgpt_saves_tool_call_as_system_message(monkeypatch):
         fake_load_provider_credentials,
     )
 
-    architecture = KrishnaMemGPTArchitecture()
+    architecture = KrishnaArchitecture()
     message_repo = FakeMessageRepository()
     architecture.message_repo = message_repo
     architecture.provider_settings_repo = FakeProviderSettingsRepository()
@@ -247,7 +247,7 @@ async def test_krishna_memgpt_unwraps_call_mcp_tool_for_display(monkeypatch):
         fake_load_provider_credentials,
     )
 
-    architecture = KrishnaMemGPTArchitecture()
+    architecture = KrishnaArchitecture()
     architecture.message_repo = FakeMessageRepository()
     architecture.provider_settings_repo = FakeProviderSettingsRepository()
     architecture.skill_runtime = FakeSkillRuntime()
@@ -313,7 +313,7 @@ async def test_prompt_refresh_preserves_enabled_mcp_connections(monkeypatch):
         fake_load_provider_credentials,
     )
 
-    architecture = KrishnaMemGPTArchitecture()
+    architecture = KrishnaArchitecture()
     architecture.message_repo = FakeMessageRepository()
     architecture.provider_settings_repo = FakeProviderSettingsRepository()
     architecture.skill_runtime = FakeSkillRuntime()
@@ -327,7 +327,7 @@ async def test_prompt_refresh_preserves_enabled_mcp_connections(monkeypatch):
         prompt_calls.append(kwargs)
         return "system prompt"
 
-    monkeypatch.setattr("src.agents.architectures.krishna_memgpt.build_krishna_memgpt_system_prompt", fake_build_system_prompt)
+    monkeypatch.setattr("src.agents.architectures.krishna.build_krishna_memgpt_system_prompt", fake_build_system_prompt)
 
     agent = Agent(
         agent_name="Audit Agent",
@@ -375,7 +375,7 @@ async def test_every_prompt_of_the_turn_gets_the_instructions_with_macros_expand
         fake_load_provider_credentials,
     )
 
-    architecture = KrishnaMemGPTArchitecture()
+    architecture = KrishnaArchitecture()
     architecture.message_repo = FakeMessageRepository()
     architecture.provider_settings_repo = FakeProviderSettingsRepository()
     architecture.skill_runtime = FakeSkillRuntime()
@@ -389,7 +389,7 @@ async def test_every_prompt_of_the_turn_gets_the_instructions_with_macros_expand
         instructions_seen.append(kwargs["agent_persona"])
         return "system prompt"
 
-    monkeypatch.setattr("src.agents.architectures.krishna_memgpt.build_krishna_memgpt_system_prompt", fake_build_system_prompt)
+    monkeypatch.setattr("src.agents.architectures.krishna.build_krishna_memgpt_system_prompt", fake_build_system_prompt)
 
     agent = Agent(
         agent_name="Audit Agent",
@@ -428,7 +428,7 @@ async def test_krishna_memgpt_empty_tool_turn_emits_and_persists_a_record_of_wha
         fake_load_provider_credentials,
     )
 
-    architecture = KrishnaMemGPTArchitecture()
+    architecture = KrishnaArchitecture()
     message_repo = FakeMessageRepository()
     architecture.message_repo = message_repo
     architecture.provider_settings_repo = FakeProviderSettingsRepository()
@@ -500,7 +500,7 @@ async def test_krishna_memgpt_attaches_canvas_artifact_to_assistant_message(monk
         "https://api.example.com",
     )
 
-    architecture = KrishnaMemGPTArchitecture()
+    architecture = KrishnaArchitecture()
     message_repo = FakeMessageRepository()
     architecture.message_repo = message_repo
     architecture.provider_settings_repo = FakeProviderSettingsRepository()
@@ -552,7 +552,7 @@ async def test_krishna_memgpt_attaches_canvas_artifact_to_assistant_message(monk
 
 
 def test_krishna_memgpt_builds_tool_definitions_from_command_registry():
-    architecture = KrishnaMemGPTArchitecture()
+    architecture = KrishnaArchitecture()
     architecture.skill_runtime = FakeSkillRuntime()
     architecture.mcp_connector_service = FakeMCPConnectorService()
 

@@ -1,19 +1,15 @@
 # Contributing to Agent Architectures
 
-This folder contains **agent architectures** (e.g. `krishna_memgpt`) and the supporting plumbing that makes them maintainable at scale.
+This folder contains **agent architectures** (e.g. `krishna`) and the supporting plumbing that makes them maintainable at scale.
 
 The goal of this document is to help you make changes **without turning a working architecture into a monolith**.
 
 ## Philosophy (read this first)
 
 ### 1) Keep architectures "waterfall"
-Architecture entrypoints (e.g. `KrishnaMemGPTArchitecture.handle_message`) should read like a table of contents:
-
-1. Preflight (load state)
-2. Build system prompt
-3. Build conversation context
-4. Run the agentic loop
-5. Persist outputs
+There is one turn driver, `LoopArchitecture._drive` (`loop_architecture.py`): save the message, open the provider,
+run the agentic loop, keep the reply. An architecture only loads what its turn needs (`_run_turn`) and returns a
+`TurnPlan` (`_plan`): history, system prompt, how to render it again, tools and router.
 
 If you find yourself adding branching logic or long blocks of formatting to the entrypoint, it probably belongs in a seam below.
 
@@ -23,7 +19,14 @@ We aim for **one load per turn** for shared data (memory snapshot, enabled skill
 ### 3) One responsibility per seam
 Changes should be made at the appropriate seam. This reduces merge conflicts and keeps reasoning local.
 
-### 4) Not every architecture is selectable
+### 4) A new architecture is a new way of running a turn
+Agents that differ only in what they can do share one. `krishna-mini` and `krishna-memgpt` are both
+`KrishnaArchitecture`; their feature flags are the `KrishnaProfile`s in `../krishna_profiles.py`. A tool category that
+is off is neither loaded nor offered, so it cannot run (`krishna-mini` has all of them off; keep it that way, the
+League report agent depends on it). Something that runs differently (research, say) subclasses `AgentArchitecture`, or
+`LoopArchitecture` if it uses the same loop.
+
+### 5) Not every architecture is selectable
 `krishna-mini` and `krishna-memgpt` are in `factory.py`, so agents can be created with them. `vishwakarma`
 (Ila, the solution builder) is not: it runs one product workflow, and `src/builder/` creates it explicitly and
 passes it to `start_turn(architecture=...)`. Its prompt lives in `prompt_templates/vishwakarma/` and its tools in
@@ -54,19 +57,14 @@ passes it to `start_turn(architecture=...)`. Its prompt lives in `prompt_templat
 **Rule:** templates render already-loaded typed data. Avoid network calls, DB reads, and Python-side formatting helpers for prompt layout.
 
 ### B) Turn orchestration (keep it thin)
-**File:** `krishna_memgpt.py`
+**Files:** `loop_architecture.py` (every turn), `krishna.py` (what a Krishna turn loads and offers)
 
 **Use this seam when:**
-- You need to change the order of turn steps
-- You need to add a new preflight step to populate runtime state
-- You need to change how we rebuild/refresh the system prompt
+- You need to change the order of turn steps (`loop_architecture.py`)
+- You need to add a new preflight step to populate runtime state (`krishna.py`, behind the profile's flag)
+- You need to change what the system prompt is built from (`krishna.py`, `_plan`)
 
-**Rule:** this file should glue together:
-- state preparation
-- prompt building
-- context building
-- agentic loop
-- persistence
+**Rule:** don't copy the driver into an architecture. What varies goes into `TurnPlan`.
 
 ### C) Agentic loop mechanics
 **File:** `../../agents/agentic_loop.py`
@@ -83,13 +81,15 @@ To change when the loop summarises or stops, change that function and its table 
 ### D) Tool families, routing and tool error policy
 **Files:** `krishna_memgpt_families.py`, `../../agents/tool_runtime/families.py`, `../../agents/tool_execution.py`
 
-A turn offers the tool categories of its active families (`TOOL_FAMILIES`), and only those may run: the
+A turn offers the tool categories of its active families (`TOOL_FAMILIES`) that its profile has switched on, and
+only those may run: the
 `ToolExecutionRouter` is built with the same `offered` set. A family is active when the conversation holds a message
 reference of a kind in its `triggered_by` (`messages/references.py`), or when its `when(state)` holds. Its
 `prompt_section` is rendered only while it is active. Design: `docs/LLD-message-references-and-tool-families.md`.
 
 **Use this seam when:**
-- You add a new tool category: a `ToolCategory`, its specs bound in `tool_runtime/factory.py`, one family entry
+- You add a new tool category: a `ToolCategory` (`../tool_categories.py`), its specs bound in
+  `tool_runtime/factory.py`, one family entry, and the profiles that switch it on
 - You want to standardize tool error outputs
 - You want to change when a tool's outcome asks for a prompt refresh
 
@@ -109,7 +109,7 @@ If a tool mutates core memory, the model must not operate on stale memory.
 - Declare it on the tool: `ToolSpec(mutates_prompt_context=True)`
 - `tool_execution.py` reports it as `ToolExecutionOutcome.refresh_prompt` when the tool returns normally
 - `agentic_loop.py` yields one `PromptRefreshNeeded` after a batch where any outcome asked for it
-- `krishna_memgpt.py` rebuilds and replaces the system prompt
+- `loop_architecture.py` replaces the system prompt with `TurnPlan.refresh_prompt()`
 
 ### 2) Error handling
 - Tool failures should be returned as tool results (so the next loop iteration sees the failure).
@@ -138,13 +138,14 @@ If a tool mutates core memory, the model must not operate on stale memory.
 ### Example: add a new prompt section
 1. Add `prompt_templates/krishna_memgpt/sections/my_section.j2`
 2. Include it from `prompt_templates/krishna_memgpt_system_prompt.j2`
-3. If it needs data, add a typed argument to `build_krishna_memgpt_system_prompt` and populate it once in `krishna_memgpt.py`
+3. If it needs data, add a typed argument to `build_krishna_memgpt_system_prompt` and populate it once in `krishna.py`
 
 ### Example: tools that load when a message points at something
 1. A reference kind: a class with `kind`, `attach`, `describe` and `recall_line`, registered with
    `messages.references.register` when its module is imported (`conversations/documents.py`)
 2. A `ToolCategory` and its tools (native specs, or a core skill: `core: true` in a manifest)
-3. A family: `ToolFamily(ToolCategory.X, triggered_by=frozenset({"x"}), prompt_section=...)` in `TOOL_FAMILIES`
+3. A family: `ToolFamily(ToolCategory.X, triggered_by=frozenset({"x"}), prompt_section=...)` in `TOOL_FAMILIES`, and
+   the category in the profiles that offer it (`../krishna_profiles.py`)
 4. The client sends `references: [{kind, id}]` with the message
 
 ### Example: add a new tool that updates memory

@@ -6,7 +6,7 @@ agent (dashboard, widget, `/v1` API, A2A, automations, Ila) ends up in `turns/` 
 LLM providers and model catalogs live in `src/llm/`; the native tools themselves live in `src/tools/native/`.
 
 Architectures have their own guide: [architectures/CONTRIBUTING.md](architectures/CONTRIBUTING.md). Read it
-before touching `krishna_*.py` or `vishwakarma.py`; it is not repeated here.
+before touching `krishna*.py` or `vishwakarma.py`; it is not repeated here.
 
 ## Layout
 
@@ -18,6 +18,9 @@ src/agents/
   models.py            Agent, CreateAgentRequest, AgentResponse, AgentAccess
   schemas.py           create/update agent forms (FormInput), model/timeout/thinking options
   access.py            require_agent, agent_with, access_to, visible_agents, owner_of, usable_agent
+  turn_request.py      TurnRequest: one turn's inputs, passed to every architecture
+  krishna_profiles.py  the feature flags of krishna-mini and krishna-memgpt
+  tool_categories.py   ToolCategory, the groups tools are switched on in
   agentic_loop.py      run_agentic_tool_loop: the LLM -> tools -> LLM state machine
   runtime_state.py     AgentTurnState: who speaks, what was asked, what the architecture loaded
   loop_context.py      append tool_use / tool_result blocks to the provider context
@@ -43,7 +46,8 @@ flowchart LR
   R[router.send_message] --> S[start_turn]
   S --> T[asyncio task: _drive_turn]
   T --> A[architecture.handle_message]
-  A --> L[run_agentic_tool_loop]
+  A --> D[LoopArchitecture._drive]
+  D --> L[run_agentic_tool_loop]
   L --> P[provider.stream_response]
   L --> X[ToolExecutionRouter -> ToolRegistry]
   T --> TR[TurnTranscript]
@@ -162,6 +166,6 @@ routers (see `test_agentic_loop.py`) rather than patching internals.
 - Don't give tools provider credentials or the full `AgentTurnState`; extend a narrow context instead.
 - Don't let a tool exception escape the loop; return an error result.
 - Don't store decrypted secrets on jobs, turns or messages.
-- Don't add a second path that runs an architecture outside `start_turn` for chat; reuse `TurnRequest.architecture`
-  for agents outside the factory (Ila).
+- Don't add a second path that runs an architecture outside `start_turn` for chat; pass
+  `start_turn(architecture=...)` for agents outside the factory (Ila).
 - Comments explain why (see the heartbeat and `_running_jobs` comments); no speculative registries.

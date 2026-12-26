@@ -5,11 +5,13 @@ Returns the appropriate architecture based on the agent's configuration.
 """
 
 from collections.abc import Callable
+from functools import partial
+
+from src.agents.krishna_profiles import KRISHNA_PROFILES
+from src.messages.repositories import MessageRepository
 
 from .base import AgentArchitecture
-from .krishna_mini import KrishnaMiniArchitecture
-from .krishna_memgpt import KrishnaMemGPTArchitecture
-from src.messages.repositories import MessageRepository
+from .krishna import KrishnaArchitecture
 
 ArchitectureFactory = Callable[..., AgentArchitecture]
 
@@ -32,9 +34,9 @@ def get_agent_architecture(
     Raises:
         ValueError: If the architecture name is not supported
     """
+    # A runtime that works differently (not just with other tools) gets its own class and an entry here
     factories: dict[str, ArchitectureFactory] = {
-        "krishna-mini": KrishnaMiniArchitecture,
-        "krishna-memgpt": KrishnaMemGPTArchitecture,
+        name: partial(KrishnaArchitecture, profile) for name, profile in KRISHNA_PROFILES.items()
     }
 
     factory = factories.get(architecture_name)

@@ -1,8 +1,8 @@
 """Confirms the per-agent Ollama thinking-mode choice actually reaches the
 provider call in both agent architectures, not just the pure merge function."""
 
-from src.agents.architectures.krishna_memgpt import KrishnaMemGPTArchitecture
-from src.agents.architectures.krishna_mini import KrishnaMiniArchitecture
+from src.agents.architectures.krishna import KrishnaArchitecture
+from src.agents.krishna_profiles import KRISHNA_MINI
 from src.agents.models import Agent
 from src.agents.turn_request import TurnRequest
 from src.conversations.models import Conversation
@@ -83,7 +83,7 @@ async def test_krishna_memgpt_forwards_the_agents_thinking_choice_to_the_provide
         fake_load_provider_credentials,
     )
 
-    architecture = KrishnaMemGPTArchitecture()
+    architecture = KrishnaArchitecture()
     architecture.message_repo = FakeMessageRepository()
     architecture.provider_settings_repo = FakeProviderSettingsRepository()
     architecture.skill_runtime = FakeSkillRuntime()
@@ -125,7 +125,7 @@ async def test_krishna_memgpt_sends_no_think_key_when_the_agent_has_no_preferenc
         fake_load_provider_credentials,
     )
 
-    architecture = KrishnaMemGPTArchitecture()
+    architecture = KrishnaArchitecture()
     architecture.message_repo = FakeMessageRepository()
     architecture.provider_settings_repo = FakeProviderSettingsRepository()
     architecture.skill_runtime = FakeSkillRuntime()
@@ -161,7 +161,7 @@ async def test_krishna_mini_forwards_the_agents_thinking_choice_to_the_provider(
         fake_load_provider_credentials,
     )
 
-    architecture = KrishnaMiniArchitecture()
+    architecture = KrishnaArchitecture(KRISHNA_MINI)
     architecture.message_repo = FakeMessageRepository()
     architecture.provider_settings_repo = FakeProviderSettingsRepository()
 

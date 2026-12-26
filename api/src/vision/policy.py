@@ -11,14 +11,18 @@ from enum import StrEnum
 
 from pydantic import BaseModel
 
+from src.agents.krishna_profiles import KRISHNA_PROFILES
 from src.agents.models import Agent
+from src.agents.tool_categories import ToolCategory
 from src.settings.repository import ProviderSettingsRepository, get_provider_settings_repository
 from src.vision.errors import ImageInputError
 from src.vision.models import ImageInputLimits
 from src.vision.repository import VisionSettingsRepository, get_vision_settings_repository
 
-#: Architectures that offer tools, and so can offer `read_image`. `krishna-mini` calls the model with no tools.
-IMAGE_READING_ARCHITECTURES = frozenset({"krishna-memgpt"})
+#: Architectures that have `read_image` switched on.
+IMAGE_READING_ARCHITECTURES = frozenset(
+    name for name, profile in KRISHNA_PROFILES.items() if ToolCategory.IMAGE in profile.tools
+)
 
 
 class ImageInputUnavailable(StrEnum):

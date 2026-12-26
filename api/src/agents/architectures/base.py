@@ -58,9 +58,8 @@ class AgentArchitecture(ABC):
     """
     Abstract base class for agent architectures.
 
-    Each architecture implements a different approach to handling conversations:
-    - krishna-mini: Simple conversation with fixed context window
-    - krishna-memgpt: Memory-augmented architecture with working memory, reflection, etc.
+    A subclass is a different way of running a turn. Agents that differ only in what they have switched on share
+    one (`krishna_profiles.py`); the tool loop they run on is `loop_architecture.py`.
     """
 
     async def handle_message(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
@@ -110,7 +109,7 @@ class AgentArchitecture(ABC):
     @property
     @abstractmethod
     def name(self) -> str:
-        """Return the architecture name (e.g., 'krishna-mini')."""
+        """Return the architecture name (e.g., 'krishna-memgpt')."""
         pass
 
     def __repr__(self) -> str:

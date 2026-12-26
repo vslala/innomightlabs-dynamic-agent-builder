@@ -1,23 +1,23 @@
 """
-Krishna MemGPT Agent Architecture.
+The Krishna agent architecture, behind both `krishna-mini` and `krishna-memgpt`.
 
-An architecture with memory capabilities:
-- Core memory (human/persona) loaded into context every turn
-- Archival memory for long-term storage
-- Native memory tools for read/write operations
-- Agentic loop for tool execution
+What an agent has switched on is its `KrishnaProfile`: core memory, knowledge bases, skills, MCP connections, images
+and documents, each with its tools. With everything off it is a plain conversation.
 """
 
 import logging
+from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING, Any, AsyncIterator
 
 from src.agents.instructions import MacroContext, expand_instructions
+from src.agents.krishna_profiles import KRISHNA_MEMGPT, KrishnaProfile
 from src.agents.models import MemoryCapacityWarning
+from src.agents.prompts import render_system_prompt
 from src.agents.runtime_state import AgentTurnState
 from src.agents.tool_execution import ToolExecutionRouter
 from src.agents.turn_request import TurnRequest
-from src.agents.tool_runtime import build_default_tool_registry
+from src.agents.tool_runtime import ToolCategory, build_default_tool_registry
 from src.consent.gate import ConsentGate, McpTools, SkillActions
 from src.agents.tool_runtime.families import ToolFamily, active_families, prompt_sections
 from src.agents.tool_runtime.handlers import mcp_caller_for
@@ -45,34 +45,19 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+#: The system prompt of a profile with no memory
+PLAIN_PROMPT_TEMPLATE = "krishna_mini_system_prompt.j2"
 
-class KrishnaMemGPTArchitecture(LoopArchitecture):
-    """
-    Krishna MemGPT - An agent architecture with memory capabilities.
 
-    This architecture:
-    1. Initializes default memory blocks (human/persona) on first use
-    2. Loads core memory into the system prompt every turn
-    3. Provides native memory tools to the LLM
-    4. Runs an agentic loop to handle tool calls
-    5. Tracks capacity warnings and handles auto-compaction
-
-    Memory blocks are persisted in DynamoDB and survive across conversations.
-    """
-
+class KrishnaArchitecture(LoopArchitecture):
     def __init__(
         self,
-        max_context_words: int = 8000,
+        profile: KrishnaProfile = KRISHNA_MEMGPT,
         *,
         message_repository: MessageRepository | None = None,
     ):
-        """
-        Initialize Krishna MemGPT architecture.
-
-        Args:
-            max_context_words: Maximum words to include in conversation context
-        """
-        super().__init__(max_context_words=max_context_words, message_repository=message_repository)
+        super().__init__(max_context_words=profile.max_context_words, message_repository=message_repository)
+        self.profile = profile
         self.memory_repo = MemoryRepository()
         self.agent_kb_repo = AgentKnowledgeBaseRepository()
         self.kb_repo = KnowledgeBaseRepository()
@@ -89,37 +74,52 @@ class KrishnaMemGPTArchitecture(LoopArchitecture):
 
     @property
     def name(self) -> str:
-        return "krishna-memgpt"
+        return self.profile.name
 
     async def _run_turn(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
-        """Handle a user message with memory-augmented conversation."""
-        agent = request.agent
+        """Load what the profile has switched on, then run the turn."""
+        agent, switched_on = request.agent, self.profile.tools
         state = AgentTurnState.for_turn(request)
-        state.linked_kb_ids = self._get_linked_kb_ids(agent)
-        state.enabled_skills = self.skill_runtime.list_usable(agent.agent_id, request.actor_kind)
+        if ToolCategory.KNOWLEDGE in switched_on:
+            state.linked_kb_ids = self._get_linked_kb_ids(agent)
+        if ToolCategory.SKILL in switched_on:
+            state.enabled_skills = self.skill_runtime.list_usable(agent.agent_id, request.actor_kind)
         state.instructions = expand_instructions(
             agent.agent_persona,
             MacroContext(agent.account_id, frozenset(skill.skill_id for skill in state.enabled_skills)),
         )
-        state.enabled_mcp_connections = self._mcp_connections_for(state)
-        state.recent_mcp_tools = await self._recent_mcp_tools(state)
+        if ToolCategory.MCP in switched_on:
+            state.enabled_mcp_connections = self._mcp_connections_for(state)
+            state.recent_mcp_tools = await self._recent_mcp_tools(state)
 
         async for event in self._drive(request, state, partial(self._plan, request, state)):
             yield event
 
     def _plan(self, request: TurnRequest, state: AgentTurnState, messages: list[Message]) -> TurnPlan:
-        agent = request.agent
+        agent, switched_on = request.agent, self.profile.tools
         # Every image and reference in the conversation, not just the context window's: their tools can open any
-        state.images = index_images(messages)
-        state.image_input_available = bool(state.images) and image_input_availability(agent).available
-        state.references = references_by_kind(messages)
+        if ToolCategory.IMAGE in switched_on:
+            state.images = index_images(messages)
+            state.image_input_available = bool(state.images) and image_input_availability(agent).available
+        if switched_on:
+            state.references = references_by_kind(messages)
         history = self._history(request, state, messages, reference_tags(request.conversation, state.references))
         state.recent_skill_actions = self._recent_skill_actions(state, history)
 
         # The tool families this turn offers decide its tools, what may run, and their prompt sections
-        families = active_families(TOOL_FAMILIES, state)
+        families = [family for family in active_families(TOOL_FAMILIES, state) if family.category in switched_on]
         offered = {family.category for family in families}
-        render = partial(self._build_memory_prompt, agent, request.actor_id, state, families)
+        render: Callable[[], str]
+        if self.profile.has_memory:
+            render = partial(self._build_memory_prompt, agent, request.actor_id, state, families)
+        else:
+            render = partial(
+                render_system_prompt,
+                PLAIN_PROMPT_TEMPLATE,
+                has_memory_tools=False,
+                agent_persona=state.instructions,
+                conversation_context=state.conversation_context,
+            )
         return TurnPlan(
             history=history,
             system_prompt=render(),

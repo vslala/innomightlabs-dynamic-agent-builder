@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from src.agents.agentic_loop import TurnComplete
-from src.agents.architectures.krishna_memgpt import KrishnaMemGPTArchitecture
+from src.agents.architectures.krishna import KrishnaArchitecture
 from src.agents.models import Agent
 from src.agents.turn_request import TurnRequest
 from src.conversations.models import Conversation
@@ -74,8 +74,8 @@ def _agent() -> Agent:
     )
 
 
-def _architecture(history: list[Message] | None = None) -> KrishnaMemGPTArchitecture:
-    architecture = KrishnaMemGPTArchitecture()
+def _architecture(history: list[Message] | None = None) -> KrishnaArchitecture:
+    architecture = KrishnaArchitecture()
     architecture.message_repo = FakeMessageRepository(history)  # type: ignore[assignment]
     architecture.provider_settings_repo = FakeProviderSettingsRepository()  # type: ignore[assignment]
     architecture.skill_runtime = NoSkills()  # type: ignore[assignment]
@@ -84,7 +84,7 @@ def _architecture(history: list[Message] | None = None) -> KrishnaMemGPTArchitec
     return architecture
 
 
-async def _turn(architecture: KrishnaMemGPTArchitecture, agent: Agent, conversation: Conversation, **kwargs: Any) -> None:
+async def _turn(architecture: KrishnaArchitecture, agent: Agent, conversation: Conversation, **kwargs: Any) -> None:
     async for _ in architecture.handle_message(
         TurnRequest(
             agent=agent,

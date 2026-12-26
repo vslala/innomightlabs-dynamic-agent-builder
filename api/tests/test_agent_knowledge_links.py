@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 
-from src.agents.architectures.krishna_memgpt import KrishnaMemGPTArchitecture
+from src.agents.architectures.krishna import KrishnaArchitecture
 from src.agents.models import Agent
 from src.knowledge.models import KnowledgeBase
 from src.knowledge.repository import AgentKnowledgeBaseRepository, KnowledgeBaseRepository
@@ -44,4 +44,4 @@ def test_the_agent_never_searches_a_knowledge_base_its_owner_does_not_own(dynamo
     agent = Agent(agent_id="agent-1", agent_name="A", agent_architecture="krishna-memgpt", agent_provider="Bedrock",
                   agent_persona="x", **agent_fields(TEST_USER_EMAIL))
 
-    assert KrishnaMemGPTArchitecture()._get_linked_kb_ids(agent) == [own_kb], "the other one is in another account"
+    assert KrishnaArchitecture()._get_linked_kb_ids(agent) == [own_kb], "the other one is in another account"

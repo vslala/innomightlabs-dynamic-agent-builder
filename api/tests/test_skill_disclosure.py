@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from src.agents.architectures.krishna_memgpt import KrishnaMemGPTArchitecture
+from src.agents.architectures.krishna import KrishnaArchitecture
 from src.agents.agentic_loop import TurnComplete
 from src.agents.models import Agent
 from src.agents.tool_audit import build_tool_call_audit_message
@@ -333,7 +333,7 @@ def test_turn_prompt_carries_the_schema_of_an_action_used_last_turn(registry, dy
         agent_persona="Helpful",
         **agent_fields(OWNER),
     )
-    architecture = KrishnaMemGPTArchitecture(message_repository=InMemoryMessageRepository())
+    architecture = KrishnaArchitecture(message_repository=InMemoryMessageRepository())
     architecture.provider_settings_repo = _FakeProviderSettingsRepository()
     architecture.skill_runtime = _runtime(registry, "big_skill", agent_id=agent.agent_id)
     architecture._get_linked_kb_ids = lambda agent: []
