@@ -322,7 +322,7 @@ def test_turn_prompt_carries_the_schema_of_an_action_used_last_turn(registry, dy
         for item in next(turns):
             yield item
 
-    monkeypatch.setattr("src.agents.architectures.krishna_memgpt.run_agentic_tool_loop", fake_loop)
+    monkeypatch.setattr("src.agents.architectures.loop_architecture.run_agentic_tool_loop", fake_loop)
     use_chat_everywhere(monkeypatch, object())
     monkeypatch.setattr("src.agents.provider_session.load_provider_credentials", _no_credentials)
 

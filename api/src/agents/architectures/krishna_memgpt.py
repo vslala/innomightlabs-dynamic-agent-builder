@@ -9,41 +9,36 @@ An architecture with memory capabilities:
 """
 
 import logging
+from functools import partial
 from typing import TYPE_CHECKING, Any, AsyncIterator
 
-from src.agents.agentic_loop import PromptRefreshNeeded, TurnComplete, TurnPaused, TurnResume, run_agentic_tool_loop
 from src.agents.instructions import MacroContext, expand_instructions
 from src.agents.models import MemoryCapacityWarning
-from src.agents.provider_session import open_provider_session
 from src.agents.runtime_state import AgentTurnState
-from src.agents.tool_audit import ToolCallAuditLog
 from src.agents.tool_execution import ToolExecutionRouter
 from src.agents.turn_request import TurnRequest
 from src.agents.tool_runtime import build_default_tool_registry
-from src.agents.turn_outputs import TurnOutputs
 from src.consent.gate import ConsentGate, McpTools, SkillActions
 from src.agents.tool_runtime.families import ToolFamily, active_families, prompt_sections
 from src.agents.tool_runtime.handlers import mcp_caller_for
 from src.connectors.mcp.service import MCPConnectorService
 from src.knowledge.access import readable_by_agent
 from src.knowledge.repository import AgentKnowledgeBaseRepository, KnowledgeBaseRepository
-from src.llm.conversation_strategy import FixedWindowStrategy
-from src.llm.events import SSEEvent, SSEEventType
+from src.llm.events import SSEEvent
 from src.memory import MemoryRepository
 from src.memory.snapshot import CoreMemorySnapshot
 from src.messages.models import Message
 from src.messages.references import reference_tags, references_by_kind
-from src.messages.repositories import MessageRepository, get_message_repository
-from src.settings.repository import get_provider_settings_repository
+from src.messages.repositories import MessageRepository
 from src.skills.models import LoadedSkillRuntimeResponse
 from src.skills.service import SkillRuntimeService
 from src.tools.native import NativeToolHandler
 from src.vision.context import index_images
 from src.vision.policy import image_input_availability
 
-from .base import AgentArchitecture
 from .krishna_memgpt_families import TOOL_FAMILIES
 from .krishna_memgpt_prompt import build_krishna_memgpt_system_prompt
+from .loop_architecture import LoopArchitecture, TurnPlan
 
 if TYPE_CHECKING:
     from src.agents.models import Agent
@@ -51,7 +46,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-class KrishnaMemGPTArchitecture(AgentArchitecture):
+class KrishnaMemGPTArchitecture(LoopArchitecture):
     """
     Krishna MemGPT - An agent architecture with memory capabilities.
 
@@ -77,9 +72,8 @@ class KrishnaMemGPTArchitecture(AgentArchitecture):
         Args:
             max_context_words: Maximum words to include in conversation context
         """
-        self.message_repo = message_repository or get_message_repository("dynamodb")
+        super().__init__(max_context_words=max_context_words, message_repository=message_repository)
         self.memory_repo = MemoryRepository()
-        self.provider_settings_repo = get_provider_settings_repository()
         self.agent_kb_repo = AgentKnowledgeBaseRepository()
         self.kb_repo = KnowledgeBaseRepository()
         self.skill_runtime = SkillRuntimeService()
@@ -91,7 +85,6 @@ class KrishnaMemGPTArchitecture(AgentArchitecture):
             native_tools=self.tool_handler,
             mcp_runtime=self.mcp_connector_service,
         )
-        self.conversation_strategy = FixedWindowStrategy(max_words=max_context_words)
         self.consent_gate = ConsentGate([SkillActions(self.skill_runtime), McpTools(self.mcp_connector_service)])
 
     @property
@@ -100,28 +93,10 @@ class KrishnaMemGPTArchitecture(AgentArchitecture):
 
     async def _run_turn(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         """Handle a user message with memory-augmented conversation."""
-        agent, conversation, resume = request.agent, request.conversation, request.resume
-        actor_email, actor_id, actor_kind = request.actor_email, request.actor_id, request.actor_kind
-        state = AgentTurnState(
-            owner_email=request.owner_email,
-            actor_email=actor_email,
-            actor_id=actor_id,
-            actor_kind=actor_kind,
-            conversation_id=conversation.conversation_id,
-            agent_id=agent.agent_id,
-            model_name=agent.agent_model or "",
-            user_message=request.user_message,
-            attachments=request.attachments,
-            api_key_id=request.api_key_id,
-            conversation_context=conversation.context,
-            account_id=agent.account_id,
-            owner_id=agent.owner_id,
-            consent_scope=request.consent_scope,
-        )
-
+        agent = request.agent
+        state = AgentTurnState.for_turn(request)
         state.linked_kb_ids = self._get_linked_kb_ids(agent)
-
-        state.enabled_skills = self.skill_runtime.list_usable(agent.agent_id, actor_kind)
+        state.enabled_skills = self.skill_runtime.list_usable(agent.agent_id, request.actor_kind)
         state.instructions = expand_instructions(
             agent.agent_persona,
             MacroContext(agent.account_id, frozenset(skill.skill_id for skill in state.enabled_skills)),
@@ -129,122 +104,29 @@ class KrishnaMemGPTArchitecture(AgentArchitecture):
         state.enabled_mcp_connections = self._mcp_connections_for(state)
         state.recent_mcp_tools = await self._recent_mcp_tools(state)
 
-        # Save the user message (with attachments if any)
-        user_msg = Message(
-            conversation_id=state.conversation_id,
-            created_by=state.actor_email,
-            role="user",
-            content=state.user_message,
-            attachments=state.attachments,
-            image_attachments=request.images,
-            references=request.references,
-        )
-        self.message_repo.save(user_msg)
-        state.user_message_id = user_msg.message_id
+        async for event in self._drive(request, state, partial(self._plan, request, state)):
+            yield event
 
-        yield SSEEvent(
-            event_type=SSEEventType.USER_MESSAGE_SAVED,
-            content="User message saved",
-            message_id=user_msg.message_id,
-        )
-
-        # Provider settings
-        yield SSEEvent(
-            event_type=SSEEventType.LIFECYCLE_NOTIFICATION,
-            content="Loading provider configuration...",
-        )
-
-        session = await open_provider_session(
-            agent,
-            provider_settings_repo=self.provider_settings_repo,
-        )
-
-        # Conversation context (first: the system prompt depends on it)
-        yield SSEEvent(
-            event_type=SSEEventType.LIFECYCLE_NOTIFICATION,
-            content="Building conversation context...",
-        )
-
-        all_messages = self.message_repo.find_by_conversation(
-            conversation.conversation_id
-        )
+    def _plan(self, request: TurnRequest, state: AgentTurnState, messages: list[Message]) -> TurnPlan:
+        agent = request.agent
         # Every image and reference in the conversation, not just the context window's: their tools can open any
-        state.images = index_images(all_messages)
+        state.images = index_images(messages)
         state.image_input_available = bool(state.images) and image_input_availability(agent).available
-        state.references = references_by_kind(all_messages)
-        history = self.conversation_strategy.build_context(
-            _without_paused_reply(all_messages, resume, user_msg),
-            session_timeout_minutes=agent.session_timeout_minutes,
-            reference_tags=reference_tags(conversation, state.references),
-        )
+        state.references = references_by_kind(messages)
+        history = self._history(request, state, messages, reference_tags(request.conversation, state.references))
         state.recent_skill_actions = self._recent_skill_actions(state, history)
 
         # The tool families this turn offers decide its tools, what may run, and their prompt sections
         families = active_families(TOOL_FAMILIES, state)
         offered = {family.category for family in families}
-
-        # Core memory, then the system prompt
-        yield SSEEvent(
-            event_type=SSEEventType.LIFECYCLE_NOTIFICATION,
-            content="Loading memory...",
+        render = partial(self._build_memory_prompt, agent, request.actor_id, state, families)
+        return TurnPlan(
+            history=history,
+            system_prompt=render(),
+            refresh_prompt=render,
+            tools=self.tool_registry.definitions_for_categories(offered),
+            tool_router=ToolExecutionRouter(self.tool_registry, offered=offered, consent=self.consent_gate),
         )
-        system_prompt = self._build_memory_prompt(agent, actor_id, state, families)
-        context: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}, *history]
-
-        yield SSEEvent(
-            event_type=SSEEventType.LIFECYCLE_NOTIFICATION,
-            content="Connecting to AI model...",
-        )
-
-        tools = self.tool_registry.definitions_for_categories(offered)
-        tool_router = ToolExecutionRouter(self.tool_registry, offered=offered, consent=self.consent_gate)
-
-        outputs = TurnOutputs()
-        audit = ToolCallAuditLog(
-            message_repo=self.message_repo,
-            conversation_id=conversation.conversation_id,
-            actor_email=actor_email,
-        )
-
-        async for item in run_agentic_tool_loop(
-            provider=session.provider,
-            context=context,
-            credentials=session.credentials,
-            tools=tools,
-            model=state.model_name,
-            tool_router=tool_router,
-            state=state,
-            resume_exchange=resume.exchange if resume else None,
-        ):
-            if isinstance(item, TurnComplete):
-                outputs.full_text = item.full_text
-                outputs.stop_reason = item.stop_reason
-                continue
-            if isinstance(item, TurnPaused):
-                outputs.paused = item
-                continue
-
-            if isinstance(item, PromptRefreshNeeded):
-                # Tools changed core memory, so the next call must not see the
-                # snapshot rendered from before they ran.
-                context[0]["content"] = self._build_memory_prompt(agent, actor_id, state, families)
-                continue
-
-            yield item
-            for event in outputs.absorb(item):
-                yield event
-
-            audit.observe(item)
-            if item.event_type == SSEEventType.ERROR:
-                return
-
-        for event in outputs.save_reply(
-            self.message_repo,
-            conversation_id=conversation.conversation_id,
-            actor_email=actor_email,
-            model_name=state.model_name,
-        ):
-            yield event
 
     def _build_memory_prompt(
         self,
@@ -345,10 +227,3 @@ def _capacity_warnings(snapshot: CoreMemorySnapshot) -> list[MemoryCapacityWarni
         for block in snapshot.nearing_capacity
     ]
 
-
-def _without_paused_reply(messages: list[Message], resume: TurnResume | None, decision: Message) -> list[Message]:
-    """A resumed turn's history: its paused reply and the person's decision are the card, and its exchange says both."""
-    if resume is None:
-        return messages
-    left_out = {resume.paused_reply_id, decision.message_id}
-    return [message for message in messages if message.message_id not in left_out]

@@ -15,6 +15,7 @@ from src.skills.models import ActorKind, AgentSkill, LoadedSkillRuntimeResponse
 from src.vision.models import ImageRef
 
 if TYPE_CHECKING:
+    from src.agents.turn_request import TurnRequest
     from src.connectors.mcp.models import AgentMCPConnectionResponse
 
 
@@ -40,6 +41,27 @@ class AgentTurnState:
     owner_id: str = ""
     #: Who is there to approve an action that needs consent: the person in a chat, an automation step's grants, nobody.
     consent_scope: ConsentScope = field(default_factory=ConsentScope.interactive)
+
+    @classmethod
+    def for_turn(cls, request: "TurnRequest") -> "AgentTurnState":
+        """The state a turn starts with, before its architecture loads anything."""
+        agent, conversation = request.agent, request.conversation
+        return cls(
+            owner_email=request.owner_email,
+            actor_email=request.actor_email,
+            actor_id=request.actor_id,
+            actor_kind=request.actor_kind,
+            conversation_id=conversation.conversation_id,
+            agent_id=agent.agent_id,
+            model_name=agent.agent_model or "",
+            user_message=request.user_message,
+            attachments=request.attachments,
+            api_key_id=request.api_key_id,
+            conversation_context=conversation.context,
+            account_id=agent.account_id,
+            owner_id=agent.owner_id,
+            consent_scope=request.consent_scope,
+        )
 
     @property
     def owner(self) -> Owner:

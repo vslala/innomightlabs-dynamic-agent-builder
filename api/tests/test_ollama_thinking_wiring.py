@@ -90,7 +90,6 @@ async def test_krishna_memgpt_forwards_the_agents_thinking_choice_to_the_provide
     architecture.mcp_connector_service = FakeMCPConnectorService()
     architecture._get_linked_kb_ids = lambda agent: []
     architecture._load_core_memory_snapshot = lambda agent_id, user_id: EMPTY_MEMORY
-    architecture._build_system_prompt = lambda *args, **kwargs: "system prompt"
 
     agent = _ollama_agent("enabled")
     conversation = Conversation(title="T", agent_id=agent.agent_id, **conversation_fields("owner@example.com"))
@@ -133,7 +132,6 @@ async def test_krishna_memgpt_sends_no_think_key_when_the_agent_has_no_preferenc
     architecture.mcp_connector_service = FakeMCPConnectorService()
     architecture._get_linked_kb_ids = lambda agent: []
     architecture._load_core_memory_snapshot = lambda agent_id, user_id: EMPTY_MEMORY
-    architecture._build_system_prompt = lambda *args, **kwargs: "system prompt"
 
     agent = _ollama_agent(None)
     conversation = Conversation(title="T", agent_id=agent.agent_id, **conversation_fields("owner@example.com"))

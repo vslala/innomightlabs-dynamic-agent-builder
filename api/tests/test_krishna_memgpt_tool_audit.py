@@ -159,7 +159,7 @@ async def fake_load_provider_credentials(**kwargs):
 
 async def test_krishna_memgpt_saves_tool_call_as_system_message(monkeypatch):
     monkeypatch.setattr(
-        "src.agents.architectures.krishna_memgpt.run_agentic_tool_loop",
+        "src.agents.architectures.loop_architecture.run_agentic_tool_loop",
         fake_run_agentic_tool_loop,
     )
     use_chat_everywhere(monkeypatch, object())
@@ -175,7 +175,6 @@ async def test_krishna_memgpt_saves_tool_call_as_system_message(monkeypatch):
     architecture.skill_runtime = FakeSkillRuntime()
     architecture._get_linked_kb_ids = lambda agent: []
     architecture._load_core_memory_snapshot = lambda agent_id, user_id: EMPTY_MEMORY
-    architecture._build_system_prompt = lambda *args, **kwargs: "system prompt"
 
     agent = Agent(
         agent_name="Audit Agent",
@@ -212,7 +211,6 @@ async def test_krishna_memgpt_saves_tool_call_as_system_message(monkeypatch):
         SSEEventType.LIFECYCLE_NOTIFICATION,
         SSEEventType.LIFECYCLE_NOTIFICATION,
         SSEEventType.LIFECYCLE_NOTIFICATION,
-        SSEEventType.LIFECYCLE_NOTIFICATION,
         SSEEventType.TOOL_CALL_START,
         SSEEventType.TOOL_CALL_RESULT,
         SSEEventType.AGENT_RESPONSE_TO_USER,
@@ -240,7 +238,7 @@ async def test_krishna_memgpt_saves_tool_call_as_system_message(monkeypatch):
 
 async def test_krishna_memgpt_unwraps_call_mcp_tool_for_display(monkeypatch):
     monkeypatch.setattr(
-        "src.agents.architectures.krishna_memgpt.run_agentic_tool_loop",
+        "src.agents.architectures.loop_architecture.run_agentic_tool_loop",
         fake_mcp_tool_call_loop,
     )
     use_chat_everywhere(monkeypatch, object())
@@ -255,7 +253,6 @@ async def test_krishna_memgpt_unwraps_call_mcp_tool_for_display(monkeypatch):
     architecture.skill_runtime = FakeSkillRuntime()
     architecture._get_linked_kb_ids = lambda agent: []
     architecture._load_core_memory_snapshot = lambda agent_id, user_id: EMPTY_MEMORY
-    architecture._build_system_prompt = lambda *args, **kwargs: "system prompt"
 
     agent = Agent(
         agent_name="Audit Agent",
@@ -307,7 +304,7 @@ async def test_krishna_memgpt_unwraps_call_mcp_tool_for_display(monkeypatch):
 
 async def test_prompt_refresh_preserves_enabled_mcp_connections(monkeypatch):
     monkeypatch.setattr(
-        "src.agents.architectures.krishna_memgpt.run_agentic_tool_loop",
+        "src.agents.architectures.loop_architecture.run_agentic_tool_loop",
         fake_prompt_refresh_loop,
     )
     use_chat_everywhere(monkeypatch, object())
@@ -369,7 +366,7 @@ async def test_prompt_refresh_preserves_enabled_mcp_connections(monkeypatch):
 
 async def test_every_prompt_of_the_turn_gets_the_instructions_with_macros_expanded(monkeypatch, dynamodb_table):
     monkeypatch.setattr(
-        "src.agents.architectures.krishna_memgpt.run_agentic_tool_loop",
+        "src.agents.architectures.loop_architecture.run_agentic_tool_loop",
         fake_prompt_refresh_loop,
     )
     use_chat_everywhere(monkeypatch, object())
@@ -422,7 +419,7 @@ async def test_every_prompt_of_the_turn_gets_the_instructions_with_macros_expand
 
 async def test_krishna_memgpt_empty_tool_turn_emits_and_persists_a_record_of_what_ran(monkeypatch):
     monkeypatch.setattr(
-        "src.agents.architectures.krishna_memgpt.run_agentic_tool_loop",
+        "src.agents.architectures.loop_architecture.run_agentic_tool_loop",
         fake_empty_tool_turn_loop,
     )
     use_chat_everywhere(monkeypatch, object())
@@ -438,7 +435,6 @@ async def test_krishna_memgpt_empty_tool_turn_emits_and_persists_a_record_of_wha
     architecture.skill_runtime = FakeSkillRuntime()
     architecture._get_linked_kb_ids = lambda agent: []
     architecture._load_core_memory_snapshot = lambda agent_id, user_id: EMPTY_MEMORY
-    architecture._build_system_prompt = lambda *args, **kwargs: "system prompt"
 
     agent = Agent(
         agent_name="Audit Agent",
@@ -491,7 +487,7 @@ async def test_krishna_memgpt_empty_tool_turn_emits_and_persists_a_record_of_wha
 
 async def test_krishna_memgpt_attaches_canvas_artifact_to_assistant_message(monkeypatch):
     monkeypatch.setattr(
-        "src.agents.architectures.krishna_memgpt.run_agentic_tool_loop",
+        "src.agents.architectures.loop_architecture.run_agentic_tool_loop",
         fake_canvas_tool_loop,
     )
     use_chat_everywhere(monkeypatch, object())
@@ -511,7 +507,6 @@ async def test_krishna_memgpt_attaches_canvas_artifact_to_assistant_message(monk
     architecture.skill_runtime = FakeSkillRuntime()
     architecture._get_linked_kb_ids = lambda agent: []
     architecture._load_core_memory_snapshot = lambda agent_id, user_id: EMPTY_MEMORY
-    architecture._build_system_prompt = lambda *args, **kwargs: "system prompt"
 
     agent = Agent(
         agent_name="Canvas Agent",

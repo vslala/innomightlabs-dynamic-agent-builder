@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from src.agents.agentic_loop import PromptRefreshNeeded, TurnComplete
-from src.agents.architectures import vishwakarma
+from src.agents.architectures import loop_architecture, vishwakarma
 from src.agents.book import open_pages, pages_in_view, turns_left
 from src.agents.turn_request import TurnRequest
 from src.blueprints.draft import Draft
@@ -195,8 +195,8 @@ async def _turn(session, monkeypatch, *, open_ids=()):  # noqa: F811
     async def fake_provider_session(agent, **kwargs):
         return type("Session", (), {"provider": object(), "credentials": {}})()
 
-    monkeypatch.setattr(vishwakarma, "run_agentic_tool_loop", fake_loop)
-    monkeypatch.setattr(vishwakarma, "open_provider_session", fake_provider_session)
+    monkeypatch.setattr(loop_architecture, "run_agentic_tool_loop", fake_loop)
+    monkeypatch.setattr(loop_architecture, "open_provider_session", fake_provider_session)
     conversation = ConversationRepository().find_by_id(session.conversation_id, conversations_of(TEST_USER_EMAIL))
     async for _ in vishwakarma.VishwakarmaArchitecture().handle_message(
         TurnRequest(

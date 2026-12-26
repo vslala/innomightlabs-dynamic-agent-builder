@@ -8,7 +8,7 @@ import yaml
 
 from src.agents.agentic_loop import PromptRefreshNeeded, TurnComplete
 from src.agents.architectures import get_agent_architecture
-from src.agents.architectures import vishwakarma
+from src.agents.architectures import loop_architecture, vishwakarma
 from src.agents.repository import AgentRepository
 from src.agents.turn_request import TurnRequest
 from src.agents.turns import ConversationTurn, ConversationTurnRepository
@@ -222,8 +222,8 @@ async def test_a_turn_runs_ila_with_only_her_tools(session, monkeypatch):
     async def fake_provider_session(agent, **kwargs):
         return type("Session", (), {"provider": object(), "credentials": {}})()
 
-    monkeypatch.setattr(vishwakarma, "run_agentic_tool_loop", fake_loop)
-    monkeypatch.setattr(vishwakarma, "open_provider_session", fake_provider_session)
+    monkeypatch.setattr(loop_architecture, "run_agentic_tool_loop", fake_loop)
+    monkeypatch.setattr(loop_architecture, "open_provider_session", fake_provider_session)
     conversation = ConversationRepository().find_by_id(session.conversation_id, conversations_of(TEST_USER_EMAIL))
 
     events = [event async for event in vishwakarma.VishwakarmaArchitecture().handle_message(

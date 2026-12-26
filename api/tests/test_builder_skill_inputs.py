@@ -5,7 +5,7 @@ import json
 import yaml
 
 from src.agents.agentic_loop import TurnComplete
-from src.agents.architectures import vishwakarma
+from src.agents.architectures import loop_architecture, vishwakarma
 from src.agents.models import Agent
 from src.agents.repository import AgentRepository
 from src.agents.turn_request import TurnRequest
@@ -196,8 +196,8 @@ async def test_the_turn_takes_the_answers_before_ila_sees_it(session, monkeypatc
     async def fake_provider_session(agent, **kwargs):
         return type("Session", (), {"provider": object(), "credentials": {}})()
 
-    monkeypatch.setattr(vishwakarma, "run_agentic_tool_loop", fake_loop)
-    monkeypatch.setattr(vishwakarma, "open_provider_session", fake_provider_session)
+    monkeypatch.setattr(loop_architecture, "run_agentic_tool_loop", fake_loop)
+    monkeypatch.setattr(loop_architecture, "open_provider_session", fake_provider_session)
     conversation = ConversationRepository().find_by_id(session.conversation_id, conversations_of(TEST_USER_EMAIL))
     async for _ in vishwakarma.VishwakarmaArchitecture().handle_message(
         TurnRequest(

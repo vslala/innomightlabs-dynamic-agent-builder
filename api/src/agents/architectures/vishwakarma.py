@@ -16,16 +16,13 @@ it explicitly. See docs/LLD-solution-blueprints.md.
 """
 
 import logging
-from typing import TYPE_CHECKING, Any, AsyncIterator, Optional
+from functools import partial
+from typing import AsyncIterator, Optional
 
-from src.agents.agentic_loop import PromptRefreshNeeded, TurnComplete, TurnPaused, run_agentic_tool_loop
-from src.agents.provider_session import open_provider_session
 from src.agents.runtime_state import AgentTurnState
-from src.agents.tool_audit import ToolCallAuditLog
 from src.agents.tool_execution import ToolExecutionRouter
 from src.agents.tool_runtime import ToolCategory, ToolRegistry
 from src.agents.turn_request import TurnRequest
-from src.agents.turn_outputs import TurnOutputs
 from src.agents.book import Book, pages_in_view
 from src.blueprints.book import blueprint_book
 from src.builder.models import BuilderSession
@@ -33,18 +30,14 @@ from src.builder.repository import BuilderSessionRepository
 from src.builder.requirements import absorb_answers
 from src.builder.tools import build_builder_tool_registry
 from src.config import settings
-from src.llm.conversation_strategy import FixedWindowStrategy
-from src.llm.events import SSEEvent, SSEEventType
+from src.llm.events import SSEEvent
 from src.messages.models import Message
-from src.messages.repositories import MessageRepository, get_message_repository
-from src.settings.repository import ProviderSettingsRepository, get_provider_settings_repository
+from src.messages.repositories import MessageRepository
+from src.settings.repository import ProviderSettingsRepository
 from src.skills.service import SkillService
 
-from .base import AgentArchitecture
+from .loop_architecture import LoopArchitecture, TurnPlan
 from .vishwakarma_prompt import build_vishwakarma_system_prompt
-
-if TYPE_CHECKING:
-    pass
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +46,7 @@ ARCHITECTURE_NAME = "vishwakarma"
 BUILDER_TOOLS = {ToolCategory.BUILDER}
 
 
-class VishwakarmaArchitecture(AgentArchitecture):
+class VishwakarmaArchitecture(LoopArchitecture):
     def __init__(
         self,
         max_context_words: int = 8000,
@@ -65,12 +58,14 @@ class VishwakarmaArchitecture(AgentArchitecture):
         skill_service: Optional[SkillService] = None,
         page_retention_turns: Optional[int] = None,
     ):
-        self.message_repo = message_repository or get_message_repository("dynamodb")
+        super().__init__(
+            max_context_words=max_context_words,
+            message_repository=message_repository,
+            provider_settings_repository=provider_settings_repository,
+        )
         self.sessions = session_repository or BuilderSessionRepository()
         self.tool_registry = tool_registry or build_builder_tool_registry()
-        self.provider_settings_repo = provider_settings_repository or get_provider_settings_repository()
         self.skill_service = skill_service or SkillService()
-        self.conversation_strategy = FixedWindowStrategy(max_words=max_context_words)
         self._page_retention_turns = page_retention_turns
 
     @property
@@ -85,10 +80,8 @@ class VishwakarmaArchitecture(AgentArchitecture):
         return ARCHITECTURE_NAME
 
     async def _run_turn(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
-        agent, conversation, resume = request.agent, request.conversation, request.resume
-        user_message, actor_email = request.user_message, request.actor_email
-        # 1. Preflight: the session this conversation builds in.
-        session = self.sessions.find(agent.owner_partition, conversation.conversation_id)
+        # Preflight: the session this conversation builds in.
+        session = self.sessions.find(request.agent.owner_partition, request.conversation.conversation_id)
         if session is None:
             raise ValueError("This conversation isn't a building session.")
         # A new turn: pages opened too long ago leave the prompt.
@@ -97,105 +90,33 @@ class VishwakarmaArchitecture(AgentArchitecture):
         session.opened_pages = {page_id: at for page_id, at in session.opened_pages.items() if page_id in in_view}
         # The person's answer to what the system asked (a skill's settings) goes into the draft here, before Ila sees
         # the turn.
-        absorb_answers(session, user_message)
+        absorb_answers(session, request.user_message)
         self.sessions.save(session)
-        state = AgentTurnState(
-            owner_email=request.owner_email,
-            actor_email=actor_email,
-            actor_id=request.actor_id,
-            actor_kind=request.actor_kind,
-            conversation_id=conversation.conversation_id,
-            agent_id=agent.agent_id,
-            model_name=agent.agent_model or "",
-            user_message=user_message,
-            attachments=request.attachments,
-            api_key_id=request.api_key_id,
-            conversation_context=conversation.context,
-            account_id=agent.account_id,
-            owner_id=agent.owner_id,
-            consent_scope=request.consent_scope,
-        )
 
-        user_msg = Message(
-            conversation_id=state.conversation_id,
-            created_by=actor_email,
-            role="user",
-            content=user_message,
-            attachments=state.attachments,
-            references=request.references,
-        )
-        self.message_repo.save(user_msg)
-        state.user_message_id = user_msg.message_id
-        yield SSEEvent(event_type=SSEEventType.USER_MESSAGE_SAVED, content="User message saved", message_id=user_msg.message_id)
-
-        yield SSEEvent(event_type=SSEEventType.LIFECYCLE_NOTIFICATION, content="Loading provider configuration...")
-        provider_session = await open_provider_session(
-            agent, provider_settings_repo=self.provider_settings_repo
-        )
-
-        # 2. Context, then the prompt: the book's index and open pages, the rules and the draft.
-        messages = self.message_repo.find_by_conversation(conversation.conversation_id)
-        if resume:
-            # The paused reply and the decision are the card; the exchange carries the turn itself
-            messages = [m for m in messages if m.message_id not in {resume.paused_reply_id, user_msg.message_id}]
-        history = self.conversation_strategy.build_context(
-            messages,
-            session_timeout_minutes=agent.session_timeout_minutes,
-        )
-        book = self._book(state)
-        context: list[dict[str, Any]] = [
-            {"role": "system", "content": self._prompt(book, session, conversation.context)},
-            *history,
-        ]
-
-        # 3. The loop, with only the builder's tools.
-        yield SSEEvent(event_type=SSEEventType.LIFECYCLE_NOTIFICATION, content="Thinking about your build...")
-        outputs = TurnOutputs()
-        audit = ToolCallAuditLog(
-            message_repo=self.message_repo,
-            conversation_id=conversation.conversation_id,
-            actor_email=actor_email,
-        )
-        async for item in run_agentic_tool_loop(
-            provider=provider_session.provider,
-            context=context,
-            credentials=provider_session.credentials,
-            tools=self.tool_registry.definitions_for_categories(BUILDER_TOOLS),
-            model=state.model_name,
-            tool_router=ToolExecutionRouter(self.tool_registry, offered=BUILDER_TOOLS),
-            state=state,
-            resume_exchange=resume.exchange if resume else None,
-        ):
-            if isinstance(item, TurnComplete):
-                outputs.full_text = item.full_text
-                outputs.stop_reason = item.stop_reason
-                continue
-            if isinstance(item, TurnPaused):
-                outputs.paused = item
-                continue
-            if isinstance(item, PromptRefreshNeeded):
-                # Opening pages, planning or building changed what the prompt shows. A new book too: what it read
-                # from the account may have changed, if this was a build.
-                refreshed = self.sessions.find(agent.owner_partition, conversation.conversation_id) or session
-                book = self._book(state)
-                context[0]["content"] = self._prompt(book, refreshed, conversation.context)
-                continue
-
-            yield item
-            for event in outputs.absorb(item):
-                yield event
-            audit.observe(item)
-            if item.event_type == SSEEventType.ERROR:
-                return
-
-        # 4. Persist the reply, with the blueprint drawings Ila's tools made and any card waiting on the person.
-        for event in outputs.save_reply(
-            self.message_repo,
-            conversation_id=conversation.conversation_id,
-            actor_email=actor_email,
-            model_name=state.model_name,
-        ):
+        state = AgentTurnState.for_turn(request)
+        async for event in self._drive(request, state, partial(self._plan, request, state, session)):
             yield event
+
+    def _plan(
+        self, request: TurnRequest, state: AgentTurnState, session: BuilderSession, messages: list[Message]
+    ) -> TurnPlan:
+        """The book's index and open pages, the rules and the draft, with only the builder's tools."""
+        conversation = request.conversation
+
+        def refresh_prompt() -> str:
+            # Opening pages, planning or building changed what the prompt shows. A new book too: what it read
+            # from the account may have changed, if this was a build.
+            current = self.sessions.find(request.agent.owner_partition, conversation.conversation_id) or session
+            return self._prompt(self._book(state), current, conversation.context)
+
+        return TurnPlan(
+            history=self._history(request, state, messages),
+            system_prompt=self._prompt(self._book(state), session, conversation.context),
+            refresh_prompt=refresh_prompt,
+            tools=self.tool_registry.definitions_for_categories(BUILDER_TOOLS),
+            tool_router=ToolExecutionRouter(self.tool_registry, offered=BUILDER_TOOLS),
+            notice="Thinking about your build...",
+        )
 
     def _book(self, state: AgentTurnState) -> Book:
         """The book for the person building: which skills they can use, and their account's pages."""

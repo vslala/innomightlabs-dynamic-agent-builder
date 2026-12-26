@@ -58,7 +58,7 @@ def captured(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         seen.update(kwargs)
         yield TurnComplete(full_text="")
 
-    monkeypatch.setattr("src.agents.architectures.krishna_memgpt.run_agentic_tool_loop", capture_loop)
+    monkeypatch.setattr("src.agents.architectures.loop_architecture.run_agentic_tool_loop", capture_loop)
     use_chat_everywhere(monkeypatch, object())
     monkeypatch.setattr("src.agents.provider_session.load_provider_credentials", no_credentials)
     return seen
