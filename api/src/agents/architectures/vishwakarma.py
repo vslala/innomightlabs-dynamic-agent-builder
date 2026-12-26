@@ -18,12 +18,13 @@ it explicitly. See docs/LLD-solution-blueprints.md.
 import logging
 from typing import TYPE_CHECKING, Any, AsyncIterator, Optional
 
-from src.agents.agentic_loop import PromptRefreshNeeded, TurnComplete, TurnPaused, TurnResume, run_agentic_tool_loop
+from src.agents.agentic_loop import PromptRefreshNeeded, TurnComplete, TurnPaused, run_agentic_tool_loop
 from src.agents.provider_session import open_provider_session
 from src.agents.runtime_state import AgentTurnState
 from src.agents.tool_audit import ToolCallAuditLog
 from src.agents.tool_execution import ToolExecutionRouter
 from src.agents.tool_runtime import ToolCategory, ToolRegistry
+from src.agents.turn_request import TurnRequest
 from src.agents.turn_outputs import TurnOutputs
 from src.agents.book import Book, pages_in_view
 from src.blueprints.book import blueprint_book
@@ -32,21 +33,18 @@ from src.builder.repository import BuilderSessionRepository
 from src.builder.requirements import absorb_answers
 from src.builder.tools import build_builder_tool_registry
 from src.config import settings
-from src.consent.models import ConsentScope
 from src.llm.conversation_strategy import FixedWindowStrategy
 from src.llm.events import SSEEvent, SSEEventType
-from src.messages.models import Attachment, ImageAttachment, Message, MessageReference
+from src.messages.models import Message
 from src.messages.repositories import MessageRepository, get_message_repository
 from src.settings.repository import ProviderSettingsRepository, get_provider_settings_repository
-from src.skills.models import ActorKind
 from src.skills.service import SkillService
 
 from .base import AgentArchitecture
 from .vishwakarma_prompt import build_vishwakarma_system_prompt
 
 if TYPE_CHECKING:
-    from src.agents.models import Agent
-    from src.conversations.models import Conversation
+    pass
 
 log = logging.getLogger(__name__)
 
@@ -86,23 +84,9 @@ class VishwakarmaArchitecture(AgentArchitecture):
     def name(self) -> str:
         return ARCHITECTURE_NAME
 
-    async def _run_turn(
-        self,
-        *,
-        agent: "Agent",
-        conversation: "Conversation",
-        user_message: str,
-        owner_email: str,
-        actor_email: str,
-        actor_id: str,
-        actor_kind: ActorKind,
-        attachments: list[Attachment] | None = None,
-        images: list[ImageAttachment] | None = None,
-        references: list[MessageReference] | None = None,
-        api_key_id: str | None = None,
-        consent_scope: ConsentScope | None = None,
-        resume: TurnResume | None = None,
-    ) -> AsyncIterator[SSEEvent]:
+    async def _run_turn(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
+        agent, conversation, resume = request.agent, request.conversation, request.resume
+        user_message, actor_email = request.user_message, request.actor_email
         # 1. Preflight: the session this conversation builds in.
         session = self.sessions.find(agent.owner_partition, conversation.conversation_id)
         if session is None:
@@ -116,20 +100,20 @@ class VishwakarmaArchitecture(AgentArchitecture):
         absorb_answers(session, user_message)
         self.sessions.save(session)
         state = AgentTurnState(
-            owner_email=owner_email,
+            owner_email=request.owner_email,
             actor_email=actor_email,
-            actor_id=actor_id,
-            actor_kind=actor_kind,
+            actor_id=request.actor_id,
+            actor_kind=request.actor_kind,
             conversation_id=conversation.conversation_id,
             agent_id=agent.agent_id,
             model_name=agent.agent_model or "",
             user_message=user_message,
-            attachments=attachments or [],
-            api_key_id=api_key_id,
+            attachments=request.attachments,
+            api_key_id=request.api_key_id,
             conversation_context=conversation.context,
             account_id=agent.account_id,
             owner_id=agent.owner_id,
-            consent_scope=consent_scope or ConsentScope.interactive(),
+            consent_scope=request.consent_scope,
         )
 
         user_msg = Message(
@@ -138,7 +122,7 @@ class VishwakarmaArchitecture(AgentArchitecture):
             role="user",
             content=user_message,
             attachments=state.attachments,
-            references=references or [],
+            references=request.references,
         )
         self.message_repo.save(user_msg)
         state.user_message_id = user_msg.message_id

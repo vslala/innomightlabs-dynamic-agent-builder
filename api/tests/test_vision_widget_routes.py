@@ -8,6 +8,7 @@ from typing import Any
 import jwt
 import pytest
 
+from src.agents.turn_request import TurnRequest
 from src.config import settings
 from src.messages.models import Message
 from src.messages.repositories import DynamoDBMessageRepository
@@ -141,11 +142,11 @@ def test_sending_an_image_passes_it_to_the_agent_and_the_history_shows_it(test_c
     captured: dict[str, Any] = {}
 
     class FakeArchitecture:
-        async def handle_message(self, **kwargs):
-            captured.update(kwargs)
+        async def handle_message(self, request: TurnRequest):
+            captured.update(vars(request))
             DynamoDBMessageRepository().save(
-                Message(conversation_id=conversation_id, role="user", content=kwargs["user_message"],
-                        image_attachments=kwargs["images"])
+                Message(conversation_id=conversation_id, role="user", content=request.user_message,
+                        image_attachments=request.images)
             )
             if False:  # pragma: no cover
                 yield None

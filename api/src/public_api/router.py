@@ -14,6 +14,7 @@ import asyncio
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 
+from src.agents.turn_request import TurnRequest
 from src.agents.turns import ConversationTurnRepository, start_turn
 from src.common.pagination import Paginated
 from src.common.sse import sse_response
@@ -196,16 +197,18 @@ async def send_message(body: V1SendMessageRequest, target: Target):
         image_ids=body.image_ids,
     )
     running = start_turn(
-        agent=target.caller.agent,
-        conversation=conversation,
-        user_message=body.content,
-        attachments=[],
-        images=images,
-        owner_email=owner_email,
-        actor_email=owner_email,
-        actor_id=conversation.actor_id,
-        actor_kind=ActorKind.API,
-        api_key_id=target.caller.key.key_id,
+        TurnRequest(
+            agent=target.caller.agent,
+            conversation=conversation,
+            user_message=body.content,
+            attachments=[],
+            images=images,
+            owner_email=owner_email,
+            actor_email=owner_email,
+            actor_id=conversation.actor_id,
+            actor_kind=ActorKind.API,
+            api_key_id=target.caller.key.key_id,
+        ),
     )
     turn, transcript = running.turn, running.transcript
 

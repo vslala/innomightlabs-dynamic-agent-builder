@@ -8,6 +8,7 @@ from src.agents.tool_display import derive_display_tool
 from src.agents.models import Agent
 from src.agents.runtime_state import AgentTurnState
 from src.agents.tool_audit import ToolCallAuditMessage
+from src.agents.turn_request import TurnRequest
 from src.conversations.models import Conversation
 from src.memory.snapshot import CoreMemorySnapshot
 from src.llm.events import SSEEvent, SSEEventType
@@ -192,14 +193,16 @@ async def test_krishna_memgpt_saves_tool_call_as_system_message(monkeypatch):
     events = [
         event
         async for event in architecture.handle_message(
-            agent=agent,
-            conversation=conversation,
-            user_message="Run a search",
-            owner_email="owner@example.com",
-            actor_email="owner@example.com",
-            actor_id="owner@example.com",
-            actor_kind=ActorKind.OWNER,
-            attachments=[],
+            TurnRequest(
+                agent=agent,
+                conversation=conversation,
+                user_message="Run a search",
+                owner_email="owner@example.com",
+                actor_email="owner@example.com",
+                actor_id="owner@example.com",
+                actor_kind=ActorKind.OWNER,
+                attachments=[],
+            ),
         )
     ]
 
@@ -270,14 +273,16 @@ async def test_krishna_memgpt_unwraps_call_mcp_tool_for_display(monkeypatch):
     events = [
         event
         async for event in architecture.handle_message(
-            agent=agent,
-            conversation=conversation,
-            user_message="Search Jira",
-            owner_email="owner@example.com",
-            actor_email="owner@example.com",
-            actor_id="owner@example.com",
-            actor_kind=ActorKind.OWNER,
-            attachments=[],
+            TurnRequest(
+                agent=agent,
+                conversation=conversation,
+                user_message="Search Jira",
+                owner_email="owner@example.com",
+                actor_email="owner@example.com",
+                actor_id="owner@example.com",
+                actor_kind=ActorKind.OWNER,
+                attachments=[],
+            ),
         )
     ]
 
@@ -343,14 +348,16 @@ async def test_prompt_refresh_preserves_enabled_mcp_connections(monkeypatch):
     events = [
         event
         async for event in architecture.handle_message(
-            agent=agent,
-            conversation=conversation,
-            user_message="Remember and then use Jira",
-            owner_email="owner@example.com",
-            actor_email="owner@example.com",
-            actor_id="owner@example.com",
-            actor_kind=ActorKind.OWNER,
-            attachments=[],
+            TurnRequest(
+                agent=agent,
+                conversation=conversation,
+                user_message="Remember and then use Jira",
+                owner_email="owner@example.com",
+                actor_email="owner@example.com",
+                actor_id="owner@example.com",
+                actor_kind=ActorKind.OWNER,
+                attachments=[],
+            ),
         )
     ]
 
@@ -397,14 +404,16 @@ async def test_every_prompt_of_the_turn_gets_the_instructions_with_macros_expand
     conversation = Conversation(title="Audit", agent_id=agent.agent_id, **conversation_fields("owner@example.com"))
 
     async for _ in architecture.handle_message(
-        agent=agent,
-        conversation=conversation,
-        user_message="Remember and then use Jira",
-        owner_email="owner@example.com",
-        actor_email="owner@example.com",
-        actor_id="owner@example.com",
-        actor_kind=ActorKind.OWNER,
-        attachments=[],
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="Remember and then use Jira",
+            owner_email="owner@example.com",
+            actor_email="owner@example.com",
+            actor_id="owner@example.com",
+            actor_kind=ActorKind.OWNER,
+            attachments=[],
+        ),
     ):
         pass
 
@@ -447,14 +456,16 @@ async def test_krishna_memgpt_empty_tool_turn_emits_and_persists_a_record_of_wha
     events = [
         event
         async for event in architecture.handle_message(
-            agent=agent,
-            conversation=conversation,
-            user_message="Run a search",
-            owner_email="owner@example.com",
-            actor_email="owner@example.com",
-            actor_id="owner@example.com",
-            actor_kind=ActorKind.OWNER,
-            attachments=[],
+            TurnRequest(
+                agent=agent,
+                conversation=conversation,
+                user_message="Run a search",
+                owner_email="owner@example.com",
+                actor_email="owner@example.com",
+                actor_id="owner@example.com",
+                actor_kind=ActorKind.OWNER,
+                attachments=[],
+            ),
         )
     ]
 
@@ -518,14 +529,16 @@ async def test_krishna_memgpt_attaches_canvas_artifact_to_assistant_message(monk
     events = [
         event
         async for event in architecture.handle_message(
-            agent=agent,
-            conversation=conversation,
-            user_message="Chart Q1 revenue",
-            owner_email="owner@example.com",
-            actor_email="owner@example.com",
-            actor_id="owner@example.com",
-            actor_kind=ActorKind.OWNER,
-            attachments=[],
+            TurnRequest(
+                agent=agent,
+                conversation=conversation,
+                user_message="Chart Q1 revenue",
+                owner_email="owner@example.com",
+                actor_email="owner@example.com",
+                actor_id="owner@example.com",
+                actor_kind=ActorKind.OWNER,
+                attachments=[],
+            ),
         )
     ]
 

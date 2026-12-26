@@ -4,6 +4,7 @@ from typing import Any
 
 from src.agents.access import owner_of, usable_agent
 from src.agents.architectures import get_agent_architecture
+from src.agents.turn_request import TurnRequest
 from src.consent.models import ConsentScope
 from src.conversations.models import Conversation
 from src.conversations.repository import ConversationRepository
@@ -49,14 +50,16 @@ async def invoke(
         message_repository=get_message_repository("in_memory"),
     )
     invocation = await architecture.handle_message_buffered(
-        agent=agent,
-        conversation=conversation,
-        user_message=request.prompt_template,
-        owner_email=owner_of(agent).email,
-        actor_email=actor_email,
-        actor_id=actor_id,
-        actor_kind=actor_kind,
-        consent_scope=_consent_scope(context),
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message=request.prompt_template,
+            owner_email=owner_of(agent).email,
+            actor_email=actor_email,
+            actor_id=actor_id,
+            actor_kind=actor_kind,
+            consent_scope=_consent_scope(context),
+        ),
     )
 
     if not invocation.success:

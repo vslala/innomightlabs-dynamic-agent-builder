@@ -10,6 +10,7 @@ from src.agents.agentic_loop import PromptRefreshNeeded, TurnComplete
 from src.agents.architectures import get_agent_architecture
 from src.agents.architectures import vishwakarma
 from src.agents.repository import AgentRepository
+from src.agents.turn_request import TurnRequest
 from src.agents.turns import ConversationTurn, ConversationTurnRepository
 from src.agents.runtime_state import AgentTurnState
 from src.blueprints.approval import APPROVE, REVISE, approval_label
@@ -226,13 +227,15 @@ async def test_a_turn_runs_ila_with_only_her_tools(session, monkeypatch):
     conversation = ConversationRepository().find_by_id(session.conversation_id, conversations_of(TEST_USER_EMAIL))
 
     events = [event async for event in vishwakarma.VishwakarmaArchitecture().handle_message(
-        agent=ila_agent(session),
-        conversation=conversation,
-        user_message="A website support agent please",
-        owner_email=TEST_USER_EMAIL,
-        actor_email=TEST_USER_EMAIL,
-        actor_id=TEST_USER_EMAIL,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=ila_agent(session),
+            conversation=conversation,
+            user_message="A website support agent please",
+            owner_email=TEST_USER_EMAIL,
+            actor_email=TEST_USER_EMAIL,
+            actor_id=TEST_USER_EMAIL,
+            actor_kind=ActorKind.OWNER,
+        ),
     )]
 
     assert seen["tools"] == [
@@ -261,8 +264,15 @@ async def test_a_conversation_without_a_session_is_refused(account):
     session = BuilderSession(conversation_id=conversation.conversation_id, **session_fields(TEST_USER_EMAIL), provider="Bedrock")
 
     events = [event async for event in vishwakarma.VishwakarmaArchitecture().handle_message(
-        agent=ila_agent(session), conversation=conversation, user_message="hi", owner_email=TEST_USER_EMAIL,
-        actor_email=TEST_USER_EMAIL, actor_id=TEST_USER_EMAIL, actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=ila_agent(session),
+            conversation=conversation,
+            user_message="hi",
+            owner_email=TEST_USER_EMAIL,
+            actor_email=TEST_USER_EMAIL,
+            actor_id=TEST_USER_EMAIL,
+            actor_kind=ActorKind.OWNER,
+        ),
     )]
     assert events[-1].event_type == SSEEventType.ERROR
 
@@ -354,8 +364,8 @@ def test_another_persons_build_has_no_model_to_change(test_client, auth_headers,
 def test_send_message_runs_ila_through_the_injected_architecture(test_client, auth_headers, session, monkeypatch):
     started: dict = {}
 
-    def fake_start_turn(**kwargs):
-        started.update(kwargs)
+    def fake_start_turn(request: TurnRequest, **options):
+        started.update(vars(request), **options)
         raise RuntimeError("stop here")
 
     monkeypatch.setattr(builder_router, "start_turn", fake_start_turn)

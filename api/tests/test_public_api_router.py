@@ -3,11 +3,12 @@ Tests for the public /v1 API authenticated with agent secret keys.
 """
 
 import json
-from typing import Any, cast
+from typing import cast
 
 import pytest
 from fastapi.testclient import TestClient
 
+from src.agents.turn_request import TurnRequest
 from src.llm.events import SSEEvent, SSEEventType
 from src.skills.models import ActorKind
 from tests.mock_data import AGENT_CREATE_REQUEST, TEST_USER_EMAIL
@@ -17,10 +18,10 @@ class _RecordingArchitecture:
     """Completes a turn in a handful of events and remembers how it was invoked."""
 
     def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
+        self.calls: list[TurnRequest] = []
 
-    async def handle_message(self, **kwargs):
-        self.calls.append(kwargs)
+    async def handle_message(self, request: TurnRequest):
+        self.calls.append(request)
         yield SSEEvent(event_type=SSEEventType.LIFECYCLE_NOTIFICATION, content="Thinking...")
         yield SSEEvent(event_type=SSEEventType.USER_MESSAGE_SAVED, content="saved", message_id="user-1")
         yield SSEEvent(event_type=SSEEventType.AGENT_THOUGHTS, content="internal reasoning")
@@ -41,7 +42,7 @@ class _RecordingArchitecture:
 
 
 class _FailingArchitecture:
-    async def handle_message(self, **kwargs):
+    async def handle_message(self, request: TurnRequest):
         yield SSEEvent(event_type=SSEEventType.USER_MESSAGE_SAVED, content="saved", message_id="user-1")
         yield SSEEvent(event_type=SSEEventType.ERROR, content="the model provider is unavailable")
 
@@ -327,7 +328,7 @@ class TestConversationContext:
             headers=api.headers,
         )
 
-        assert architecture.calls[0]["conversation"].context == self.BRIEF
+        assert architecture.calls[0].conversation.context == self.BRIEF
 
 
 class TestSendMessage:
@@ -393,11 +394,11 @@ class TestSendMessage:
         )
 
         call = architecture.calls[0]
-        assert call["owner_email"] == TEST_USER_EMAIL
-        assert call["actor_email"] == TEST_USER_EMAIL
-        assert call["actor_id"] == f"secret-key:{api.key['key_id']}"
-        assert call["api_key_id"] == api.key["key_id"]
-        assert call["user_message"] == "Hi"
+        assert call.owner_email == TEST_USER_EMAIL
+        assert call.actor_email == TEST_USER_EMAIL
+        assert call.actor_id == f"secret-key:{api.key['key_id']}"
+        assert call.api_key_id == api.key["key_id"]
+        assert call.user_message == "Hi"
 
     def test_end_user_gets_their_own_memory_scope(self, test_client: TestClient, api, architecture):
         conversation = api.create_conversation(end_user_id="customer-42")
@@ -409,8 +410,8 @@ class TestSendMessage:
             headers=api.headers,
         )
 
-        assert architecture.calls[0]["actor_id"] == f"secret-key:{api.key['key_id']}:customer-42"
-        assert architecture.calls[0]["actor_kind"] == ActorKind.API
+        assert architecture.calls[0].actor_id == f"secret-key:{api.key['key_id']}:customer-42"
+        assert architecture.calls[0].actor_kind == ActorKind.API
 
     def test_conflicts_with_running_turn(self, test_client: TestClient, api):
         from src.agents.turns import ConversationTurnRepository

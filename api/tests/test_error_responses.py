@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from src.agents.architectures.base import AgentArchitecture
 from src.agents.models import Agent
 from src.agents.provider_session import ProviderNotConfigured
+from src.agents.turn_request import TurnRequest
 from src.common.pagination import InvalidCursor, decode_cursor
 from src.conversations.models import Conversation
 from src.exceptions import GENERIC_ERROR_MESSAGE, register_exception_handlers
@@ -75,7 +76,7 @@ class _Failing(AgentArchitecture):
     def name(self) -> str:
         return "failing"
 
-    async def _run_turn(self, **kwargs):
+    async def _run_turn(self, request: TurnRequest):
         raise self.error
         yield  # pragma: no cover
 
@@ -85,13 +86,15 @@ async def _error_for(error: Exception, actor_kind: ActorKind) -> str:
     events = [
         event
         async for event in _Failing(error).handle_message(
-            agent=agent,
-            conversation=Conversation(title="c", agent_id=agent.agent_id, **conversation_fields("o")),
-            user_message="hi",
-            owner_email="o",
-            actor_email="v",
-            actor_id="v",
-            actor_kind=actor_kind,
+            TurnRequest(
+                agent=agent,
+                conversation=Conversation(title="c", agent_id=agent.agent_id, **conversation_fields("o")),
+                user_message="hi",
+                owner_email="o",
+                actor_email="v",
+                actor_id="v",
+                actor_kind=actor_kind,
+            ),
         )
     ]
     assert [event.event_type for event in events] == [SSEEventType.ERROR]

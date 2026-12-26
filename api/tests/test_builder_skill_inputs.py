@@ -8,6 +8,7 @@ from src.agents.agentic_loop import TurnComplete
 from src.agents.architectures import vishwakarma
 from src.agents.models import Agent
 from src.agents.repository import AgentRepository
+from src.agents.turn_request import TurnRequest
 from src.blueprints.catalog import example_yaml
 from src.builder.ila import ila_agent
 from src.builder.models import BuilderSession, PendingInput
@@ -199,9 +200,15 @@ async def test_the_turn_takes_the_answers_before_ila_sees_it(session, monkeypatc
     monkeypatch.setattr(vishwakarma, "open_provider_session", fake_provider_session)
     conversation = ConversationRepository().find_by_id(session.conversation_id, conversations_of(TEST_USER_EMAIL))
     async for _ in vishwakarma.VishwakarmaArchitecture().handle_message(
-        agent=ila_agent(session), conversation=conversation,
-        user_message=submission(label, to="sales@acme.example"),
-        owner_email=TEST_USER_EMAIL, actor_email=TEST_USER_EMAIL, actor_id=TEST_USER_EMAIL, actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=ila_agent(session),
+            conversation=conversation,
+            user_message=submission(label, to="sales@acme.example"),
+            owner_email=TEST_USER_EMAIL,
+            actor_email=TEST_USER_EMAIL,
+            actor_id=TEST_USER_EMAIL,
+            actor_kind=ActorKind.OWNER,
+        ),
     ):
         pass
 

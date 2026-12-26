@@ -8,6 +8,7 @@ from typing import Any, Protocol
 from src.agents.architectures.factory import get_agent_architecture
 from src.agents.access import owner_of, usable_agent
 from src.agents.repository import AgentRepository
+from src.agents.turn_request import TurnRequest
 from src.automations.models import AutomationStatus, AutomationTriggerType
 from src.automations.runner import AutomationRunner
 from src.automations.service import AutomationService
@@ -64,14 +65,16 @@ class AgentScheduledMessageExecutor:
 
         architecture = get_agent_architecture(agent.agent_architecture)
         result = await architecture.handle_message_buffered(
-            agent=agent,
-            conversation=conversation,
-            user_message=message,
-            owner_email=agent_owner.email,
-            actor_email=actor_email,
-            actor_id=actor_id,
-            # A schedule someone else set up on the owner's agent must not wake it with the owner's tools.
-            actor_kind=ActorKind.OWNER if actor_email == agent_owner.email else ActorKind.VISITOR,
+            TurnRequest(
+                agent=agent,
+                conversation=conversation,
+                user_message=message,
+                owner_email=agent_owner.email,
+                actor_email=actor_email,
+                actor_id=actor_id,
+                # A schedule someone else set up on the owner's agent must not wake it with the owner's tools.
+                actor_kind=ActorKind.OWNER if actor_email == agent_owner.email else ActorKind.VISITOR,
+            ),
         )
         if not result.success:
             raise RuntimeError(result.error or "Scheduled agent invocation failed")

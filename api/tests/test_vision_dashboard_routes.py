@@ -7,6 +7,7 @@ from typing import Any
 import boto3
 import pytest
 
+from src.agents.turn_request import TurnRequest
 from src.messages.models import Message
 from src.messages.repositories import DynamoDBMessageRepository
 from tests.mock_data import TEST_USER_EMAIL_2
@@ -112,8 +113,8 @@ def test_send_message_attaches_the_uploaded_images_to_the_turn(test_client, auth
     image_id = _upload(test_client, auth_headers, chat).json()["image_id"]
     started: dict[str, Any] = {}
 
-    def fake_start_turn(**kwargs):
-        started.update(kwargs)
+    def fake_start_turn(request: TurnRequest):
+        started.update(vars(request))
         raise RuntimeError("stop here")
 
     monkeypatch.setattr("src.agents.router.start_turn", fake_start_turn)

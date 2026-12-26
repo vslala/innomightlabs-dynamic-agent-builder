@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi.testclient import TestClient
 
+from src.agents.turn_request import TurnRequest
 from src.consent.models import ConsentRequest, ConsentStatus, SkillActionSubject, skill_key
 from src.consent.preview import ConsentPreview
 from src.consent.repository import ConsentRepository
@@ -24,10 +23,10 @@ from tests.mock_data import (
 
 class _RecordingArchitecture:
     def __init__(self):
-        self.turns: list[dict[str, Any]] = []
+        self.turns: list[TurnRequest] = []
 
-    async def handle_message(self, **kwargs):
-        self.turns.append(kwargs)
+    async def handle_message(self, request: TurnRequest):
+        self.turns.append(request)
         yield SSEEvent(event_type=SSEEventType.STREAM_COMPLETE, content="done")
 
 
@@ -82,7 +81,7 @@ def test_rejecting_a_card_starts_the_turn_that_carries_on_from_it(test_client, a
     assert response.status_code == 200 and response.headers["X-Turn-Id"]
     assert ConsentRepository().get(request.consent_id).status is ConsentStatus.REJECTED
     [turn] = architecture.turns
-    assert 'decision="rejected"' in turn["user_message"] and "Not today" in turn["user_message"]
+    assert 'decision="rejected"' in turn.user_message and "Not today" in turn.user_message
 
     listed = test_client.get(f"/agents/{agent_id}/{conversation_id}/consents", headers=auth_headers).json()
     assert [(card["consent_id"], card["state"]) for card in listed] == [(request.consent_id, "rejected")]

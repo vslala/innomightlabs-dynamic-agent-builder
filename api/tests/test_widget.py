@@ -2,6 +2,7 @@
 Tests for Widget module.
 """
 
+from src.agents.turn_request import TurnRequest
 from datetime import datetime, timedelta, timezone
 import jwt
 from fastapi.testclient import TestClient
@@ -435,8 +436,8 @@ class TestWidgetRouter:
         captured: dict = {}
 
         class FakeArchitecture:
-            async def handle_message(self, **kwargs):
-                captured.update(kwargs)
+            async def handle_message(self, request: TurnRequest):
+                captured.update(vars(request))
                 if False:  # pragma: no cover (keeps this as an async generator)
                     yield None
 

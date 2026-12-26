@@ -44,6 +44,7 @@ from src.agents.architectures import get_agent_architecture
 from src.agents.models import Agent
 from src.agents.access import owner_of
 from src.agents.repository import AgentRepository
+from src.agents.turn_request import TurnRequest
 from src.apikeys.models import AgentApiKey
 from src.config import settings
 from src.conversations.models import Conversation
@@ -245,14 +246,16 @@ class A2AInvocationService:
         try:
             architecture = get_agent_architecture(agent.agent_architecture)
             invocation = await architecture.handle_message_buffered(
-                agent=agent,
-                conversation=conversation,
-                user_message=user_message,
-                owner_email=owner_email,
-                actor_email=owner_email,
-                actor_id=f"a2a:{api_key.key_id}",
-                actor_kind=ActorKind.A2A,
-                attachments=[],
+                TurnRequest(
+                    agent=agent,
+                    conversation=conversation,
+                    user_message=user_message,
+                    owner_email=owner_email,
+                    actor_email=owner_email,
+                    actor_id=f"a2a:{api_key.key_id}",
+                    actor_kind=ActorKind.A2A,
+                    attachments=[],
+                ),
             )
             self.conversation_repository.save(conversation)
 
@@ -305,14 +308,16 @@ class A2AInvocationService:
         try:
             architecture = get_agent_architecture(agent.agent_architecture)
             async for event in architecture.handle_message(  # pyright: ignore[reportGeneralTypeIssues]
-                agent=agent,
-                conversation=conversation,
-                user_message=user_text,
-                owner_email=owner_email,
-                actor_email=owner_email,
-                actor_id=f"a2a:{api_key.key_id}",
-                actor_kind=ActorKind.A2A,
-                attachments=[],
+                TurnRequest(
+                    agent=agent,
+                    conversation=conversation,
+                    user_message=user_text,
+                    owner_email=owner_email,
+                    actor_email=owner_email,
+                    actor_id=f"a2a:{api_key.key_id}",
+                    actor_kind=ActorKind.A2A,
+                    attachments=[],
+                ),
             ):
                 events.append(event.model_dump(mode="json", exclude_none=True))
                 if event.event_type == SSEEventType.AGENT_RESPONSE_TO_USER:

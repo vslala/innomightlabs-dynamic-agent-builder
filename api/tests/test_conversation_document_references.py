@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from src.agents.turn_request import TurnRequest
 from src.config import settings
 from src.conversations import documents as conversation_documents
 from src.conversations.documents import ConversationDocuments, document_tag, sweep_unsent
@@ -51,8 +52,8 @@ def test_an_upload_waits_to_be_sent_and_leaves_the_composer_once_it_is(test_clie
 
     started = {}
 
-    def fake_start_turn(**kwargs):
-        started.update(kwargs)
+    def fake_start_turn(request: TurnRequest):
+        started.update(vars(request))
         raise RuntimeError("stop here")
 
     monkeypatch.setattr("src.agents.router.start_turn", fake_start_turn)

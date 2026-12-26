@@ -8,6 +8,7 @@ import pytest
 
 from src.agents.models import Agent
 from src.agents.repository import AgentRepository
+from src.agents.turn_request import TurnRequest
 from src.automations.event_log import StepEventLogStore, events_holder, inline_events
 from src.automations.models import AutomationRunNodeResult
 from src.automations.repository import AutomationRepository
@@ -27,7 +28,7 @@ T0 = datetime(2026, 11, 9, 9, 0, 0, tzinfo=timezone.utc)
 class ToolCallingArchitecture(SuccessfulArchitecture):
     """The model asks for both tools at once, then they run one after another."""
 
-    async def handle_message(self, *args, **kwargs) -> AsyncIterator[SSEEvent]:  # type: ignore[override]
+    async def handle_message(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:  # type: ignore[override]
         for tool_call_id, url in (("tc_1", "https://a.example"), ("tc_2", "https://b.example")):
             yield SSEEvent(
                 event_type=SSEEventType.TOOL_CALL_START,
@@ -46,7 +47,7 @@ class ToolCallingArchitecture(SuccessfulArchitecture):
                 started_at=T0.replace(second=second),
                 completed_at=T0.replace(second=second + 1),
             )
-        async for event in super().handle_message(*args, **kwargs):
+        async for event in super().handle_message(request):
             yield event
 
 

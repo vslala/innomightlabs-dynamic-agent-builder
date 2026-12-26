@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import logging
 
 import src.form_models as form_models
+from src.agents.turn_request import TurnRequest
 from src.config import settings
 from src.agents.image_generation.models import GenerateImageRequest, GenerateImageResponse
 from src.agents.image_generation.settings import ImageGenerationSettingsRepository
@@ -543,18 +544,20 @@ async def send_message(
     )
     references = await asyncio.to_thread(attach_references, target.conversation, body.references)
     running = start_turn(
-        agent=target.agent,
-        conversation=target.conversation,
-        user_message=body.content,
-        attachments=cast(list[Attachment], body.attachments or []),
-        images=images,
-        references=references,
-        # The agent runs as its owner (their provider keys, skills and connections); the caller is
-        # who speaks, and whose memory it keeps
-        owner_email=owner_of(target.agent).email,
-        actor_email=target.caller.email,
-        actor_id=target.caller.email,
-        actor_kind=ActorKind.OWNER if target.agent.owner_id == target.caller.user_id else ActorKind.MEMBER,
+        TurnRequest(
+            agent=target.agent,
+            conversation=target.conversation,
+            user_message=body.content,
+            attachments=cast(list[Attachment], body.attachments or []),
+            images=images,
+            references=references,
+            # The agent runs as its owner (their provider keys, skills and connections); the caller is
+            # who speaks, and whose memory it keeps
+            owner_email=owner_of(target.agent).email,
+            actor_email=target.caller.email,
+            actor_id=target.caller.email,
+            actor_kind=ActorKind.OWNER if target.agent.owner_id == target.caller.user_id else ActorKind.MEMBER,
+        ),
     )
     response = sse_response(running.transcript.as_sse())
     response.headers["X-Turn-Id"] = running.turn.turn_id

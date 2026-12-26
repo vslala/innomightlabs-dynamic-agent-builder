@@ -18,10 +18,10 @@ from src.agents.provider_session import open_provider_session
 from src.agents.runtime_state import AgentTurnState
 from src.agents.tool_audit import ToolCallAuditLog
 from src.agents.tool_execution import ToolExecutionRouter
+from src.agents.turn_request import TurnRequest
 from src.agents.tool_runtime import build_default_tool_registry
 from src.agents.turn_outputs import TurnOutputs
 from src.consent.gate import ConsentGate, McpTools, SkillActions
-from src.consent.models import ConsentScope
 from src.agents.tool_runtime.families import ToolFamily, active_families, prompt_sections
 from src.agents.tool_runtime.handlers import mcp_caller_for
 from src.connectors.mcp.service import MCPConnectorService
@@ -31,11 +31,11 @@ from src.llm.conversation_strategy import FixedWindowStrategy
 from src.llm.events import SSEEvent, SSEEventType
 from src.memory import MemoryRepository
 from src.memory.snapshot import CoreMemorySnapshot
-from src.messages.models import Attachment, ImageAttachment, Message, MessageReference
+from src.messages.models import Message
 from src.messages.references import reference_tags, references_by_kind
 from src.messages.repositories import MessageRepository, get_message_repository
 from src.settings.repository import get_provider_settings_repository
-from src.skills.models import ActorKind, LoadedSkillRuntimeResponse
+from src.skills.models import LoadedSkillRuntimeResponse
 from src.skills.service import SkillRuntimeService
 from src.tools.native import NativeToolHandler
 from src.vision.context import index_images
@@ -47,7 +47,6 @@ from .krishna_memgpt_prompt import build_krishna_memgpt_system_prompt
 
 if TYPE_CHECKING:
     from src.agents.models import Agent
-    from src.conversations.models import Conversation
 
 log = logging.getLogger(__name__)
 
@@ -99,59 +98,25 @@ class KrishnaMemGPTArchitecture(AgentArchitecture):
     def name(self) -> str:
         return "krishna-memgpt"
 
-    async def _run_turn(
-        self,
-        *,
-        agent: "Agent",
-        conversation: "Conversation",
-        user_message: str,
-        owner_email: str,
-        actor_email: str,
-        actor_id: str,
-        actor_kind: ActorKind,
-        attachments: list[Attachment] | None = None,
-        images: list[ImageAttachment] | None = None,
-        references: list[MessageReference] | None = None,
-        api_key_id: str | None = None,
-        consent_scope: ConsentScope | None = None,
-        resume: TurnResume | None = None,
-    ) -> AsyncIterator[SSEEvent]:
-        """
-        Handle a user message with memory-augmented conversation.
-
-        Args:
-            agent: The agent handling this conversation
-            conversation: The conversation context
-            user_message: The user's message content
-            owner_email: The agent owner's email (used for provider settings lookup)
-            actor_email: The end-user's email (who is speaking)
-            actor_id: The end-user's ID (for memory scoping)
-            actor_kind: Who the end-user is to the agent; decides which skills and MCP tools they get
-            attachments: Optional list of file attachments
-            images: Images the user sent with the message, already uploaded (read through `read_image`)
-            references: What the message points at (documents), already attached by their kinds
-            api_key_id: The public API secret key the turn runs under, if any
-            consent_scope: Who can approve an action that needs consent; the person in this chat by default
-            resume: Carry on a turn that paused for the person's decision; `user_message` is that decision
-
-        Yields:
-            SSEEvent objects for streaming to the client
-        """
+    async def _run_turn(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
+        """Handle a user message with memory-augmented conversation."""
+        agent, conversation, resume = request.agent, request.conversation, request.resume
+        actor_email, actor_id, actor_kind = request.actor_email, request.actor_id, request.actor_kind
         state = AgentTurnState(
-            owner_email=owner_email,
+            owner_email=request.owner_email,
             actor_email=actor_email,
             actor_id=actor_id,
             actor_kind=actor_kind,
             conversation_id=conversation.conversation_id,
             agent_id=agent.agent_id,
             model_name=agent.agent_model or "",
-            user_message=user_message,
-            attachments=attachments or [],
-            api_key_id=api_key_id,
+            user_message=request.user_message,
+            attachments=request.attachments,
+            api_key_id=request.api_key_id,
             conversation_context=conversation.context,
             account_id=agent.account_id,
             owner_id=agent.owner_id,
-            consent_scope=consent_scope or ConsentScope.interactive(),
+            consent_scope=request.consent_scope,
         )
 
         state.linked_kb_ids = self._get_linked_kb_ids(agent)
@@ -171,8 +136,8 @@ class KrishnaMemGPTArchitecture(AgentArchitecture):
             role="user",
             content=state.user_message,
             attachments=state.attachments,
-            image_attachments=images or [],
-            references=references or [],
+            image_attachments=request.images,
+            references=request.references,
         )
         self.message_repo.save(user_msg)
         state.user_message_id = user_msg.message_id

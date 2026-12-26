@@ -9,6 +9,7 @@ import pytest
 from src.agents.agentic_loop import TurnComplete
 from src.agents.architectures.krishna_memgpt import KrishnaMemGPTArchitecture
 from src.agents.models import Agent
+from src.agents.turn_request import TurnRequest
 from src.conversations.models import Conversation
 from src.memory.snapshot import CoreMemorySnapshot
 from src.messages.models import ImageAnalysis, Message
@@ -85,14 +86,16 @@ def _architecture(history: list[Message] | None = None) -> KrishnaMemGPTArchitec
 
 async def _turn(architecture: KrishnaMemGPTArchitecture, agent: Agent, conversation: Conversation, **kwargs: Any) -> None:
     async for _ in architecture.handle_message(
-        agent=agent,
-        conversation=conversation,
-        user_message=kwargs.pop("user_message", "hello"),
-        owner_email=OWNER,
-        actor_email=OWNER,
-        actor_id=OWNER,
-        actor_kind=ActorKind.OWNER,
-        **kwargs,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message=kwargs.pop("user_message", "hello"),
+            owner_email=OWNER,
+            actor_email=OWNER,
+            actor_id=OWNER,
+            actor_kind=ActorKind.OWNER,
+            **kwargs,
+        ),
     ):
         pass
 

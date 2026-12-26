@@ -3,6 +3,7 @@ from typing import AsyncIterator
 from src.agents.architectures.base import AgentArchitecture
 from src.agents.models import Agent
 from src.agents.repository import AgentRepository
+from src.agents.turn_request import TurnRequest
 from src.automations.models import (
     Automation,
     AutomationEdge,
@@ -19,7 +20,6 @@ from src.conversations.models import AutomationConversation
 from src.conversations.repository import ConversationRepository
 from src.llm.events import SSEEvent, SSEEventType
 from tests.mock_data import TEST_USER_EMAIL, agent_fields, conversations_of, automation_fields
-from src.skills.models import ActorKind
 from tests.mock_data import test_owner as _test_owner
 
 TEST_OWNER = _test_owner()
@@ -27,25 +27,13 @@ TEST_OWNER = _test_owner()
 
 
 class SuccessfulArchitecture(AgentArchitecture):
-    async def handle_message(
-        self,
-        agent,
-        conversation,
-        user_message: str,
-        owner_email: str,
-        actor_email: str,
-        actor_id: str,
-        actor_kind: ActorKind,
-        attachments=None,
-        api_key_id=None,
-        consent_scope=None,
-    ) -> AsyncIterator[SSEEvent]:
+    async def handle_message(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         yield SSEEvent(
             event_type=SSEEventType.USER_MESSAGE_SAVED,
             content="saved",
             message_id="user-message-1",
         )
-        yield SSEEvent(event_type=SSEEventType.AGENT_RESPONSE_TO_USER, content=f"Echo: {user_message}")
+        yield SSEEvent(event_type=SSEEventType.AGENT_RESPONSE_TO_USER, content=f"Echo: {request.user_message}")
         yield SSEEvent(
             event_type=SSEEventType.ASSISTANT_MESSAGE_SAVED,
             content="saved",
@@ -59,19 +47,7 @@ class SuccessfulArchitecture(AgentArchitecture):
 
 
 class FailingArchitecture(AgentArchitecture):
-    async def handle_message(
-        self,
-        agent,
-        conversation,
-        user_message: str,
-        owner_email: str,
-        actor_email: str,
-        actor_id: str,
-        actor_kind: ActorKind,
-        attachments=None,
-        api_key_id=None,
-        consent_scope=None,
-    ) -> AsyncIterator[SSEEvent]:
+    async def handle_message(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         yield SSEEvent(event_type=SSEEventType.ERROR, content="provider failed")
 
     @property

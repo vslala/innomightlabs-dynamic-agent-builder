@@ -8,25 +8,19 @@ A simple architecture that:
 """
 
 import logging
-from typing import TYPE_CHECKING, AsyncIterator
+from typing import AsyncIterator
 
 from src.agents.instructions import MacroContext, expand_instructions
 from src.agents.prompts import render_system_prompt
 from src.agents.provider_session import open_provider_session
+from src.agents.turn_request import TurnRequest
 from src.llm.conversation_strategy import FixedWindowStrategy
 from src.llm.events import SSEEvent, SSEEventType
-from src.messages.models import Attachment, ImageAttachment, Message, MessageReference
+from src.messages.models import Message
 from src.messages.repositories import MessageRepository, get_message_repository
 from src.settings.repository import get_provider_settings_repository
-from src.skills.models import ActorKind
 
 from .base import AgentArchitecture
-
-if TYPE_CHECKING:
-    from src.agents.agentic_loop import TurnResume
-    from src.agents.models import Agent
-    from src.consent.models import ConsentScope
-    from src.conversations.models import Conversation
 
 log = logging.getLogger(__name__)
 
@@ -60,35 +54,17 @@ class KrishnaMiniArchitecture(AgentArchitecture):
     def name(self) -> str:
         return "krishna-mini"
 
-    async def _run_turn(
-        self,
-        *,
-        agent: "Agent",
-        conversation: "Conversation",
-        user_message: str,
-        owner_email: str,
-        actor_email: str,
-        actor_id: str,
-        actor_kind: ActorKind,
-        attachments: list[Attachment] | None = None,
-        images: list[ImageAttachment] | None = None,
-        references: list[MessageReference] | None = None,
-        api_key_id: str | None = None,
-        consent_scope: "ConsentScope | None" = None,
-        resume: "TurnResume | None" = None,
-    ) -> AsyncIterator[SSEEvent]:
-        """One LLM call, streamed. `actor_id` is unused: Krishna Mini has no memory, and it
-        records no token usage, so `api_key_id` is unused too. It has no tools, so `actor_kind`
-        is unused as well, and so are `consent_scope` and `resume` (nothing it does needs consent, so it never pauses); it
-        can't read images: `images` is unused (see `vision.policy`). `references` are saved on
-        the message, for the conversation's history; it has no tools to read them."""
+    async def _run_turn(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
+        """One LLM call, streamed. It has no memory and no tools, and records no token usage, so nothing about who is
+        asking changes what it can reach. It can't read images (see `vision.policy`)."""
+        agent, conversation, actor_email = request.agent, request.conversation, request.actor_email
         user_msg = Message(
             conversation_id=conversation.conversation_id,
             created_by=actor_email,
             role="user",
-            content=user_message,
-            attachments=attachments or [],
-            references=references or [],
+            content=request.user_message,
+            attachments=request.attachments,
+            references=request.references,
         )
         self.message_repo.save(user_msg)
         yield SSEEvent(

@@ -18,6 +18,7 @@ from src.agents.tool_runtime import BoundTool, ToolCategory, ToolRegistry, ToolS
 from src.agents.tool_runtime.jobs import ToolJob, ToolJobRepository, ToolJobStatus
 from src.agents.tool_runtime.jobs.repository import INLINE_RESULT_MAX_BYTES
 from src.agents.tool_runtime.jobs.service import ToolJobService
+from src.agents.turn_request import TurnRequest
 from src.config import settings
 from src.conversations.models import Conversation
 from src.conversations.repository import ConversationRepository
@@ -105,7 +106,7 @@ def test_the_threshold_leaves_room_for_the_rest_of_the_item():
 
 
 class FakeArchitecture:
-    async def handle_message_buffered(self, **kwargs):
+    async def handle_message_buffered(self, request: TurnRequest):
         searches = [
             SSEEvent(event_type=SSEEventType.TOOL_CALL_RESULT, content="result " * 3000, tool_name="tavily_search")
             for _ in range(30)

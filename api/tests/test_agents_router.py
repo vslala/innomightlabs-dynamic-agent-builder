@@ -4,6 +4,7 @@ Tests for agents router endpoints.
 
 from fastapi.testclient import TestClient
 
+from src.agents.turn_request import TurnRequest
 from src.agents.turns.models import ConversationTurn, ConversationTurnStatus
 from src.agents.turns.repository import ConversationTurnRepository
 from src.llm.events import SSEEvent, SSEEventType
@@ -391,9 +392,7 @@ class TestAgentsRouter:
 class _FastArchitecture:
     """A minimal architecture double: completes a turn in a handful of events."""
 
-    async def handle_message(
-        self, agent, conversation, user_message, owner_email, actor_email, actor_id, actor_kind, attachments=None, api_key_id=None
-    ):
+    async def handle_message(self, request: TurnRequest):
         yield SSEEvent(event_type=SSEEventType.USER_MESSAGE_SAVED, content="saved", message_id="user-1")
         yield SSEEvent(event_type=SSEEventType.AGENT_RESPONSE_TO_USER, content="hi")
         yield SSEEvent(

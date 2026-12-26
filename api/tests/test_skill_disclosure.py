@@ -14,6 +14,7 @@ from src.agents.agentic_loop import TurnComplete
 from src.agents.models import Agent
 from src.agents.tool_audit import build_tool_call_audit_message
 from src.agents.tool_runtime.skill_contracts import LoadSkillInput
+from src.agents.turn_request import TurnRequest
 from src.conversations.models import Conversation
 from src.llm.events import SSEEvent, SSEEventType
 from src.memory.snapshot import CoreMemorySnapshot
@@ -341,14 +342,16 @@ def test_turn_prompt_carries_the_schema_of_an_action_used_last_turn(registry, dy
 
     async def turn(text: str) -> None:
         async for _ in architecture.handle_message(
-            agent=agent,
-            conversation=conversation,
-            user_message=text,
-            owner_email=OWNER,
-            actor_email=OWNER,
-            actor_id=OWNER,
-            actor_kind=ActorKind.OWNER,
-            attachments=[],
+            TurnRequest(
+                agent=agent,
+                conversation=conversation,
+                user_message=text,
+                owner_email=OWNER,
+                actor_email=OWNER,
+                actor_id=OWNER,
+                actor_kind=ActorKind.OWNER,
+                attachments=[],
+            ),
         ):
             pass
 

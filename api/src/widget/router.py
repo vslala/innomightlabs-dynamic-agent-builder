@@ -33,6 +33,7 @@ from src.agents.image_generation.service import (
 from src.agents.access import owner_of
 from src.agents.models import Agent
 from src.agents.repository import AgentRepository
+from src.agents.turn_request import TurnRequest
 from src.apikeys.models import AgentApiKey
 from src.auth.google_oauth import GoogleOAuth
 from src.auth.jwt_utils import WIDGET_VISITOR_AUDIENCE
@@ -549,15 +550,17 @@ async def generate_text(
 
     architecture = get_agent_architecture(agent.agent_architecture)
     invocation = await architecture.handle_message_buffered(
-        agent=agent,
-        conversation=conversation,
-        user_message=body.message,
-        owner_email=owner_email,
-        actor_email=owner_email,
-        actor_id=owner_email,
-        # Only the public widget key stands behind this caller.
-        actor_kind=ActorKind.VISITOR,
-        attachments=[],
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message=body.message,
+            owner_email=owner_email,
+            actor_email=owner_email,
+            actor_id=owner_email,
+            # Only the public widget key stands behind this caller.
+            actor_kind=ActorKind.VISITOR,
+            attachments=[],
+        ),
     )
 
     conversation_repo.save(conversation)
@@ -891,15 +894,17 @@ async def send_message(
             )
 
             async for event in architecture.handle_message(  # pyright: ignore[reportGeneralTypeIssues]
-                agent=agent,
-                conversation=mock_conversation,
-                user_message=body.content,
-                owner_email=owner_email,
-                actor_email=visitor.email,
-                actor_id=visitor.visitor_id,
-                actor_kind=ActorKind.GUEST if visitor.is_guest else ActorKind.VISITOR,
-                attachments=[],  # Widget doesn't support file attachments; images go in `images`
-                images=images,
+                TurnRequest(
+                    agent=agent,
+                    conversation=mock_conversation,
+                    user_message=body.content,
+                    owner_email=owner_email,
+                    actor_email=visitor.email,
+                    actor_id=visitor.visitor_id,
+                    actor_kind=ActorKind.GUEST if visitor.is_guest else ActorKind.VISITOR,
+                    attachments=[],  # Widget doesn't support file attachments; images go in `images`
+                    images=images,
+                ),
             ):
                 yield event.to_sse()
 

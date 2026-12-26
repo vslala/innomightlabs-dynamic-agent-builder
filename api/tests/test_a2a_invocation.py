@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from fastapi.testclient import TestClient
 
 from src.agents.architectures.base import AgentInvocationResult
+from src.agents.turn_request import TurnRequest
 from src.llm.events import SSEEvent, SSEEventType
 from tests.mock_data import AGENT_CREATE_REQUEST
 
@@ -11,26 +12,26 @@ from tests.mock_data import AGENT_CREATE_REQUEST
 class FakeA2AArchitecture:
     name = "fake-a2a"
 
-    async def handle_message_buffered(self, **kwargs) -> AgentInvocationResult:
+    async def handle_message_buffered(self, request: TurnRequest) -> AgentInvocationResult:
         return AgentInvocationResult(
             events=[
                 SSEEvent(
                     event_type=SSEEventType.AGENT_RESPONSE_TO_USER,
-                    content=f"Echo: {kwargs['user_message']}",
+                    content=f"Echo: {request.user_message}",
                 )
             ],
-            response_text=f"Echo: {kwargs['user_message']}",
+            response_text=f"Echo: {request.user_message}",
             success=True,
         )
 
-    async def handle_message(self, **kwargs) -> AsyncIterator[SSEEvent]:
+    async def handle_message(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         yield SSEEvent(
             event_type=SSEEventType.LIFECYCLE_NOTIFICATION,
             content="Working",
         )
         yield SSEEvent(
             event_type=SSEEventType.AGENT_RESPONSE_TO_USER,
-            content=f"Echo: {kwargs['user_message']}",
+            content=f"Echo: {request.user_message}",
         )
         yield SSEEvent(event_type=SSEEventType.STREAM_COMPLETE, content="Done")
 

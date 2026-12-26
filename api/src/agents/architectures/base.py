@@ -11,10 +11,11 @@ a user message, including:
 
 import logging
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, AsyncIterator
+from typing import AsyncIterator
 
 from pydantic import BaseModel, Field
 
+from src.agents.turn_request import TurnRequest
 from src.exceptions import client_error_message
 from src.skills.models import ActorKind
 from src.llm.events import SSEEvent, SSEEventType
@@ -26,13 +27,6 @@ def turn_error_message(exc: Exception, actor_kind: ActorKind) -> str:
     """The owner sees what went wrong with their own agent (a provider rejecting their key, say).
     Everyone else sees only that it failed, unless the error was written for them."""
     return str(exc) if actor_kind == ActorKind.OWNER else client_error_message(exc)
-
-if TYPE_CHECKING:
-    from src.agents.agentic_loop import TurnResume
-    from src.agents.models import Agent
-    from src.consent.models import ConsentScope
-    from src.conversations.models import Conversation
-    from src.messages.models import Attachment, ImageAttachment, MessageReference
 
 
 class AgentInvocationResult(BaseModel):
@@ -69,91 +63,28 @@ class AgentArchitecture(ABC):
     - krishna-memgpt: Memory-augmented architecture with working memory, reflection, etc.
     """
 
-    async def handle_message(
-        self,
-        agent: "Agent",
-        conversation: "Conversation",
-        user_message: str,
-        owner_email: str,
-        actor_email: str,
-        actor_id: str,
-        actor_kind: "ActorKind",
-        attachments: list["Attachment"] | None = None,
-        images: list["ImageAttachment"] | None = None,
-        references: list["MessageReference"] | None = None,
-        api_key_id: str | None = None,
-        consent_scope: "ConsentScope | None" = None,
-        resume: "TurnResume | None" = None,
-    ) -> AsyncIterator["SSEEvent"]:
+    async def handle_message(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         """
         Handle a user message and stream SSE events.
 
         Runs `_run_turn` and owns the two things every architecture must get
         right identically: any escaping exception becomes a single ERROR event,
         and a turn that did not fail ends with STREAM_COMPLETE.
-
-        Args:
-            agent: The agent handling this conversation
-            conversation: The conversation context
-            user_message: The user's message content
-            owner_email: The agent owner's email (tenant context; used for provider settings lookup)
-            actor_email: The end-user's email (who is speaking)
-            actor_id: The end-user's ID (used for memory scoping)
-            actor_kind: Who the end-user is to the agent; decides which tools they get
-            attachments: Optional list of file attachments
-            images: Images the user sent with the message, already uploaded; see src/vision
-            references: What the message points at (documents), already attached; see src/messages/references.py
-            api_key_id: The public API secret key the turn runs under, if any (usage attribution)
-            consent_scope: Who can approve an action that needs consent; the person in the chat by default
-            resume: Carry on a turn that paused for the person's decision (`user_message` is the decision)
-
-        Yields:
-            SSEEvent objects for streaming to the client
         """
         failed = False
         try:
-            async for event in self._run_turn(
-                agent=agent,
-                conversation=conversation,
-                user_message=user_message,
-                owner_email=owner_email,
-                actor_email=actor_email,
-                actor_id=actor_id,
-                actor_kind=actor_kind,
-                attachments=attachments,
-                images=images,
-                references=references,
-                api_key_id=api_key_id,
-                consent_scope=consent_scope,
-                resume=resume,
-            ):
+            async for event in self._run_turn(request):
                 failed = failed or event.event_type == SSEEventType.ERROR
                 yield event
         except Exception as exc:
             log.error("Error in %s turn: %s", self.name, exc, exc_info=True)
-            yield SSEEvent(event_type=SSEEventType.ERROR, content=turn_error_message(exc, actor_kind))
+            yield SSEEvent(event_type=SSEEventType.ERROR, content=turn_error_message(exc, request.actor_kind))
             return
 
         if not failed:
             yield SSEEvent(event_type=SSEEventType.STREAM_COMPLETE, content="Response complete")
 
-    def _run_turn(
-        self,
-        *,
-        agent: "Agent",
-        conversation: "Conversation",
-        user_message: str,
-        owner_email: str,
-        actor_email: str,
-        actor_id: str,
-        actor_kind: "ActorKind",
-        attachments: list["Attachment"] | None = None,
-        images: list["ImageAttachment"] | None = None,
-        references: list["MessageReference"] | None = None,
-        api_key_id: str | None = None,
-        consent_scope: "ConsentScope | None" = None,
-        resume: "TurnResume | None" = None,
-    ) -> AsyncIterator["SSEEvent"]:
+    def _run_turn(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         """Stream one turn's content events. Errors may simply be raised.
 
         Not abstract: a test double is free to override `handle_message`
@@ -161,19 +92,7 @@ class AgentArchitecture(ABC):
         """
         raise NotImplementedError(f"{type(self).__name__} must implement _run_turn")
 
-    async def handle_message_buffered(
-        self,
-        agent: "Agent",
-        conversation: "Conversation",
-        user_message: str,
-        owner_email: str,
-        actor_email: str,
-        actor_id: str,
-        actor_kind: "ActorKind",
-        attachments: list["Attachment"] | None = None,
-        api_key_id: str | None = None,
-        consent_scope: "ConsentScope | None" = None,
-    ) -> AgentInvocationResult:
+    async def handle_message_buffered(self, request: TurnRequest) -> AgentInvocationResult:
         """
         Handle a user message and return a buffered invocation result.
 
@@ -183,18 +102,7 @@ class AgentArchitecture(ABC):
         """
         result = AgentInvocationResult()
 
-        async for event in self.handle_message(
-            agent=agent,
-            conversation=conversation,
-            user_message=user_message,
-            owner_email=owner_email,
-            actor_email=actor_email,
-            actor_id=actor_id,
-            actor_kind=actor_kind,
-            attachments=attachments,
-            api_key_id=api_key_id,
-            consent_scope=consent_scope,
-        ):
+        async for event in self.handle_message(request):
             result.add(event)
 
         return result

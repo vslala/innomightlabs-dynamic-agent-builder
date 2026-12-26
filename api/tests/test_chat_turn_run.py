@@ -5,6 +5,7 @@ from typing import AsyncIterator
 
 from src.agents.architectures.base import AgentArchitecture
 from src.agents.models import Agent
+from src.agents.turn_request import TurnRequest
 from src.agents.turns.models import ConversationTurnStatus
 from src.agents.turns.repository import ConversationTurnRepository
 from src.agents.turns.run import live_transcript, start_turn, stop_turn
@@ -37,22 +38,20 @@ class FixedArchitecture(AgentArchitecture):
     """Runs to completion without pausing; content derived from its arguments so
     concurrent turns never mix up which response belongs to which conversation."""
 
-    async def handle_message(
-        self, agent, conversation, user_message, owner_email, actor_email, actor_id, actor_kind, attachments=None, images=None, references=None, api_key_id=None, resume=None
-    ) -> AsyncIterator[SSEEvent]:
+    async def handle_message(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         yield SSEEvent(
             event_type=SSEEventType.USER_MESSAGE_SAVED,
             content="saved",
-            message_id=f"user-{conversation.conversation_id}",
+            message_id=f"user-{request.conversation.conversation_id}",
         )
         yield SSEEvent(
             event_type=SSEEventType.AGENT_RESPONSE_TO_USER,
-            content=f"hello from {agent.agent_id}",
+            content=f"hello from {request.agent.agent_id}",
         )
         yield SSEEvent(
             event_type=SSEEventType.ASSISTANT_MESSAGE_SAVED,
             content="saved",
-            message_id=f"assistant-{conversation.conversation_id}",
+            message_id=f"assistant-{request.conversation.conversation_id}",
         )
         yield SSEEvent(event_type=SSEEventType.STREAM_COMPLETE, content="done")
 
@@ -68,9 +67,7 @@ class ControllableArchitecture(AgentArchitecture):
     def __init__(self) -> None:
         self.resume = asyncio.Event()
 
-    async def handle_message(
-        self, agent, conversation, user_message, owner_email, actor_email, actor_id, actor_kind, attachments=None, images=None, references=None, api_key_id=None, resume=None
-    ) -> AsyncIterator[SSEEvent]:
+    async def handle_message(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         yield SSEEvent(event_type=SSEEventType.USER_MESSAGE_SAVED, content="saved", message_id="user-1")
         yield SSEEvent(event_type=SSEEventType.AGENT_RESPONSE_TO_USER, content="hello ")
         await self.resume.wait()
@@ -86,9 +83,7 @@ class ControllableArchitecture(AgentArchitecture):
 
 
 class FailingArchitecture(AgentArchitecture):
-    async def handle_message(
-        self, agent, conversation, user_message, owner_email, actor_email, actor_id, actor_kind, attachments=None, images=None, references=None, api_key_id=None, resume=None
-    ) -> AsyncIterator[SSEEvent]:
+    async def handle_message(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         yield SSEEvent(event_type=SSEEventType.USER_MESSAGE_SAVED, content="saved", message_id="user-1")
         yield SSEEvent(event_type=SSEEventType.ERROR, content="the model provider is unavailable")
 
@@ -107,14 +102,15 @@ async def test_turn_completes_after_subscriber_disconnects(dynamodb_table, monke
     conversation = _seeded_conversation(agent)
 
     running = start_turn(
-        agent=agent,
-        conversation=conversation,
-        user_message="hi",
-        attachments=None,
-        owner_email=OWNER,
-        actor_email=OWNER,
-        actor_id=OWNER,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="hi",
+            owner_email=OWNER,
+            actor_email=OWNER,
+            actor_id=OWNER,
+            actor_kind=ActorKind.OWNER,
+        ),
     )
     turn = running.turn
     transcript = running.transcript
@@ -145,14 +141,15 @@ async def test_reattach_replays_from_zero_then_follows_live(dynamodb_table, monk
     conversation = _seeded_conversation(agent)
 
     running = start_turn(
-        agent=agent,
-        conversation=conversation,
-        user_message="hi",
-        attachments=None,
-        owner_email=OWNER,
-        actor_email=OWNER,
-        actor_id=OWNER,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="hi",
+            owner_email=OWNER,
+            actor_email=OWNER,
+            actor_id=OWNER,
+            actor_kind=ActorKind.OWNER,
+        ),
     )
     transcript = running.transcript
 
@@ -183,25 +180,27 @@ async def test_two_concurrent_turns_do_not_interfere(dynamodb_table, monkeypatch
     conversation_a, conversation_b = _seeded_conversation(agent_a), _seeded_conversation(agent_b)
 
     running_a = start_turn(
-        agent=agent_a,
-        conversation=conversation_a,
-        user_message="hi a",
-        attachments=None,
-        owner_email=OWNER,
-        actor_email=OWNER,
-        actor_id=OWNER,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent_a,
+            conversation=conversation_a,
+            user_message="hi a",
+            owner_email=OWNER,
+            actor_email=OWNER,
+            actor_id=OWNER,
+            actor_kind=ActorKind.OWNER,
+        ),
     )
     turn_a = running_a.turn
     running_b = start_turn(
-        agent=agent_b,
-        conversation=conversation_b,
-        user_message="hi b",
-        attachments=None,
-        owner_email=OWNER,
-        actor_email=OWNER,
-        actor_id=OWNER,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent_b,
+            conversation=conversation_b,
+            user_message="hi b",
+            owner_email=OWNER,
+            actor_email=OWNER,
+            actor_id=OWNER,
+            actor_kind=ActorKind.OWNER,
+        ),
     )
     turn_b = running_b.turn
 
@@ -235,14 +234,15 @@ async def test_find_active_turn_reflects_running_state(dynamodb_table, monkeypat
     turn_repo = ConversationTurnRepository()
 
     running = start_turn(
-        agent=agent,
-        conversation=conversation,
-        user_message="hi",
-        attachments=None,
-        owner_email=OWNER,
-        actor_email=OWNER,
-        actor_id=OWNER,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="hi",
+            owner_email=OWNER,
+            actor_email=OWNER,
+            actor_id=OWNER,
+            actor_kind=ActorKind.OWNER,
+        ),
     )
     turn = running.turn
 
@@ -264,14 +264,15 @@ async def test_architecture_error_event_marks_turn_failed_and_terminates_followe
     conversation = _seeded_conversation(agent)
 
     running = start_turn(
-        agent=agent,
-        conversation=conversation,
-        user_message="hi",
-        attachments=None,
-        owner_email=OWNER,
-        actor_email=OWNER,
-        actor_id=OWNER,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="hi",
+            owner_email=OWNER,
+            actor_email=OWNER,
+            actor_id=OWNER,
+            actor_kind=ActorKind.OWNER,
+        ),
     )
     turn = running.turn
     transcript = running.transcript
@@ -292,14 +293,15 @@ async def test_stop_turn_cancels_task_and_marks_cancelled(dynamodb_table, monkey
     conversation = _seeded_conversation(agent)
 
     running = start_turn(
-        agent=agent,
-        conversation=conversation,
-        user_message="hi",
-        attachments=None,
-        owner_email=OWNER,
-        actor_email=OWNER,
-        actor_id=OWNER,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="hi",
+            owner_email=OWNER,
+            actor_email=OWNER,
+            actor_id=OWNER,
+            actor_kind=ActorKind.OWNER,
+        ),
     )
     turn = running.turn
     transcript = running.transcript
@@ -337,14 +339,15 @@ async def test_transcript_is_forgotten_after_grace_window_while_follower_keeps_s
     conversation = _seeded_conversation(agent)
 
     running = start_turn(
-        agent=agent,
-        conversation=conversation,
-        user_message="hi",
-        attachments=None,
-        owner_email=OWNER,
-        actor_email=OWNER,
-        actor_id=OWNER,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="hi",
+            owner_email=OWNER,
+            actor_email=OWNER,
+            actor_id=OWNER,
+            actor_kind=ActorKind.OWNER,
+        ),
     )
     turn = running.turn
     transcript = running.transcript
@@ -370,14 +373,15 @@ async def test_conversation_is_touched_even_when_the_turn_fails(dynamodb_table, 
     assert before is not None and before.updated_at is None
 
     running = start_turn(
-        agent=agent,
-        conversation=conversation,
-        user_message="hi",
-        attachments=None,
-        owner_email=OWNER,
-        actor_email=OWNER,
-        actor_id=OWNER,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="hi",
+            owner_email=OWNER,
+            actor_email=OWNER,
+            actor_id=OWNER,
+            actor_kind=ActorKind.OWNER,
+        ),
     )
     turn = running.turn
     await asyncio.wait_for(running.task, timeout=2)
@@ -402,14 +406,15 @@ async def test_turn_does_not_clobber_a_rename_made_while_it_was_running(
     conversation = _seeded_conversation(agent)
 
     running = start_turn(
-        agent=agent,
-        conversation=conversation,
-        user_message="hi",
-        attachments=None,
-        owner_email=OWNER,
-        actor_email=OWNER,
-        actor_id=OWNER,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="hi",
+            owner_email=OWNER,
+            actor_email=OWNER,
+            actor_id=OWNER,
+            actor_kind=ActorKind.OWNER,
+        ),
     )
 
     repo = ConversationRepository()
@@ -435,14 +440,15 @@ async def test_an_injected_architecture_runs_without_the_factory(dynamodb_table,
     conversation = _seeded_conversation(agent)
 
     running = start_turn(
-        agent=agent,
-        conversation=conversation,
-        user_message="hi",
-        attachments=None,
-        owner_email=OWNER,
-        actor_email=OWNER,
-        actor_id=OWNER,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="hi",
+            owner_email=OWNER,
+            actor_email=OWNER,
+            actor_id=OWNER,
+            actor_kind=ActorKind.OWNER,
+        ),
         architecture=FixedArchitecture(),
     )
     await asyncio.wait_for(running.task, timeout=2)

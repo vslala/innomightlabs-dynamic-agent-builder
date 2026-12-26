@@ -14,6 +14,7 @@ from src.agents.access import own_agent_with, owner_of
 from src.agents.architectures.base import AgentArchitecture
 from src.agents.models import Agent
 from src.agents.router import ChatTarget, resolve_chat_target
+from src.agents.turn_request import TurnRequest
 from src.agents.turns import ConversationTurnRepository, start_turn
 from src.common.sse import sse_response
 from src.consent.actions import consent_actions
@@ -109,14 +110,16 @@ def decide_and_carry_on(
         )
 
     running = start_turn(
-        agent=agent,
-        conversation=conversation,
-        user_message="",
-        attachments=[],
-        owner_email=owner_email,
-        actor_email=caller.email,
-        actor_id=caller.email,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="",
+            attachments=[],
+            owner_email=owner_email,
+            actor_email=caller.email,
+            actor_id=caller.email,
+            actor_kind=ActorKind.OWNER,
+        ),
         architecture=architecture,
         prelude=ConsentContinuation(request.consent_id, agent),
     )

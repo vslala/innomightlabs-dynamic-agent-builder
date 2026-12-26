@@ -12,6 +12,7 @@ import pytest
 from src.agents.architectures.base import AgentArchitecture, AgentInvocationResult
 from src.agents.models import Agent
 from src.agents.repository import AgentRepository
+from src.agents.turn_request import TurnRequest
 from src.automations.consent import ConsentRequiredError, StepChangedError
 from src.automations.errors import AutomationValidationError
 from src.automations.models import (
@@ -162,8 +163,8 @@ class _RecordingArchitecture(AgentArchitecture):
     def name(self) -> str:
         return "recording"
 
-    async def handle_message_buffered(self, **kwargs) -> AgentInvocationResult:
-        self.scopes.append(kwargs["consent_scope"])
+    async def handle_message_buffered(self, request: TurnRequest) -> AgentInvocationResult:
+        self.scopes.append(request.consent_scope)
         return AgentInvocationResult(response_text="done")
 
 

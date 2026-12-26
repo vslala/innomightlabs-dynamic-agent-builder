@@ -13,6 +13,7 @@ from src.accounts.owner import Owner
 from src.agents.access import owner_of, usable_agent
 from src.agents.architectures import get_agent_architecture
 from src.agents.repository import AgentRepository
+from src.agents.turn_request import TurnRequest
 from src.automations.models import (
     Automation,
     AutomationActionType,
@@ -375,17 +376,19 @@ class AutomationRunner:
         consent = self.consent.consent_for(ctx.automation.automation_id, node)
         invocation = await _await_with_heartbeat(
             architecture.handle_message_buffered(
-                agent=agent,
-                conversation=conversation,
-                user_message=prompt,
-                owner_email=owner_of(agent).email,
-                actor_email=owner.email,
-                actor_id=owner.email,
-                actor_kind=ActorKind.OWNER if agent.owner_id == owner.user_id else ActorKind.MEMBER,
-                # Nobody watches a run: the agent may take only what the owner allowed this step (or always allows)
-                consent_scope=ConsentScope.automation_step(
-                    consent.granted_actions if consent else [],
-                    f"automation:{ctx.automation.automation_id}/{node.node_id}",
+                TurnRequest(
+                    agent=agent,
+                    conversation=conversation,
+                    user_message=prompt,
+                    owner_email=owner_of(agent).email,
+                    actor_email=owner.email,
+                    actor_id=owner.email,
+                    actor_kind=ActorKind.OWNER if agent.owner_id == owner.user_id else ActorKind.MEMBER,
+                    # Nobody watches a run: the agent may take only what the owner allowed this step (or always allows)
+                    consent_scope=ConsentScope.automation_step(
+                        consent.granted_actions if consent else [],
+                        f"automation:{ctx.automation.automation_id}/{node.node_id}",
+                    ),
                 ),
             ),
             heartbeat=lambda: self.run_state.heartbeat(run, current_node_id=node.node_id),

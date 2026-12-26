@@ -2,6 +2,7 @@ from typing import AsyncIterator
 
 from src.agents.architectures.base import AgentArchitecture
 from src.agents.models import Agent
+from src.agents.turn_request import TurnRequest
 from src.conversations.models import Conversation
 from src.llm.events import SSEEvent, SSEEventType
 from src.skills.models import ActorKind
@@ -9,19 +10,7 @@ from tests.mock_data import agent_fields, conversation_fields
 
 
 class FakeArchitecture(AgentArchitecture):
-    async def handle_message(
-        self,
-        agent: Agent,
-        conversation: Conversation,
-        user_message: str,
-        owner_email: str,
-        actor_email: str,
-        actor_id: str,
-        actor_kind: ActorKind,
-        attachments=None,
-        api_key_id=None,
-        consent_scope=None,
-    ) -> AsyncIterator[SSEEvent]:
+    async def handle_message(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         yield SSEEvent(
             event_type=SSEEventType.USER_MESSAGE_SAVED,
             content="User message saved",
@@ -66,13 +55,15 @@ async def test_handle_message_buffered_extracts_common_invocation_fields():
     )
 
     result = await architecture.handle_message_buffered(
-        agent=agent,
-        conversation=conversation,
-        user_message="Say hello",
-        owner_email="owner@example.com",
-        actor_email="owner@example.com",
-        actor_id="owner@example.com",
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="Say hello",
+            owner_email="owner@example.com",
+            actor_email="owner@example.com",
+            actor_id="owner@example.com",
+            actor_kind=ActorKind.OWNER,
+        ),
     )
 
     assert result.success is True
@@ -90,19 +81,7 @@ async def test_handle_message_buffered_extracts_common_invocation_fields():
 
 
 class FailingArchitecture(AgentArchitecture):
-    async def handle_message(
-        self,
-        agent: Agent,
-        conversation: Conversation,
-        user_message: str,
-        owner_email: str,
-        actor_email: str,
-        actor_id: str,
-        actor_kind: ActorKind,
-        attachments=None,
-        api_key_id=None,
-        consent_scope=None,
-    ) -> AsyncIterator[SSEEvent]:
+    async def handle_message(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         yield SSEEvent(
             event_type=SSEEventType.ERROR,
             content="Provider is not configured",
@@ -129,13 +108,15 @@ async def test_handle_message_buffered_marks_error_events_as_failed():
     )
 
     result = await architecture.handle_message_buffered(
-        agent=agent,
-        conversation=conversation,
-        user_message="Say hello",
-        owner_email="owner@example.com",
-        actor_email="owner@example.com",
-        actor_id="owner@example.com",
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="Say hello",
+            owner_email="owner@example.com",
+            actor_email="owner@example.com",
+            actor_id="owner@example.com",
+            actor_kind=ActorKind.OWNER,
+        ),
     )
 
     assert result.success is False

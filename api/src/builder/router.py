@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 import src.form_models as form_models
 from src.accounts.owner import Owner
+from src.agents.turn_request import TurnRequest
 from src.iam.dependencies import get_owner, get_principal
 from src.agents.schemas import get_create_agent_form
 from src.agents.service import validate_provider_model
@@ -164,14 +165,15 @@ async def send_message(
             detail={"message": "Ila is still working on your last message.", "turn_id": active.turn_id},
         )
     running = start_turn(
-        agent=ila_agent(target.session),
-        conversation=target.conversation,
-        user_message=body.content,
-        attachments=None,
-        owner_email=user_email,
-        actor_email=user_email,
-        actor_id=user_email,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=ila_agent(target.session),
+            conversation=target.conversation,
+            user_message=body.content,
+            owner_email=user_email,
+            actor_email=user_email,
+            actor_id=user_email,
+            actor_kind=ActorKind.OWNER,
+        ),
         architecture=ila_architecture(),
     )
     response = sse_response(running.transcript.as_sse())

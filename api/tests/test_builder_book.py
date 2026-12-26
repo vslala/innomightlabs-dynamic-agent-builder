@@ -8,6 +8,7 @@ import yaml
 from src.agents.agentic_loop import PromptRefreshNeeded, TurnComplete
 from src.agents.architectures import vishwakarma
 from src.agents.book import open_pages, pages_in_view, turns_left
+from src.agents.turn_request import TurnRequest
 from src.blueprints.draft import Draft
 from src.blueprints.book import GUIDE, blueprint_book, page_for_issue, skill_example
 from src.blueprints.catalog import example_names, example_yaml
@@ -198,13 +199,15 @@ async def _turn(session, monkeypatch, *, open_ids=()):  # noqa: F811
     monkeypatch.setattr(vishwakarma, "open_provider_session", fake_provider_session)
     conversation = ConversationRepository().find_by_id(session.conversation_id, conversations_of(TEST_USER_EMAIL))
     async for _ in vishwakarma.VishwakarmaArchitecture().handle_message(
-        agent=ila_agent(session),
-        conversation=conversation,
-        user_message="Hi",
-        owner_email=TEST_USER_EMAIL,
-        actor_email=TEST_USER_EMAIL,
-        actor_id=TEST_USER_EMAIL,
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=ila_agent(session),
+            conversation=conversation,
+            user_message="Hi",
+            owner_email=TEST_USER_EMAIL,
+            actor_email=TEST_USER_EMAIL,
+            actor_id=TEST_USER_EMAIL,
+            actor_kind=ActorKind.OWNER,
+        ),
     ):
         pass
     return prompts

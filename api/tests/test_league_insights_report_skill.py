@@ -9,6 +9,7 @@ import pytest
 
 from src.agents.architectures.base import AgentInvocationResult
 from src.agents.models import Agent
+from src.agents.turn_request import TurnRequest
 from src.skills.league_insights_report.actions import generate_match_report
 from src.skills.league_insights_report.html_safety import (
     UnsafeHtmlError,
@@ -175,8 +176,8 @@ def test_report_agent_uses_in_memory_repository(monkeypatch, dynamodb_table):
     )
 
     class FakeArchitecture:
-        async def handle_message_buffered(self, **kwargs):
-            captured["kwargs"] = kwargs
+        async def handle_message_buffered(self, request: TurnRequest):
+            captured["request"] = request
             return AgentInvocationResult(response_text=SAFE_HTML)
 
     def fake_get_message_repository(name):
@@ -205,7 +206,7 @@ def test_report_agent_uses_in_memory_repository(monkeypatch, dynamodb_table):
     assert result == SAFE_HTML
     assert captured["repository_name"] == "in_memory"
     assert captured["architecture_name"] == "krishna-mini"
-    assert captured["kwargs"]["conversation"].created_by == user_id_for(TEST_USER_EMAIL), "held as the agent's owner"
+    assert captured["request"].conversation.created_by == user_id_for(TEST_USER_EMAIL), "held as the agent's owner"
 
 
 def test_generate_match_report_multi_match_creates_artifact(monkeypatch):

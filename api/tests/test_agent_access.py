@@ -5,6 +5,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.testclient import TestClient
 
 from src.accounts import AccountService, Member
+from src.agents.turn_request import TurnRequest
 from src.iam.service import IamService
 from src.iam.shares import ShareRepository
 from src.identity import IdentityRepository
@@ -92,8 +93,8 @@ def test_a_shared_agent_runs_as_its_owner_for_the_member_chatting(test_client, a
                                        json={"title": "Bob's", "agent_id": alices_agent}).json()["conversation_id"]
     started = {}
 
-    def fake_start_turn(**kwargs):
-        started.update(kwargs)
+    def fake_start_turn(request: TurnRequest):
+        started.update(vars(request))
         raise RuntimeError("stop here")
 
     monkeypatch.setattr("src.agents.router.start_turn", fake_start_turn)

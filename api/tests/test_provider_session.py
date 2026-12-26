@@ -12,6 +12,7 @@ import pytest
 from src.agents.architectures.base import AgentArchitecture
 from src.agents.models import Agent
 from src.agents.provider_session import ProviderNotConfigured, open_provider_session
+from src.agents.turn_request import TurnRequest
 from src.conversations.models import Conversation
 from src.llm.events import SSEEvent, SSEEventType
 from src.skills.models import ActorKind
@@ -80,7 +81,7 @@ async def test_open_provider_session_applies_the_thinking_override_only_where_th
 
 
 class RaisingArchitecture(AgentArchitecture):
-    async def _run_turn(self, **kwargs) -> AsyncIterator[SSEEvent]:
+    async def _run_turn(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         yield SSEEvent(event_type=SSEEventType.USER_MESSAGE_SAVED, content="saved", message_id="u1")
         raise ProviderNotConfigured("Bedrock")
 
@@ -90,7 +91,7 @@ class RaisingArchitecture(AgentArchitecture):
 
 
 class QuietArchitecture(AgentArchitecture):
-    async def _run_turn(self, **kwargs) -> AsyncIterator[SSEEvent]:
+    async def _run_turn(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         yield SSEEvent(event_type=SSEEventType.AGENT_RESPONSE_TO_USER, content="hi")
 
     @property
@@ -101,7 +102,7 @@ class QuietArchitecture(AgentArchitecture):
 class ReportingArchitecture(AgentArchitecture):
     """Yields ERROR itself rather than raising, as the max-iterations path does."""
 
-    async def _run_turn(self, **kwargs) -> AsyncIterator[SSEEvent]:
+    async def _run_turn(self, request: TurnRequest) -> AsyncIterator[SSEEvent]:
         yield SSEEvent(event_type=SSEEventType.ERROR, content="ran out of tool iterations")
 
     @property
@@ -109,23 +110,21 @@ class ReportingArchitecture(AgentArchitecture):
         return "reporting"
 
 
-def _turn_args():
+def _turn_request() -> TurnRequest:
     agent = _agent()
-    return {
-        "agent": agent,
-        "conversation": Conversation(
-            title="c", agent_id=agent.agent_id, **conversation_fields("owner@example.com")
-        ),
-        "user_message": "hi",
-        "owner_email": "owner@example.com",
-        "actor_email": "owner@example.com",
-        "actor_id": "owner@example.com",
-        "actor_kind": ActorKind.OWNER,
-    }
+    return TurnRequest(
+        agent=agent,
+        conversation=Conversation(title="c", agent_id=agent.agent_id, **conversation_fields("owner@example.com")),
+        user_message="hi",
+        owner_email="owner@example.com",
+        actor_email="owner@example.com",
+        actor_id="owner@example.com",
+        actor_kind=ActorKind.OWNER,
+    )
 
 
 async def _events(architecture: AgentArchitecture) -> list[SSEEvent]:
-    return [event async for event in architecture.handle_message(**_turn_args())]
+    return [event async for event in architecture.handle_message(_turn_request())]
 
 
 async def test_a_raised_error_becomes_one_error_event_and_no_stream_complete():

@@ -7,6 +7,7 @@ from src.accounts.owner import Owner
 from src.agents.access import owner_of, usable_agent
 from src.agents.architectures import get_agent_architecture
 from src.agents.repository import AgentRepository
+from src.agents.turn_request import TurnRequest
 from src.conversations.models import Conversation
 from src.messages.repositories import get_message_repository
 from src.skills.models import ActorKind
@@ -40,14 +41,16 @@ async def generate_report_html_with_agent(
         message_repository=get_message_repository("in_memory"),
     )
     result = await architecture.handle_message_buffered(
-        agent=agent,
-        conversation=conversation,
-        user_message=prompt,
-        owner_email=owner_of(agent).email,
-        actor_email=actor_email,
-        actor_id=actor_id,
-        # A krishna-mini report agent has no tools, so whoever asked, it can reach nothing.
-        actor_kind=ActorKind.VISITOR,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message=prompt,
+            owner_email=owner_of(agent).email,
+            actor_email=actor_email,
+            actor_id=actor_id,
+            # A krishna-mini report agent has no tools, so whoever asked, it can reach nothing.
+            actor_kind=ActorKind.VISITOR,
+        ),
     )
     if not result.success:
         raise ValueError(result.error or "Report generation failed")

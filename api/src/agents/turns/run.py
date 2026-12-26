@@ -9,25 +9,23 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable, Protocol
 
 from src.agents.architectures import get_agent_architecture
 from src.agents.architectures.base import AgentArchitecture, turn_error_message
+from src.agents.turn_request import TurnRequest
 from src.agents.turns.models import ConversationTurn, ConversationTurnStatus
 from src.agents.turns.repository import ConversationTurnRepository
 from src.agents.turns.transcript import TurnTranscript
 from src.config import settings
-from src.skills.models import ActorKind
 from src.conversations.repository import ConversationRepository
 from src.llm.events import SSEEvent, SSEEventType
 
 if TYPE_CHECKING:
     from src.agents.agentic_loop import TurnResume
-    from src.agents.models import Agent
     from src.conversations.models import Conversation
-    from src.messages.models import Attachment, ImageAttachment, MessageReference
 
 log = logging.getLogger(__name__)
 
@@ -63,49 +61,19 @@ class TurnPrelude(Protocol):
         ...
 
 
-@dataclass(frozen=True)
-class TurnRequest:
-    """Everything a detached turn needs, all of it resolved before it starts."""
-
-    agent: "Agent"
-    conversation: "Conversation"
-    user_message: str
-    attachments: list["Attachment"] | None
-    owner_email: str
-    actor_email: str
-    actor_id: str
-    actor_kind: ActorKind
-    api_key_id: str | None = None
-    images: list["ImageAttachment"] | None = None
-    references: list["MessageReference"] | None = None
-    #: Runs the turn instead of the agent's own architecture, for agents that aren't in the
-    #: factory (Ila, the solution builder).
-    architecture: AgentArchitecture | None = None
-    #: Runs first and decides the user message (a consent decision); `user_message` is then unused.
-    prelude: TurnPrelude | None = None
-
-
 def start_turn(
+    request: TurnRequest,
     *,
-    agent: "Agent",
-    conversation: "Conversation",
-    user_message: str,
-    attachments: list["Attachment"] | None,
-    owner_email: str,
-    actor_email: str,
-    actor_id: str,
-    actor_kind: ActorKind,
-    api_key_id: str | None = None,
-    images: list["ImageAttachment"] | None = None,
-    references: list["MessageReference"] | None = None,
+    #: Runs the turn instead of the agent's own architecture, for agents that aren't in the factory (Ila)
     architecture: AgentArchitecture | None = None,
+    #: Runs first and decides the user message (a consent decision); the request's `user_message` is then unused
     prelude: TurnPrelude | None = None,
 ) -> RunningTurn:
     now = datetime.now(timezone.utc)
     turn = ConversationTurn(
-        conversation_id=conversation.conversation_id,
-        agent_id=agent.agent_id,
-        created_by=owner_email,
+        conversation_id=request.conversation.conversation_id,
+        agent_id=request.agent.agent_id,
+        created_by=request.owner_email,
         created_at=now,
         started_at=now,
         last_heartbeat_at=now,
@@ -114,25 +82,7 @@ def start_turn(
 
     transcript = TurnTranscript(turn_id=turn.turn_id)
     task = asyncio.create_task(
-        _drive_turn(
-            turn=turn,
-            transcript=transcript,
-            request=TurnRequest(
-                agent=agent,
-                conversation=conversation,
-                user_message=user_message,
-                attachments=attachments,
-                owner_email=owner_email,
-                actor_email=actor_email,
-                actor_id=actor_id,
-                actor_kind=actor_kind,
-                api_key_id=api_key_id,
-                images=images,
-                references=references,
-                architecture=architecture,
-                prelude=prelude,
-            ),
-        )
+        _drive_turn(turn=turn, transcript=transcript, request=request, architecture=architecture, prelude=prelude)
     )
     # The task cannot run before this returns (no await in between), so it is registered before it starts.
     running = _running[turn.turn_id] = RunningTurn(turn=turn, transcript=transcript, task=task)
@@ -161,28 +111,19 @@ async def _drive_turn(
     turn: ConversationTurn,
     transcript: TurnTranscript,
     request: TurnRequest,
+    architecture: AgentArchitecture | None,
+    prelude: TurnPrelude | None,
 ) -> None:
     turn_repo = ConversationTurnRepository()
     heartbeat_task = asyncio.create_task(_keep_heartbeat(turn, turn_repo))
     failed_error: str | None = None
 
     try:
-        architecture = request.architecture or get_agent_architecture(request.agent.agent_architecture)
-        turn_input = await request.prelude.run(transcript.record) if request.prelude else TurnInput(request.user_message)
-        async for event in architecture.handle_message(  # pyright: ignore[reportGeneralTypeIssues]
-            agent=request.agent,
-            conversation=request.conversation,
-            user_message=turn_input.user_message,
-            owner_email=request.owner_email,
-            actor_email=request.actor_email,
-            actor_id=request.actor_id,
-            actor_kind=request.actor_kind,
-            attachments=request.attachments,
-            images=request.images,
-            references=request.references,
-            api_key_id=request.api_key_id,
-            resume=turn_input.resume,
-        ):
+        architecture = architecture or get_agent_architecture(request.agent.agent_architecture)
+        if prelude:
+            turn_input = await prelude.run(transcript.record)
+            request = replace(request, user_message=turn_input.user_message, resume=turn_input.resume)
+        async for event in architecture.handle_message(request):  # pyright: ignore[reportGeneralTypeIssues]
             transcript.record(event)
             if event.event_type == SSEEventType.USER_MESSAGE_SAVED:
                 turn.user_message_id = event.message_id

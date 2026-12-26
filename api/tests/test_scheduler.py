@@ -6,6 +6,7 @@ import pytest
 
 from src.agents.models import Agent
 from src.agents.repository import AgentRepository
+from src.agents.turn_request import TurnRequest
 from src.automations.models import AutomationStatus, CreateAutomationRequest, UpdateAutomationRequest
 from src.automations.repository import AutomationRepository
 from src.automations.service import AutomationService
@@ -389,8 +390,8 @@ async def test_scheduler_dispatcher_invokes_agent_message_target(dynamodb_table,
     captured: dict[str, object] = {}
 
     class FakeArchitecture:
-        async def handle_message_buffered(self, **kwargs):
-            captured.update(kwargs)
+        async def handle_message_buffered(self, request: TurnRequest):
+            captured.update(vars(request))
             return SimpleNamespace(
                 success=True,
                 error=None,

@@ -7,6 +7,7 @@ from typing import Any, cast
 
 from src.agents.models import Agent
 from src.agents.repository import AgentRepository
+from src.agents.turn_request import TurnRequest
 from src.consent.models import ConsentScope
 from src.conversations.models import Conversation
 from src.conversations.repository import ConversationRepository
@@ -618,31 +619,19 @@ def test_agent_invocation_runs_as_agent_skill(test_client, auth_headers, dynamod
     captured_repositories = []
 
     class FakeArchitecture:
-        async def handle_message_buffered(
-            self,
-            *,
-            agent,
-            conversation,
-            user_message,
-            owner_email,
-            actor_email,
-            actor_id,
-            actor_kind,
-            attachments=None,
-            consent_scope=None,
-        ):
+        async def handle_message_buffered(self, request: TurnRequest):
             captured.update(
                 {
-                    "consent_scope": consent_scope,
-                    "agent_id": agent.agent_id,
-                    "conversation_id": conversation.conversation_id,
-                    "user_message": user_message,
-                    "account_id": account_for(owner_email),
-                    "owner_id": user_id_for(owner_email),
-                    "owner_email": owner_email,
-                    "actor_email": actor_email,
-                    "actor_id": actor_id,
-                    "attachments": attachments,
+                    "consent_scope": request.consent_scope,
+                    "agent_id": request.agent.agent_id,
+                    "conversation_id": request.conversation.conversation_id,
+                    "user_message": request.user_message,
+                    "account_id": account_for(request.owner_email),
+                    "owner_id": user_id_for(request.owner_email),
+                    "owner_email": request.owner_email,
+                    "actor_email": request.actor_email,
+                    "actor_id": request.actor_id,
+                    "attachments": request.attachments,
                 }
             )
             return SimpleNamespace(
@@ -697,7 +686,7 @@ def test_agent_invocation_runs_as_agent_skill(test_client, auth_headers, dynamod
         "owner_email": TEST_USER_EMAIL,
         "actor_email": TEST_USER_EMAIL,
         "actor_id": TEST_USER_EMAIL,
-        "attachments": None,
+        "attachments": [],
         # Nobody sees the invoked agent's conversation, so it never asks; the calling agent asks for itself
         "consent_scope": ConsentScope.unattended(),
     }

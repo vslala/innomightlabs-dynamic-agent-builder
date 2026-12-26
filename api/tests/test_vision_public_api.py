@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from src.agents.turn_request import TurnRequest
 from src.config import settings
 from src.llm.events import SSEEvent, SSEEventType
 from src.messages.models import Message
@@ -17,12 +18,12 @@ class RecordingArchitecture:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
 
-    async def handle_message(self, **kwargs):
-        self.calls.append(kwargs)
+    async def handle_message(self, request: TurnRequest):
+        self.calls.append(request)
         DynamoDBMessageRepository().save(
             Message(
-                conversation_id=kwargs["conversation"].conversation_id, role="user", content=kwargs["user_message"],
-                image_attachments=kwargs["images"],
+                conversation_id=request.conversation.conversation_id, role="user", content=request.user_message,
+                image_attachments=request.images,
             )
         )
         yield SSEEvent(event_type=SSEEventType.USER_MESSAGE_SAVED, content="saved", message_id="user-1")
@@ -80,7 +81,7 @@ def test_upload_send_and_read_back(test_client, api, architecture) -> None:
     )
 
     assert sent.status_code == 200, sent.text
-    assert [i.image_id for i in architecture.calls[0]["images"]] == [image["image_id"]]
+    assert [i.image_id for i in architecture.calls[0].images] == [image["image_id"]]
     fetched = test_client.get(f"{api.base}/conversations/{conversation_id}/images/{image['image_id']}", headers=api.headers)
     assert fetched.status_code == 200 and fetched.headers["content-type"] == "image/png"
     messages = test_client.get(f"{api.base}/conversations/{conversation_id}/messages", headers=api.headers).json()

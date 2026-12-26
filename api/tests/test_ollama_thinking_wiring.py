@@ -4,6 +4,7 @@ provider call in both agent architectures, not just the pure merge function."""
 from src.agents.architectures.krishna_memgpt import KrishnaMemGPTArchitecture
 from src.agents.architectures.krishna_mini import KrishnaMiniArchitecture
 from src.agents.models import Agent
+from src.agents.turn_request import TurnRequest
 from src.conversations.models import Conversation
 from src.memory.snapshot import CoreMemorySnapshot
 from src.skills.models import ActorKind
@@ -97,14 +98,16 @@ async def test_krishna_memgpt_forwards_the_agents_thinking_choice_to_the_provide
     events = [
         event
         async for event in architecture.handle_message(
-            agent=agent,
-            conversation=conversation,
-            user_message="hi",
-            owner_email="owner@example.com",
-            actor_email="owner@example.com",
-            actor_id="owner@example.com",
-            actor_kind=ActorKind.OWNER,
-            attachments=[],
+            TurnRequest(
+                agent=agent,
+                conversation=conversation,
+                user_message="hi",
+                owner_email="owner@example.com",
+                actor_email="owner@example.com",
+                actor_id="owner@example.com",
+                actor_kind=ActorKind.OWNER,
+                attachments=[],
+            ),
         )
     ]
 
@@ -136,14 +139,16 @@ async def test_krishna_memgpt_sends_no_think_key_when_the_agent_has_no_preferenc
     conversation = Conversation(title="T", agent_id=agent.agent_id, **conversation_fields("owner@example.com"))
 
     async for _ in architecture.handle_message(
-        agent=agent,
-        conversation=conversation,
-        user_message="hi",
-        owner_email="owner@example.com",
-        actor_email="owner@example.com",
-        actor_id="owner@example.com",
-        actor_kind=ActorKind.OWNER,
-        attachments=[],
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="hi",
+            owner_email="owner@example.com",
+            actor_email="owner@example.com",
+            actor_id="owner@example.com",
+            actor_kind=ActorKind.OWNER,
+            attachments=[],
+        ),
     ):
         pass
 
@@ -167,13 +172,15 @@ async def test_krishna_mini_forwards_the_agents_thinking_choice_to_the_provider(
     conversation = Conversation(title="T", agent_id=agent.agent_id, **conversation_fields("owner@example.com"))
 
     async for _ in architecture.handle_message(
-        agent=agent,
-        conversation=conversation,
-        user_message="hi",
-        owner_email="owner@example.com",
-        actor_email="owner@example.com",
-        actor_id="owner@example.com",
-        actor_kind=ActorKind.OWNER,
+        TurnRequest(
+            agent=agent,
+            conversation=conversation,
+            user_message="hi",
+            owner_email="owner@example.com",
+            actor_email="owner@example.com",
+            actor_id="owner@example.com",
+            actor_kind=ActorKind.OWNER,
+        ),
     ):
         pass
 
