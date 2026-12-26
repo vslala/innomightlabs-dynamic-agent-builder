@@ -161,7 +161,7 @@ Non-goals (v1):
 | **Standing consent** | "Always allow": the owner's lasting yes for one agent and one subject key, until revoked. |
 | **Step consent** | The owner's yes for one automation step, valid while the step's config fingerprint is unchanged. |
 | **Preview** | `ConsentPreview`: a title plus a list of typed blocks. Built by the action's optional preview handler, or by a default renderer from the arguments. |
-| **Checkpoint** | The paused turn's own exchange (its `toolUse`/`toolResult` blocks, exactly as the model saw them), saved so the turn can carry on. |
+| **Checkpoint** | The paused turn's own exchange (its `tool_use`/`tool_result` blocks, exactly as the model saw them), saved so the turn can carry on. Stored as dumped `ChatMessage`s; `decode_exchange` also reads rows saved in Bedrock's `toolUse`/`toolResult` shape, from before the context was typed. |
 | **Grant** | The proof attached to an execution: `consent:<consent_id>`, `standing:<agent_id>/<key>` or `automation:<automation_id>/<node_id>`. The registry refuses consent-required actions without one. |
 
 Skill subject keys use the **installed** skill id, because a skill can be installed twice (`repeatable`,
@@ -568,7 +568,7 @@ SKIPPED_FOR_CONSENT = ToolExecutionOutcome(
 class TurnPaused:
     """The turn stopped for the person's decision. `exchange` is everything it added to the context."""
 
-    exchange: list[dict[Any, Any]]        # toolUse/toolResult blocks with thoughtSignatures, nudges removed
+    exchange: list[ChatMessage]           # tool_use/tool_result blocks with thought signatures, nudges removed
     tool_use_id: str                      # the call waiting for consent
 
 
@@ -695,7 +695,7 @@ optionally a resume point.
 class TurnResume:
     """Carry on a paused turn: its exchange, with the waiting call's real result in place."""
 
-    exchange: list[dict[Any, Any]]
+    exchange: list[ChatMessage]
     #: Messages the resumed context leaves out: the paused turn's reply and the decision line, both shown as the card.
     exclude_message_ids: frozenset[str]
 
@@ -1218,7 +1218,7 @@ class ConsentStatus(str, Enum):
 
 
 class TurnCheckpoint(BaseModel):
-    exchange: list[dict[str, Any]] | None = None   # inline when small
+    exchange: list[ChatMessage] | None = None      # inline when small
     exchange_ref: str | None = None                # S3 key when over 200 KB
     tool_use_id: str
     model_name: str

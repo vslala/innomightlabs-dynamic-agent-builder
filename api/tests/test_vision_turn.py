@@ -135,7 +135,7 @@ async def test_read_image_is_offered_for_a_message_with_an_image(dynamodb_table,
     assert "read_image" in _tool_names(captured)
     saved = architecture.message_repo.find_by_conversation(conversation.conversation_id)[0]  # type: ignore[attr-defined]
     assert saved.image_attachments == images
-    history = captured["context"][-1]["content"]
+    history = captured["context"][-1].text
     assert f'<attached_image id="{images[0].image_id}" filename="error.png" size="40x30">' in history
     assert "Not described yet. Call read_image with this id to see it." in history
 
@@ -160,7 +160,7 @@ async def test_an_image_from_an_earlier_message_keeps_the_tool_on_later_text_tur
     await _turn(_architecture([earlier]), agent, conversation, user_message="and now?")
 
     assert "read_image" in _tool_names(captured)
-    assert "Description: A red dialog saying Payment failed." in captured["context"][1]["content"]
+    assert "Description: A red dialog saying Payment failed." in captured["context"][1].text
 
 
 async def test_turning_the_feature_off_removes_the_tool_but_not_the_descriptions(dynamodb_table, captured) -> None:
@@ -175,7 +175,7 @@ async def test_turning_the_feature_off_removes_the_tool_but_not_the_descriptions
     await _turn(_architecture([earlier]), agent, conversation, user_message="and now?")
 
     assert "read_image" not in _tool_names(captured)
-    assert "Description: A red dialog." in captured["context"][1]["content"]
+    assert "Description: A red dialog." in captured["context"][1].text
 
 
 async def test_the_tool_state_covers_images_outside_the_context_window(dynamodb_table, captured) -> None:

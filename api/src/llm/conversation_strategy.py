@@ -12,6 +12,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
+from src.llm.messages import ChatMessage
 from src.vision.context import attached_image_tag, generated_image_tag
 
 if TYPE_CHECKING:
@@ -39,7 +40,7 @@ class ConversationStrategy(ABC):
         messages: list["Message"],
         session_timeout_minutes: int = 0,
         reference_tags: ReferenceTags | None = None,
-    ) -> list[dict]:
+    ) -> list[ChatMessage]:
         """
         Build message context from conversation history.
 
@@ -79,7 +80,7 @@ class FixedWindowStrategy(ConversationStrategy):
         messages: list["Message"],
         session_timeout_minutes: int = 0,
         reference_tags: ReferenceTags | None = None,
-    ) -> list[dict]:
+    ) -> list[ChatMessage]:
         """
         Build context keeping the most recent messages within word limit.
 
@@ -95,7 +96,7 @@ class FixedWindowStrategy(ConversationStrategy):
             reference_tags: How each message reference reads, by (kind, id)
 
         Returns:
-            List of message dicts (user/assistant only, no system prompt)
+            The messages (user/assistant only, no system prompt)
         """
         conversation_messages = [
             msg for msg in messages if msg.role in {"user", "assistant"}
@@ -119,13 +120,13 @@ class FixedWindowStrategy(ConversationStrategy):
         # Work backwards from newest messages, counting the words each one adds as the model will see it
         tags = reference_tags or {}
         word_count = 0
-        selected: list[dict] = []
+        selected: list[ChatMessage] = []
         for msg in reversed(conversation_messages):
             content = _with_attachments(msg, tags)
             msg_words = len(content.split())
             if word_count + msg_words > self.max_words:
                 break
-            selected.insert(0, {"role": msg.role, "content": content})
+            selected.insert(0, ChatMessage.of(msg.role, content))
             word_count += msg_words
         return selected
 

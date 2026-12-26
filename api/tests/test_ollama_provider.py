@@ -6,6 +6,7 @@ import pytest
 from src.llm.providers import provider
 from src.llm.providers.ollama.chat import OllamaProvider
 from src.llm.providers.ollama.connection import OllamaConnection, merge_thinking_override
+from tests.llm_doubles import chat_messages
 
 
 SAMPLE_TOOL = {
@@ -94,23 +95,23 @@ class TestOllamaRequestConversion:
         provider = OllamaProvider()
 
         converted = provider._convert_messages(
-            [
+            chat_messages([
                 {"role": "system", "content": "You are helpful."},
                 {"role": "user", "content": "Find X"},
                 {
                     "role": "assistant",
                     "content": [
-                        {"text": "Looking that up"},
-                        {"toolUse": {"toolUseId": "t1", "name": "search", "input": {"q": "X"}}},
+                        {"type": "text", "text": "Looking that up"},
+                        {"type": "tool_use", "id": "t1", "name": "search", "input": {"q": "X"}},
                     ],
                 },
                 {
                     "role": "user",
                     "content": [
-                        {"toolResult": {"toolUseId": "t1", "content": [{"text": "found it"}]}}
+                        {"type": "tool_result", "tool_use_id": "t1", "content": "found it"}
                     ],
                 },
-            ]
+            ])
         )
 
         assert converted == [
@@ -129,7 +130,7 @@ class TestOllamaRequestConversion:
         provider = OllamaProvider()
 
         body = provider._request_body(
-            provider._request_input("llama3.1:8b", [{"role": "user", "content": "hi"}], [SAMPLE_TOOL])
+            provider._request_input("llama3.1:8b", chat_messages([{"role": "user", "content": "hi"}]), [SAMPLE_TOOL])
         )
 
         assert body["model"] == "llama3.1:8b"
@@ -149,7 +150,7 @@ class TestOllamaRequestConversion:
         provider = OllamaProvider()
 
         body = provider._request_body(
-            provider._request_input("llama3.1:8b", [{"role": "user", "content": "hi"}], None)
+            provider._request_input("llama3.1:8b", chat_messages([{"role": "user", "content": "hi"}]), None)
         )
 
         assert "tools" not in body
@@ -159,7 +160,7 @@ class TestOllamaRequestConversion:
         provider = OllamaProvider()
 
         body = provider._request_body(
-            provider._request_input("llama3.1:8b", [{"role": "user", "content": "hi"}], None, think=think)
+            provider._request_input("llama3.1:8b", chat_messages([{"role": "user", "content": "hi"}]), None, think=think)
         )
 
         assert body["think"] is think
@@ -168,7 +169,7 @@ class TestOllamaRequestConversion:
         provider = OllamaProvider()
 
         body = provider._request_body(
-            provider._request_input("llama3.1:8b", [{"role": "user", "content": "hi"}], None, think=None)
+            provider._request_input("llama3.1:8b", chat_messages([{"role": "user", "content": "hi"}]), None, think=None)
         )
 
         assert "think" not in body
@@ -234,7 +235,7 @@ class TestOllamaStreaming:
 
         await _collect(
             provider,
-            messages=[{"role": "user", "content": "hi"}],
+            messages=chat_messages([{"role": "user", "content": "hi"}]),
             credentials={**CREDENTIALS, "think": False},
             model="llama3.1:8b",
         )
@@ -253,7 +254,7 @@ class TestOllamaStreaming:
 
         await _collect(
             provider,
-            messages=[{"role": "user", "content": "hi"}],
+            messages=chat_messages([{"role": "user", "content": "hi"}]),
             credentials={**CREDENTIALS, "think": "yes please"},
             model="llama3.1:8b",
         )
@@ -279,7 +280,7 @@ class TestOllamaStreaming:
 
         events = await _collect(
             OllamaProvider(transport=transport),
-            messages=[{"role": "user", "content": "hi"}],
+            messages=chat_messages([{"role": "user", "content": "hi"}]),
             credentials=CREDENTIALS,
             model="llama3.1:8b",
         )
@@ -314,7 +315,7 @@ class TestOllamaStreaming:
 
         events = await _collect(
             OllamaProvider(transport=transport),
-            messages=[{"role": "user", "content": "find X"}],
+            messages=chat_messages([{"role": "user", "content": "find X"}]),
             credentials=CREDENTIALS,
             tools=[SAMPLE_TOOL],
             model="llama3.1:8b",
@@ -338,7 +339,7 @@ class TestOllamaStreaming:
 
         events = await _collect(
             OllamaProvider(transport=transport),
-            messages=[{"role": "user", "content": "hi"}],
+            messages=chat_messages([{"role": "user", "content": "hi"}]),
             credentials=CREDENTIALS,
             model="llama3.1:8b",
         )
@@ -351,7 +352,7 @@ class TestOllamaStreaming:
         with pytest.raises(RuntimeError, match="ghost"):
             await _collect(
                 OllamaProvider(transport=transport),
-                messages=[{"role": "user", "content": "hi"}],
+                messages=chat_messages([{"role": "user", "content": "hi"}]),
                 credentials=CREDENTIALS,
                 model="ghost",
             )
@@ -371,7 +372,7 @@ class TestOllamaStreaming:
         with pytest.raises(RuntimeError, match=expected_message):
             await _collect(
                 OllamaProvider(transport=transport),
-                messages=[{"role": "user", "content": "hi"}],
+                messages=chat_messages([{"role": "user", "content": "hi"}]),
                 credentials=CREDENTIALS,
                 model="llama3.1:8b",
             )
@@ -383,7 +384,7 @@ class TestOllamaStreaming:
         with pytest.raises(RuntimeError, match="Could not reach the Ollama endpoint"):
             await _collect(
                 OllamaProvider(transport=httpx.MockTransport(refuse)),
-                messages=[{"role": "user", "content": "hi"}],
+                messages=chat_messages([{"role": "user", "content": "hi"}]),
                 credentials=CREDENTIALS,
                 model="llama3.1:8b",
             )
@@ -393,7 +394,7 @@ class TestOllamaStreaming:
         with pytest.raises(ValueError, match="requires an explicit model"):
             await _collect(
                 OllamaProvider(),
-                messages=[{"role": "user", "content": "hi"}],
+                messages=chat_messages([{"role": "user", "content": "hi"}]),
                 credentials=CREDENTIALS,
                 model=model,
             )
@@ -402,7 +403,7 @@ class TestOllamaStreaming:
         with pytest.raises(ValueError, match="endpoint_url"):
             await _collect(
                 OllamaProvider(),
-                messages=[{"role": "user", "content": "hi"}],
+                messages=chat_messages([{"role": "user", "content": "hi"}]),
                 credentials={},
                 model="llama3.1:8b",
             )
@@ -423,7 +424,7 @@ async def test_accepts_the_agent_loops_positional_call_convention():
     events = [
         event
         async for event in provider.stream_response(
-            [{"role": "user", "content": "hi"}],
+            chat_messages([{"role": "user", "content": "hi"}]),
             CREDENTIALS,
             [SAMPLE_TOOL],
             "llama3.1:8b",

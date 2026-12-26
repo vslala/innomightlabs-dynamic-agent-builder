@@ -201,7 +201,7 @@ async def test_a_turn_runs_ila_with_only_her_tools(session, monkeypatch):
 
     async def fake_loop(**kwargs):
         seen["tools"] = [tool["name"] for tool in kwargs["tools"]]
-        seen["first_prompt"] = kwargs["context"][0]["content"]
+        seen["first_prompt"] = kwargs["context"][0].text
         # The model plans the blueprint; run the real tool through the real router.
         outcome = await kwargs["tool_router"].execute(
             tool_name="plan_blueprint",
@@ -215,7 +215,7 @@ async def test_a_turn_runs_ila_with_only_her_tools(session, monkeypatch):
                        tool_name="plan_blueprint", success=outcome.success)
         assert outcome.refresh_prompt
         yield PromptRefreshNeeded()
-        seen["refreshed_prompt"] = kwargs["context"][0]["content"]
+        seen["refreshed_prompt"] = kwargs["context"][0].text
         yield SSEEvent(event_type=SSEEventType.AGENT_RESPONSE_TO_USER, content="Here's the plan.")
         yield TurnComplete(full_text="Here's the plan.")
 

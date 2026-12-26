@@ -1,60 +1,44 @@
-"""Helpers for appending tool loop messages to provider context."""
+"""Adding a tool round to the context: the calls the model made, then what they returned."""
 
 from __future__ import annotations
 
-from typing import Any
+from src.llm.chat import LLMEvent
+from src.llm.messages import ChatMessage, ContentBlock, TextBlock, ToolResultBlock, ToolUseBlock
 
 
 def append_assistant_tool_uses(
-    context: list[dict[Any, Any]],
+    context: list[ChatMessage],
     *,
     iteration_text: str = "",
-    tool_events: list[Any],
+    tool_events: list[LLMEvent],
 ) -> None:
-    assistant_content: list[dict[str, Any]] = []
-
-    if iteration_text.strip():
-        assistant_content.append({"text": iteration_text})
-
-    for tool_event in tool_events:
-        assistant_content.append(tool_use_block(tool_event))
-
-    context.append({"role": "assistant", "content": assistant_content})
+    content: list[ContentBlock] = [TextBlock(text=iteration_text)] if iteration_text.strip() else []
+    content += [tool_use_block(event) for event in tool_events]
+    context.append(ChatMessage(role="assistant", content=content))
 
 
-def append_user_tool_results(
-    context: list[dict[Any, Any]],
-    tool_results: list[dict[str, Any]],
-) -> None:
-    context.append({"role": "user", "content": tool_results})
+def append_user_tool_results(context: list[ChatMessage], tool_results: list[ToolResultBlock]) -> None:
+    context.append(ChatMessage(role="user", content=[*tool_results]))
 
 
-def tool_use_block(tool_event: Any) -> dict[str, Any]:
-    tool_use = {
-        "toolUseId": tool_event.tool_use_id,
-        "name": tool_event.tool_name,
-        "input": tool_event.tool_input,
-    }
-    thought_signature = getattr(tool_event, "thought_signature", None)
-    if thought_signature:
-        tool_use["thoughtSignature"] = thought_signature
-    return {"toolUse": tool_use}
+def tool_use_block(event: LLMEvent) -> ToolUseBlock:
+    return ToolUseBlock(
+        id=event.tool_use_id,
+        name=event.tool_name,
+        input=event.tool_input,
+        thought_signature=event.thought_signature,
+    )
 
 
-def with_tool_result(exchange: list[dict[Any, Any]], tool_use_id: str, result: str) -> list[dict[Any, Any]]:
+def tool_result_block(tool_use_id: str, result: str) -> ToolResultBlock:
+    return ToolResultBlock(tool_use_id=tool_use_id, content=result)
+
+
+def with_tool_result(exchange: list[ChatMessage], tool_use_id: str, result: str) -> list[ChatMessage]:
     """The exchange with one call's result replaced: how a paused turn learns what the person decided."""
     for message in reversed(exchange):
-        for index, block in enumerate(message.get("content", [])):
-            if isinstance(block, dict) and block.get("toolResult", {}).get("toolUseId") == tool_use_id:
-                message["content"][index] = tool_result_block(tool_use_id, result)
+        for index, block in enumerate(message.content):
+            if isinstance(block, ToolResultBlock) and block.tool_use_id == tool_use_id:
+                message.content[index] = tool_result_block(tool_use_id, result)
                 return exchange
     raise ValueError(f"The exchange has no result for tool call {tool_use_id}")
-
-
-def tool_result_block(tool_use_id: str, result: str) -> dict[str, Any]:
-    return {
-        "toolResult": {
-            "toolUseId": tool_use_id,
-            "content": [{"text": result}],
-        }
-    }

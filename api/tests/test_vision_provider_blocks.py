@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 
-from src.llm.messages import ImageBlock, normalize_messages
+from src.llm.messages import ChatMessage, ImageBlock, TextBlock
 from src.llm.providers.anthropic.chat import AnthropicProvider
 from src.llm.providers.bedrock.chat import BedrockProvider
 from src.llm.providers.gemini.chat import GeminiProvider
@@ -15,24 +15,15 @@ PNG = b"\x89PNG\r\n\x1a\nfake-image-bytes"
 PNG_BASE64 = base64.b64encode(PNG).decode("ascii")
 
 
-def _image_turn() -> list[dict]:
+def _image_turn() -> list[ChatMessage]:
     return [
-        {"role": "system", "content": "Describe images."},
-        {
-            "role": "user",
-            "content": [
-                {"type": "image", "media_type": "image/png", "data": PNG},
-                {"type": "text", "text": "What is this?"},
-            ],
-        },
+        ChatMessage.of("system", "Describe images."),
+        ChatMessage(role="user", content=[ImageBlock(media_type="image/png", data=PNG), TextBlock(text="What is this?")]),
     ]
 
 
-def test_image_dicts_normalise_to_image_blocks() -> None:
-    blocks = normalize_messages(_image_turn())[1].content
-
-    assert blocks[0] == ImageBlock(media_type="image/png", data=PNG)
-    assert blocks[0].format == "png"
+def test_bedrock_names_the_format_without_the_media_type_prefix() -> None:
+    assert ImageBlock(media_type="image/png", data=PNG).format == "png"
 
 
 def test_anthropic_sends_a_base64_source() -> None:

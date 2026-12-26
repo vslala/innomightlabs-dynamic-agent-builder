@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 
-from src.llm.messages import ImageBlock, TextBlock, ToolResultBlock, ToolUseBlock, normalize_messages, split_system_messages
+from src.llm.messages import ChatMessage, ImageBlock, TextBlock, ToolResultBlock, ToolUseBlock, split_system_messages
 from src.llm.chat import LLMEvent, StopReason, stop_reason_of
 from src.llm.tools import normalize_tool_definitions
 from src.llm.wire.responses_calls import FunctionCallAssembler
@@ -33,7 +33,7 @@ CHAT_TIMEOUT_SECONDS = 60.0
 
 
 def responses_body(
-    model: str, messages: list[dict], tools: list[dict] | None, *, cache_key: str | None = None, **extra: Any
+    model: str, messages: list[ChatMessage], tools: list[dict] | None, *, cache_key: str | None = None, **extra: Any
 ) -> dict[str, Any]:
     """A streamed, unstored request. `extra` carries what one backend adds (Codex's reasoning fields).
 
@@ -57,11 +57,11 @@ def responses_body(
     }
 
 
-def responses_input(messages: list[dict]) -> tuple[str, list[dict[str, Any]]]:
+def responses_input(messages: list[ChatMessage]) -> tuple[str, list[dict[str, Any]]]:
     """(instructions, input items). Text stays in chat messages; tool calls and their results become the API's own
     items. Sending them as text taught the model that a tool call is something it writes, so long tool runs ended with
     the model typing a call instead of making one. See LLD-agent-loop-lost-final-answer.md."""
-    split = split_system_messages(normalize_messages(messages))
+    split = split_system_messages(messages)
     items: list[dict[str, Any]] = []
     for message in split.conversation:
         # Assistant history goes back as the model's own output blocks

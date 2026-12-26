@@ -9,6 +9,7 @@ from uuid import uuid4
 from src.auth.openai_oauth import OpenAICredentials, extract_account_id_from_access_token
 from src.config import settings
 from src.llm.chat import LLMEvent, LLMProvider
+from src.llm.messages import ChatMessage
 from src.llm.wire.responses import responses_body, stream_chat
 
 DEFAULT_MODEL_NAME = "gpt-5.5"
@@ -27,7 +28,7 @@ class OpenAIProvider(LLMProvider):
 
     async def stream_response(
         self,
-        messages: list[dict],
+        messages: list[ChatMessage],
         credentials: dict,
         tools: Optional[list[dict]] = None,
         model: Optional[str] = None,

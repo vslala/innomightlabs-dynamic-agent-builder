@@ -40,6 +40,7 @@ class FakeProviderEvent:
     tool_input: dict[str, Any] | None = None
     tool_use_id: str = ""
     tool_input_error: str = ""
+    thought_signature: bytes | None = None
 
 
 class AsyncStartProvider:

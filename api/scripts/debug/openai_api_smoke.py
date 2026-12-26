@@ -12,8 +12,10 @@ import json
 import os
 import sys
 
+from src.agents.loop_context import append_assistant_tool_uses, append_user_tool_results, tool_result_block
 from src.crypto import encrypt
 from src.llm.chat import LLMProvider
+from src.llm.messages import ChatMessage
 from src.llm.providers.openai_api import OPENAI_API
 from src.settings.models import ProviderSettings
 
@@ -25,7 +27,7 @@ WEATHER_TOOL = {
 }
 
 
-async def turn(provider: LLMProvider, messages: list[dict], api_key: str, model: str) -> list:
+async def turn(provider: LLMProvider, messages: list[ChatMessage], api_key: str, model: str) -> list:
     events = []
     async for event in provider.stream_response(messages, {"api_key": api_key}, tools=[WEATHER_TOOL], model=model):
         events.append(event)
@@ -50,9 +52,9 @@ async def main() -> None:
 
     model = sys.argv[1] if len(sys.argv) > 1 else "gpt-5.4-mini"
     provider = OPENAI_API.chat
-    messages: list[dict] = [
-        {"role": "system", "content": "You are terse. Use tools when they help."},
-        {"role": "user", "content": "What's the weather in Paris?"},
+    messages = [
+        ChatMessage.of("system", "You are terse. Use tools when they help."),
+        ChatMessage.of("user", "What's the weather in Paris?"),
     ]
 
     print(f"\n[{model}] turn 1")
@@ -63,10 +65,8 @@ async def main() -> None:
     call = calls[0]
     print(f"tool call: {call.tool_name}({call.tool_input})")
 
-    messages += [
-        {"role": "assistant", "content": [{"toolUse": {"toolUseId": call.tool_use_id, "name": call.tool_name, "input": call.tool_input}}]},
-        {"role": "user", "content": [{"toolResult": {"toolUseId": call.tool_use_id, "content": [{"text": '{"temp_c": 18, "sky": "clear"}'}]}}]},
-    ]
+    append_assistant_tool_uses(messages, tool_events=[call])
+    append_user_tool_results(messages, [tool_result_block(call.tool_use_id, '{"temp_c": 18, "sky": "clear"}')])
     print(f"\n[{model}] turn 2")
     events = await turn(provider, messages, api_key, model)
     usage = next(event for event in events if event.type == "usage")

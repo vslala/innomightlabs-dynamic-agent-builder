@@ -17,6 +17,7 @@ from src.agents.turn_outputs import TurnOutputs
 from src.agents.turn_request import TurnRequest
 from src.llm.conversation_strategy import FixedWindowStrategy, ReferenceTags
 from src.llm.events import SSEEvent, SSEEventType
+from src.llm.messages import ChatMessage
 from src.messages.models import Message
 from src.messages.repositories import MessageRepository, get_message_repository
 from src.settings.repository import ProviderSettingsRepository, get_provider_settings_repository
@@ -28,7 +29,7 @@ from .base import AgentArchitecture
 class TurnPlan:
     """What an architecture decided for one turn."""
 
-    history: list[dict[str, Any]]
+    history: list[ChatMessage]
     system_prompt: str
     #: Renders the system prompt again, after a tool changed what it shows
     refresh_prompt: Callable[[], str]
@@ -80,7 +81,7 @@ class LoopArchitecture(AgentArchitecture):
 
         yield _notice("Building conversation context...")
         turn = plan(self.message_repo.find_by_conversation(conversation_id))
-        context: list[dict[str, Any]] = [{"role": "system", "content": turn.system_prompt}, *turn.history]
+        context = [ChatMessage.of("system", turn.system_prompt), *turn.history]
 
         yield _notice(turn.notice)
         outputs = TurnOutputs()
@@ -108,7 +109,7 @@ class LoopArchitecture(AgentArchitecture):
                 continue
             if isinstance(item, PromptRefreshNeeded):
                 # A tool changed what the prompt shows, so the next call must not see the old one
-                context[0]["content"] = turn.refresh_prompt()
+                context[0] = ChatMessage.of("system", turn.refresh_prompt())
                 continue
 
             yield item
@@ -132,7 +133,7 @@ class LoopArchitecture(AgentArchitecture):
         state: AgentTurnState,
         messages: list[Message],
         reference_tags: ReferenceTags | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[ChatMessage]:
         """The conversation window the model is shown."""
         if request.resume:
             # The paused reply and the person's decision are the card; the exchange carries the turn itself

@@ -7,6 +7,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import AsyncIterator, Literal, Optional
 
+from src.llm.messages import ChatMessage
+
 
 #: Why the model stopped, in the loop's words. Each provider maps its own reasons onto these.
 StopReason = Literal["end_turn", "max_tokens", "content_filter"]
@@ -103,7 +105,7 @@ class LLMProvider(ABC):
     @abstractmethod
     async def stream_response(
         self,
-        messages: list[dict],
+        messages: list[ChatMessage],
         credentials: dict,
         tools: Optional[list[dict]] = None,
         model: Optional[str] = None,
@@ -114,7 +116,7 @@ class LLMProvider(ABC):
         Stream response events from the LLM.
 
         Args:
-            messages: List of message dicts with 'role' and 'content' keys.
+            messages: The conversation so far.
                      The first message with role='system' is the system prompt.
             credentials: Provider-specific credentials dict (e.g., {"access_key": "...", "secret_key": "..."})
             tools: Optional list of tool definitions for function calling

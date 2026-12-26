@@ -10,7 +10,6 @@ from src.llm.messages import (
     ImageBlock,
     TextBlock,
     ToolUseBlock,
-    normalize_messages,
     split_system_messages,
 )
 from src.llm.chat import LLMEvent, LLMProvider, StopReason, stop_reason_of
@@ -33,8 +32,8 @@ class AnthropicRequestInput:
 class AnthropicProvider(LLMProvider):
     default_model = "claude-sonnet-4-5-20250929"
 
-    def _extract_system_and_messages(self, messages: list[dict]) -> AnthropicRequestInput:
-        split = split_system_messages(normalize_messages(messages))
+    def _extract_system_and_messages(self, messages: list[ChatMessage]) -> AnthropicRequestInput:
+        split = split_system_messages(messages)
         return AnthropicRequestInput(
             system_prompt=split.system_prompt,
             messages=self._convert_messages(split.conversation),
@@ -79,7 +78,7 @@ class AnthropicProvider(LLMProvider):
     
     async def stream_response(
         self,
-        messages: list[dict],
+        messages: list[ChatMessage],
         credentials: dict,
         tools: Optional[list[dict]] = None,
         model: Optional[str] = None,
@@ -90,7 +89,7 @@ class AnthropicProvider(LLMProvider):
         Stream response from Anthropic API directly.
 
         Args:
-            messages: List of message dicts with 'role' and 'content' keys
+            messages: The conversation so far
             credentials: Dict with 'api_key' key
             tools: Optional list of tool definitions for function calling
             model: Optional model name (e.g., 'claude-sonnet-4-5', 'claude-haiku-4-5')

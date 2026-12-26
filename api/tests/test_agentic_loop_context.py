@@ -1,87 +1,48 @@
-from dataclasses import dataclass
-from typing import Any
-
-from src.agents.loop_context import (
-    append_assistant_tool_uses,
-    append_user_tool_results,
-    tool_result_block,
-    tool_use_block,
-)
+from src.agents.loop_context import append_assistant_tool_uses, append_user_tool_results, tool_result_block
+from src.llm.chat import LLMEvent
+from src.llm.messages import ChatMessage, TextBlock, ToolResultBlock, ToolUseBlock
 
 
-@dataclass
-class FakeToolEvent:
-    tool_name: str
-    tool_input: dict[str, Any]
-    tool_use_id: str
-    thought_signature: bytes | None = None
-
-
-def test_append_assistant_tool_uses_preserves_current_context_shape():
-    context = []
-    tool_event = FakeToolEvent(
+def _call(**fields) -> LLMEvent:
+    return LLMEvent(
+        type="tool_use",
         tool_name="lookup_customer",
         tool_input={"customer_id": "cus_123"},
         tool_use_id="tooluse_1",
+        **fields,
     )
 
-    append_assistant_tool_uses(
-        context,
-        iteration_text="I will check.",
-        tool_events=[tool_event],
-    )
+
+def test_a_round_of_tool_calls_is_one_assistant_message_after_what_it_said():
+    context: list[ChatMessage] = []
+
+    append_assistant_tool_uses(context, iteration_text="I will check.", tool_events=[_call()])
 
     assert context == [
-        {
-            "role": "assistant",
-            "content": [
-                {"text": "I will check."},
-                {
-                    "toolUse": {
-                        "toolUseId": "tooluse_1",
-                        "name": "lookup_customer",
-                        "input": {"customer_id": "cus_123"},
-                    }
-                },
+        ChatMessage(
+            role="assistant",
+            content=[
+                TextBlock(text="I will check."),
+                ToolUseBlock(id="tooluse_1", name="lookup_customer", input={"customer_id": "cus_123"}),
             ],
-        }
+        )
     ]
 
 
-def test_tool_use_block_preserves_thought_signature():
-    tool_event = FakeToolEvent(
-        tool_name="lookup_customer",
-        tool_input={"customer_id": "cus_123"},
-        tool_use_id="tooluse_1",
-        thought_signature=b"gemini-signature",
-    )
+def test_a_tool_call_keeps_its_thought_signature():
+    context: list[ChatMessage] = []
 
-    assert tool_use_block(tool_event) == {
-        "toolUse": {
-            "toolUseId": "tooluse_1",
-            "name": "lookup_customer",
-            "input": {"customer_id": "cus_123"},
-            "thoughtSignature": b"gemini-signature",
-        }
-    }
+    append_assistant_tool_uses(context, tool_events=[_call(thought_signature=b"gemini-signature")])
+
+    [block] = context[0].content
+    assert isinstance(block, ToolUseBlock) and block.thought_signature == b"gemini-signature"
 
 
-def test_append_user_tool_results_preserves_current_context_shape():
-    context = []
-    result = tool_result_block("tooluse_1", "customer found")
+def test_tool_results_are_one_user_message():
+    context: list[ChatMessage] = []
 
-    append_user_tool_results(context, [result])
+    append_user_tool_results(context, [tool_result_block("tooluse_1", "customer found")])
 
     assert context == [
-        {
-            "role": "user",
-            "content": [
-                {
-                    "toolResult": {
-                        "toolUseId": "tooluse_1",
-                        "content": [{"text": "customer found"}],
-                    }
-                }
-            ],
-        }
+        ChatMessage(role="user", content=[ToolResultBlock(tool_use_id="tooluse_1", content="customer found")])
     ]

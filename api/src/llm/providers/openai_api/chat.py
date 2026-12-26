@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from typing import Optional
 
 from src.llm.chat import LLMEvent, LLMProvider
+from src.llm.messages import ChatMessage
 from src.llm.providers.openai.chat import CODEX_EXTRAS, DEFAULT_MODEL_NAME
 from src.llm.wire.responses import bearer_headers, responses_body, stream_chat
 
@@ -18,7 +19,7 @@ class OpenAIAPIProvider(LLMProvider):
 
     async def stream_response(
         self,
-        messages: list[dict],
+        messages: list[ChatMessage],
         credentials: dict,
         tools: Optional[list[dict]] = None,
         model: Optional[str] = None,

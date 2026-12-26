@@ -22,6 +22,7 @@ from src.agents.turn_runtime import emit_turn_event
 from src.agents.tool_execution import ToolExecutionOutcome
 from src.llm.chat import LLMEvent
 from src.llm.events import SSEEvent, SSEEventType
+from src.llm.messages import ChatMessage, TextBlock, ToolResultBlock, ToolUseBlock
 from src.skills.models import ActorKind
 from tests.mock_data import account_for
 
@@ -218,7 +219,7 @@ class ScriptedProvider:
 
     def __init__(self, *replies: list[FakeProviderEvent]):
         self.replies = list(replies)
-        self.contexts: list[list[dict[str, Any]]] = []
+        self.contexts: list[list[ChatMessage]] = []
         self.tools: list[list[Any]] = []
 
     async def stream_response(self, context, credentials, tools, model, cache_key=None):
@@ -337,7 +338,7 @@ async def test_a_long_run_keeps_one_continuation_nudge_on_the_latest_results():
         index for index, message in enumerate(final_context) if _message_has_text(message, POST_TOOL_CONTINUATION_PROMPT)
     ]
     assert nudges == [len(final_context) - 1]
-    roles = [message["role"] for message in final_context]
+    roles = [message.role for message in final_context]
     assert all(first != second for first, second in zip(roles, roles[1:]))
 
 
@@ -399,10 +400,10 @@ async def test_a_large_tool_result_reaches_the_model_whole():
     ]
 
     results = [
-        block["toolResult"]["content"][0]["text"]
+        block.content
         for message in provider.contexts[-1]
-        for block in message["content"]
-        if isinstance(block, dict) and "toolResult" in block
+        for block in message.content
+        if isinstance(block, ToolResultBlock)
     ]
     assert results == ["x" * 250_000]
 
@@ -425,8 +426,8 @@ async def test_agentic_loop_preserves_provider_thought_signature_in_tool_context
 
     assert any(isinstance(event, TurnComplete) for event in events)
     second_call_context = provider.contexts[1]
-    assistant_tool_use = second_call_context[0]["content"][0]["toolUse"]
-    assert assistant_tool_use["thoughtSignature"] == b"gemini-signature"
+    assistant_tool_use = second_call_context[0].content[0]
+    assert isinstance(assistant_tool_use, ToolUseBlock) and assistant_tool_use.thought_signature == b"gemini-signature"
 
 
 async def test_agentic_loop_surfaces_runtime_events_during_tool_execution():
@@ -570,7 +571,7 @@ async def test_a_call_whose_arguments_couldnt_be_read_is_not_run_and_the_model_i
     assert result.success is False
     told = json.loads(result.content)["error"]
     assert "not valid JSON" in told and "Call load_skill again" in told
-    assert "Call load_skill again" in json.dumps(provider.contexts[1]), "the model reads why on its next call"
+    assert "Call load_skill again" in repr(provider.contexts[1]), "the model reads why on its next call"
 
 
 async def test_agentic_loop_swallows_token_usage_recording_errors():
@@ -599,17 +600,12 @@ async def test_agentic_loop_swallows_token_usage_recording_errors():
     assert events[-1].full_text == "done"
 
 
-def _message_has_text(message: dict[Any, Any], expected_text: str) -> bool:
-    return any(isinstance(block, dict) and block.get("text") == expected_text for block in message.get("content", []))
+def _message_has_text(message: ChatMessage, expected_text: str) -> bool:
+    return any(isinstance(block, TextBlock) and block.text == expected_text for block in message.content)
 
 
-def _context_contains_text(context: list[dict[Any, Any]], expected_text: str) -> bool:
-    return any(
-        content.get("text") == expected_text
-        for message in context
-        for content in message.get("content", [])
-        if isinstance(content, dict)
-    )
+def _context_contains_text(context: list[ChatMessage], expected_text: str) -> bool:
+    return any(_message_has_text(message, expected_text) for message in context)
 
 
 class BurstThenReturnToolRouter:

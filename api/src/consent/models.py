@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from src.config import settings
 from src.consent.preview import ConsentPreview
+from src.llm.messages import ChatMessage
 from src.utils.dynamodb import convert_decimals, convert_floats_to_decimals
 
 #: A request stays readable in the chat this long; its card can be approved for `consent_decision_window_hours`.
@@ -85,7 +86,7 @@ class TurnCheckpoint(BaseModel):
     tool_use_id: str
     model_name: str
     #: Inline when small; otherwise in S3 at `exchange_ref`, as big tool-job results are.
-    exchange: list[dict[str, Any]] | None = None
+    exchange: list[ChatMessage] | None = None
     exchange_ref: str | None = None
     #: The paused turn's reply. The turn resumes only while it is still the conversation's newest message.
     assistant_message_id: str | None = None
@@ -174,8 +175,10 @@ class ConsentRequest(BaseModel):
 
     def to_dynamo_item(self) -> dict[str, Any]:
         item = self.model_dump(mode="json", exclude={"checkpoint": {"exchange"}})
-        if self.checkpoint is not None:
+        if self.checkpoint is not None and self.checkpoint.exchange is not None:
             item["checkpoint"]["exchange"] = encode_exchange(self.checkpoint.exchange)
+        elif self.checkpoint is not None:
+            item["checkpoint"]["exchange"] = None
         item.update(
             {
                 "pk": self.pk,
@@ -302,22 +305,54 @@ class ConsentScope:
         return cls(can_ask=False, granted=frozenset(keys), grant_ref=grant_ref)
 
 
-def encode_exchange(value: Any) -> Any:
-    """Bytes (Gemini's thought signatures) as tagged base64, so the exchange survives JSON and DynamoDB."""
+def encode_exchange(exchange: list[ChatMessage]) -> list[dict[str, Any]]:
+    """The exchange as JSON and DynamoDB can hold it: bytes (Gemini's thought signatures) as tagged base64."""
+    return [_tag_bytes(message.model_dump()) for message in exchange]
+
+
+def decode_exchange(stored: list[dict[str, Any]]) -> list[ChatMessage]:
+    return [
+        ChatMessage.model_validate({**message, "content": [_typed_block(block) for block in message["content"]]})
+        for message in _untag_bytes(stored)
+    ]
+
+
+def _typed_block(block: dict[str, Any]) -> dict[str, Any]:
+    """A stored block as `ChatMessage` reads it. Turns paused before the context was typed saved Bedrock's shape,
+    and wait for their decision for up to `CONSENT_REQUEST_TTL_DAYS`."""
+    if "type" in block:
+        return block
+    if "toolUse" in block:
+        use = block["toolUse"]
+        return {
+            "type": "tool_use",
+            "id": use["toolUseId"],
+            "name": use["name"],
+            "input": use["input"],
+            "thought_signature": use.get("thoughtSignature"),
+        }
+    if "toolResult" in block:
+        result = block["toolResult"]
+        text = "\n".join(part["text"] for part in result["content"])
+        return {"type": "tool_result", "tool_use_id": result["toolUseId"], "content": text}
+    return {"type": "text", "text": block["text"]}
+
+
+def _tag_bytes(value: Any) -> Any:
     if isinstance(value, bytes):
         return {"__bytes__": base64.b64encode(value).decode("ascii")}
     if isinstance(value, dict):
-        return {key: encode_exchange(item) for key, item in value.items()}
+        return {key: _tag_bytes(item) for key, item in value.items()}
     if isinstance(value, list):
-        return [encode_exchange(item) for item in value]
+        return [_tag_bytes(item) for item in value]
     return value
 
 
-def decode_exchange(value: Any) -> Any:
+def _untag_bytes(value: Any) -> Any:
     if isinstance(value, dict):
         if set(value) == {"__bytes__"}:
             return base64.b64decode(value["__bytes__"])
-        return {key: decode_exchange(item) for key, item in value.items()}
+        return {key: _untag_bytes(item) for key, item in value.items()}
     if isinstance(value, list):
-        return [decode_exchange(item) for item in value]
+        return [_untag_bytes(item) for item in value]
     return value

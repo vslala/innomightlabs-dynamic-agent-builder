@@ -17,7 +17,7 @@ from typing import Any
 from src.agents.tool_runtime.contexts import NativeToolContext
 from src.config import settings
 from src.llm.credentials import load_provider_credentials
-from src.llm.messages import ImageBlock, TextBlock
+from src.llm.messages import ChatMessage, ImageBlock, TextBlock
 from src.llm.model_fallback import ModelFallbackProvider
 from src.llm.models import ModelCapability
 from src.llm.providers import provider
@@ -154,9 +154,9 @@ class ImageReader:
             provider_settings_repo=self.provider_settings_repository,
         )
         task = f"Task from the assistant:\n{prompt}" if prompt else DEFAULT_TASK
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": VISION_SYSTEM_PROMPT},
-            {"role": "user", "content": [ImageBlock(media_type=mime_type, data=image), TextBlock(text=task)]},
+        messages = [
+            ChatMessage.of("system", VISION_SYSTEM_PROMPT),
+            ChatMessage(role="user", content=[ImageBlock(media_type=mime_type, data=image), TextBlock(text=task)]),
         ]
 
         text: list[str] = []

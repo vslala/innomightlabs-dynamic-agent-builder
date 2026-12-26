@@ -6,10 +6,11 @@ import pytest
 from src.auth.openai_oauth import OpenAICredentials
 from src.llm.providers.openai.chat import CODEX_EXTRAS, OpenAIProvider, codex_headers
 from src.llm.wire.responses import responses_body
+from tests.llm_doubles import chat_messages
 
 
 def test_the_codex_body_carries_reasoning_between_turns():
-    body = responses_body("gpt-5.5", [{"role": "user", "content": "Hello"}], None, **CODEX_EXTRAS)
+    body = responses_body("gpt-5.5", chat_messages([{"role": "user", "content": "Hello"}]), None, **CODEX_EXTRAS)
 
     assert body["include"] == ["reasoning.encrypted_content"]
     assert body["text"] == {"verbosity": "medium"}
@@ -109,7 +110,7 @@ async def test_openai_provider_yields_usage_event_from_response_completed(monkey
     events = [
         event
         async for event in provider.stream_response(
-            messages=[{"role": "user", "content": "hi"}],
+            messages=chat_messages([{"role": "user", "content": "hi"}]),
             credentials=credentials,
             tools=None,
             model="gpt-5.5",
@@ -142,7 +143,7 @@ async def _events(monkeypatch, *stream_events):
     return [
         event
         async for event in OpenAIProvider().stream_response(
-            messages=[{"role": "user", "content": "hi"}], credentials=credentials, tools=None, model="gpt-5.5"
+            messages=chat_messages([{"role": "user", "content": "hi"}]), credentials=credentials, tools=None, model="gpt-5.5"
         )
     ]
 

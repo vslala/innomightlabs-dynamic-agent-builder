@@ -3,19 +3,20 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from src.llm.providers.anthropic.chat import AnthropicProvider, mark_cache_breakpoints
+from tests.llm_doubles import chat_messages
 
 
 def test_anthropic_provider_adds_type_to_bedrock_style_text_blocks() -> None:
     provider = AnthropicProvider()
 
     request_input = provider._extract_system_and_messages(
-        [
-            {"role": "system", "content": [{"text": "System prompt"}]},
+        chat_messages([
+            {"role": "system", "content": [{"type": "text", "text": "System prompt"}]},
             {
                 "role": "assistant",
-                "content": [{"text": "I will inspect that."}],
+                "content": [{"type": "text", "text": "I will inspect that."}],
             },
-        ]
+        ])
     )
 
     assert request_input.system_prompt == "System prompt"
@@ -31,31 +32,20 @@ def test_anthropic_provider_converts_bedrock_tool_blocks() -> None:
     provider = AnthropicProvider()
 
     request_input = provider._extract_system_and_messages(
-        [
+        chat_messages([
             {
                 "role": "assistant",
                 "content": [
-                    {
-                        "toolUse": {
-                            "toolUseId": "tool_123",
-                            "name": "execute_skill_action",
-                            "input": {"skill_id": "aws_cli"},
-                        }
-                    }
+                    {"type": "tool_use", "id": "tool_123", "name": "execute_skill_action", "input": {"skill_id": "aws_cli"}}
                 ],
             },
             {
                 "role": "user",
                 "content": [
-                    {
-                        "toolResult": {
-                            "toolUseId": "tool_123",
-                            "content": [{"text": '{"ok": true}'}],
-                        }
-                    }
+                    {"type": "tool_result", "tool_use_id": "tool_123", "content": '{"ok": true}'}
                 ],
             },
-        ]
+        ])
     )
 
     assert request_input.messages == [
@@ -129,7 +119,7 @@ async def test_anthropic_provider_yields_usage_event_from_final_message(monkeypa
     events = [
         event
         async for event in provider.stream_response(
-            messages=[{"role": "user", "content": "hi"}],
+            messages=chat_messages([{"role": "user", "content": "hi"}]),
             credentials={"api_key": "test-key"},
             tools=None,
             model="claude-sonnet-4-5",
@@ -165,7 +155,7 @@ async def _usage_of_a_call(**options):
     events = [
         event
         async for event in AnthropicProvider().stream_response(
-            messages=[{"role": "user", "content": [{"text": "Look this up"}, {"text": "Carry on"}]}],
+            messages=chat_messages([{"role": "user", "content": [{"type": "text", "text": "Look this up"}, {"type": "text", "text": "Carry on"}]}]),
             credentials={"api_key": "test-key"},
             **options,
         )

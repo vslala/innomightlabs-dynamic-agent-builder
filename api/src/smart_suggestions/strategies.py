@@ -8,6 +8,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, Field, ValidationError
 
+from src.llm.messages import ChatMessage
 from src.scheduler.cron import ScheduleExpression, ScheduleExpressionError, validate_schedule_expression
 from src.skills.aws_cli.models import parse_policy
 from src.smart_suggestions.models import (
@@ -24,7 +25,7 @@ class SmartSuggestionError(ValueError):
 class SmartSuggestionStrategy(Protocol):
     suggestion_type: str
 
-    def build_messages(self, request: SmartSuggestionRequest) -> list[dict[str, str]]:
+    def build_messages(self, request: SmartSuggestionRequest) -> list[ChatMessage]:
         ...
 
     def parse_response(self, raw_response: str, request: SmartSuggestionRequest) -> SmartSuggestionResponse:
@@ -49,7 +50,7 @@ class AwsCliCommandPolicyPayload(BaseModel):
 class CronExpressionSuggestionStrategy:
     suggestion_type = SmartSuggestionType.CRON_EXPRESSION
 
-    def build_messages(self, request: SmartSuggestionRequest) -> list[dict[str, str]]:
+    def build_messages(self, request: SmartSuggestionRequest) -> list[ChatMessage]:
         timezone = _context_string(request, "timezone", default="UTC")
         current_value = request.current_value or ""
         system_prompt = (
@@ -70,8 +71,8 @@ class CronExpressionSuggestionStrategy:
             "timezone": timezone,
         }
         return [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=True)},
+            ChatMessage.of("system", system_prompt),
+            ChatMessage.of("user", json.dumps(user_payload, ensure_ascii=True)),
         ]
 
     def parse_response(self, raw_response: str, request: SmartSuggestionRequest) -> SmartSuggestionResponse:
@@ -98,7 +99,7 @@ class CronExpressionSuggestionStrategy:
 class AgentInstructionsSuggestionStrategy:
     suggestion_type = SmartSuggestionType.AGENT_INSTRUCTIONS
 
-    def build_messages(self, request: SmartSuggestionRequest) -> list[dict[str, str]]:
+    def build_messages(self, request: SmartSuggestionRequest) -> list[ChatMessage]:
         current_value = request.current_value or ""
         user_payload = {
             "request": request.query,
@@ -119,8 +120,8 @@ class AgentInstructionsSuggestionStrategy:
             "- Do not include secrets, placeholders for secrets, markdown code fences, or extra keys."
         )
         return [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=True)},
+            ChatMessage.of("system", system_prompt),
+            ChatMessage.of("user", json.dumps(user_payload, ensure_ascii=True)),
         ]
 
     def parse_response(self, raw_response: str, request: SmartSuggestionRequest) -> SmartSuggestionResponse:
@@ -144,7 +145,7 @@ class AgentInstructionsSuggestionStrategy:
 class AwsCliCommandPolicySuggestionStrategy:
     suggestion_type = SmartSuggestionType.AWS_CLI_COMMAND_POLICY
 
-    def build_messages(self, request: SmartSuggestionRequest) -> list[dict[str, str]]:
+    def build_messages(self, request: SmartSuggestionRequest) -> list[ChatMessage]:
         current_value = request.current_value or ""
         user_payload = {
             "request": request.query,
@@ -167,8 +168,8 @@ class AwsCliCommandPolicySuggestionStrategy:
             "- Do not return markdown, code fences, or extra JSON keys."
         )
         return [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=True)},
+            ChatMessage.of("system", system_prompt),
+            ChatMessage.of("user", json.dumps(user_payload, ensure_ascii=True)),
         ]
 
     def parse_response(self, raw_response: str, request: SmartSuggestionRequest) -> SmartSuggestionResponse:

@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
 from src.common import CAPACITY_WARNING_THRESHOLD, COMPACTION_TARGET
+from src.llm.messages import ChatMessage
 from .repository import MemoryRepository
 
 if TYPE_CHECKING:
@@ -191,7 +192,7 @@ Output the summarized facts, one per line:"""
         # Call LLM for summarization
         summary_chunks = []
         async for event in provider.stream_response(
-            messages=[{"role": "user", "content": prompt}],
+            messages=[ChatMessage.of("user", prompt)],
             credentials=credentials,
         ):
             if event.type == "text":

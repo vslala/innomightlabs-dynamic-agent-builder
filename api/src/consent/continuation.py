@@ -26,6 +26,7 @@ from src.connectors.mcp.models import MCPCaller
 from src.connectors.mcp.service import MCPConnectorService
 from src.consent.repository import ConsentRepository
 from src.llm.events import SSEEvent, SSEEventType
+from src.llm.messages import ChatMessage
 from src.messages.repositories import MessageRepository, get_message_repository
 from src.skills.models import ActorKind
 from src.skills.service import SkillRuntimeService
@@ -137,7 +138,7 @@ class ConsentContinuation:
         )
         return json.dumps(result, ensure_ascii=False)
 
-    def _resumable_exchange(self, request: ConsentRequest) -> list | None:
+    def _resumable_exchange(self, request: ConsentRequest) -> list[ChatMessage] | None:
         """The paused turn's exchange, when the turn can be picked up exactly where it stopped.
 
         Not when the conversation has moved on (a message after the paused reply would come before the exchange), and

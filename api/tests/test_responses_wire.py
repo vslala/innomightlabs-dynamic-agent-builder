@@ -7,6 +7,7 @@ import pytest
 from src.llm.providers.openai.chat import CODEX_EXTRAS
 from src.llm.wire.responses import bearer_headers, responses_body, responses_input, stream_chat, usage_event
 from src.llm.wire.sse import sse_events
+from tests.llm_doubles import chat_messages
 
 SEARCH_TOOL = {
     "type": "function",
@@ -17,7 +18,7 @@ SEARCH_TOOL = {
 
 
 def test_the_body_is_a_streamed_unstored_request_with_one_tool_call_at_a_time():
-    body = responses_body("gpt-5.5", [{"role": "user", "content": "Hello"}], [SEARCH_TOOL], **CODEX_EXTRAS)
+    body = responses_body("gpt-5.5", chat_messages([{"role": "user", "content": "Hello"}]), [SEARCH_TOOL], **CODEX_EXTRAS)
 
     # Exactly the body OpenAIProvider sent before the wire format was shared
     assert body == {
@@ -36,13 +37,13 @@ def test_the_body_is_a_streamed_unstored_request_with_one_tool_call_at_a_time():
 
 
 def test_a_backend_without_extras_sends_only_the_common_body():
-    body = responses_body("grok-4.7", [{"role": "user", "content": "Hello"}], None)
+    body = responses_body("grok-4.7", chat_messages([{"role": "user", "content": "Hello"}]), None)
 
     assert not {"include", "text", "reasoning"} & body.keys()
 
 
 def test_the_system_message_becomes_the_instructions():
-    instructions, items = responses_input([{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hi"}])
+    instructions, items = responses_input(chat_messages([{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hi"}]))
 
     assert instructions == "Be brief."
     assert items == [{"role": "user", "content": [{"type": "input_text", "text": "Hi"}]}]
@@ -50,18 +51,18 @@ def test_the_system_message_becomes_the_instructions():
 
 def test_tool_calls_go_as_function_calls_not_text():
     """Text-encoded calls taught the model to type its next call, which ended long tool runs with no answer."""
-    context = [
+    context = chat_messages([
         {"role": "user", "content": "Update PROJ-1"},
         {
             "role": "assistant",
             "content": [
-                {"text": "Updating it now."},
-                {"toolUse": {"toolUseId": "call_1", "name": "call_mcp_tool", "input": {"tool_name": "editJiraIssue"}}},
+                {"type": "text", "text": "Updating it now."},
+                {"type": "tool_use", "id": "call_1", "name": "call_mcp_tool", "input": {"tool_name": "editJiraIssue"}},
             ],
         },
-        {"role": "user", "content": [{"toolResult": {"toolUseId": "call_1", "content": [{"text": '{"ok": true}'}]}}]},
-        {"role": "user", "content": [{"text": "Continue."}]},
-    ]
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call_1", "content": '{"ok": true}'}]},
+        {"role": "user", "content": [{"type": "text", "text": "Continue."}]},
+    ])
 
     _, items = responses_input(context)
 
@@ -81,10 +82,10 @@ def test_tool_calls_go_as_function_calls_not_text():
 
 def test_a_large_tool_result_goes_whole():
     result = "x" * 250_000
-    context = [
-        {"role": "assistant", "content": [{"toolUse": {"toolUseId": "call_1", "name": "search", "input": {}}}]},
-        {"role": "user", "content": [{"toolResult": {"toolUseId": "call_1", "content": [{"text": result}]}}]},
-    ]
+    context = chat_messages([
+        {"role": "assistant", "content": [{"type": "tool_use", "id": "call_1", "name": "search", "input": {}}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call_1", "content": result}]},
+    ])
 
     _, items = responses_input(context)
 
@@ -121,7 +122,7 @@ def test_usage_is_read_defensively():
 
 
 def test_a_call_that_continues_a_conversation_names_it_for_the_vendors_cache():
-    hello = [{"role": "user", "content": "Hello"}]
+    hello = chat_messages([{"role": "user", "content": "Hello"}])
 
     assert responses_body("grok-4.7", hello, None, cache_key="conversation-1")["prompt_cache_key"] == "conversation-1"
     assert "prompt_cache_key" not in responses_body("grok-4.7", hello, None)

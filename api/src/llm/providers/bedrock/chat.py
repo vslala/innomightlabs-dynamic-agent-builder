@@ -11,12 +11,11 @@ from typing import Any, AsyncIterator, Optional
 import boto3
 
 from src.llm.messages import (
+    ChatMessage,
     ContentBlock,
     ImageBlock,
     TextBlock,
     ToolUseBlock,
-    content_text,
-    normalize_messages,
     split_system_messages,
 )
 from src.llm.tools import normalize_tool_definitions
@@ -81,7 +80,7 @@ class BedrockProvider(LLMProvider):
 
     async def stream_response(
         self,
-        messages: list[dict],
+        messages: list[ChatMessage],
         credentials: dict,
         tools: Optional[list[dict]] = None,
         model: Optional[str] = None,
@@ -92,7 +91,7 @@ class BedrockProvider(LLMProvider):
         Stream response from Bedrock using the Converse API.
 
         Args:
-            messages: List of message dicts with 'role' and 'content' keys
+            messages: The conversation so far
             credentials: Dict with 'access_key' and 'secret_key' keys
             tools: Optional list of tool definitions for function calling
             model: Optional model name (e.g., 'claude-sonnet-4', 'claude-3.5-haiku')
@@ -198,8 +197,8 @@ class BedrockProvider(LLMProvider):
     def __repr__(self) -> str:
         return f"BedrockProvider(default_model={DEFAULT_MODEL_NAME}, region={BEDROCK_REGION})"
 
-    def _convert_messages(self, messages: list[dict]) -> BedrockMessageConversion:
-        split = split_system_messages(normalize_messages(messages))
+    def _convert_messages(self, messages: list[ChatMessage]) -> BedrockMessageConversion:
+        split = split_system_messages(messages)
         bedrock_messages = [
             {
                 "role": message.role,
@@ -232,7 +231,7 @@ class BedrockProvider(LLMProvider):
         return {
             "toolResult": {
                 "toolUseId": block.tool_use_id,
-                "content": [{"text": content_text(block.content)}],
+                "content": [{"text": block.content}],
             }
         }
 

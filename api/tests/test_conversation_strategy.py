@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from src.llm.conversation_strategy import FixedWindowStrategy, sent_at
+from src.llm.messages import ChatMessage
 from src.messages.models import Message, MessageImage
 
 
@@ -19,8 +20,8 @@ def test_fixed_window_strategy_excludes_system_messages():
     context = FixedWindowStrategy(max_words=100).build_context(messages)
 
     assert context == [
-        {"role": "user", "content": f"{sent_at(hello)}\nhello"},
-        {"role": "assistant", "content": "hi"},
+        ChatMessage.of("user", f"{sent_at(hello)}\nhello"),
+        ChatMessage.of("assistant", "hi"),
     ]
 
 
@@ -65,10 +66,10 @@ def test_a_generated_image_keeps_its_id_in_later_turns():
 
     context = FixedWindowStrategy(max_words=200).build_context(messages)
 
-    assert context[0]["content"].startswith("Generated image: A lighthouse")
-    assert '<generated_image id="img-1" filename="generated-image-1.png" size="1024x1024">' in context[0]["content"]
-    assert "Prompt: A lighthouse at dawn" in context[0]["content"]
-    assert context[1] == {"role": "user", "content": f"{sent_at(post_it)}\npost it"}
+    assert context[0].text.startswith("Generated image: A lighthouse")
+    assert '<generated_image id="img-1" filename="generated-image-1.png" size="1024x1024">' in context[0].text
+    assert "Prompt: A lighthouse at dawn" in context[0].text
+    assert context[1] == ChatMessage.of("user", f"{sent_at(post_it)}\npost it")
 
 
 def test_each_user_message_says_when_it_was_sent_and_reads_the_same_on_every_later_call():
@@ -82,8 +83,8 @@ def test_each_user_message_says_when_it_was_sent_and_reads_the_same_on_every_lat
     first = FixedWindowStrategy(max_words=100).build_context(messages)
     later = FixedWindowStrategy(max_words=100).build_context(messages)
 
-    assert first[0]["content"] == "[Sent Friday, November 13, 2026 at 01:37 PM UTC]\npost it"
-    assert first[1]["content"] == "Posted.", "a reply carries no time, or the model starts writing them"
+    assert first[0].text == "[Sent Friday, November 13, 2026 at 01:37 PM UTC]\npost it"
+    assert first[1].text == "Posted.", "a reply carries no time, or the model starts writing them"
     assert later == first
 
 

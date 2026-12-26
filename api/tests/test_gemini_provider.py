@@ -8,6 +8,7 @@ from src.llm.chat import LLMEvent
 from src.llm.providers.gemini.catalog import GeminiCatalog
 from src.llm.providers.gemini.chat import GeminiProvider
 from src.settings.models import ProviderSettings
+from tests.llm_doubles import chat_messages
 from tests.mock_data import account_for
 
 
@@ -22,34 +23,22 @@ def test_gemini_provider_converts_messages_and_tool_results():
     provider = GeminiProvider()
 
     converted = provider._convert_messages(
-        [
+        chat_messages([
             {"role": "system", "content": "Be concise."},
             {"role": "user", "content": "Check alex@example.com"},
             {
                 "role": "assistant",
                 "content": [
-                    {
-                        "toolUse": {
-                            "toolUseId": "call_1",
-                            "name": "get_account_status",
-                            "input": {"email": "alex@example.com"},
-                            "thoughtSignature": b"gemini-signature",
-                        }
-                    }
+                    {"type": "tool_use", "id": "call_1", "name": "get_account_status", "input": {"email": "alex@example.com"}, "thought_signature": b"gemini-signature"}
                 ],
             },
             {
                 "role": "user",
                 "content": [
-                    {
-                        "toolResult": {
-                            "toolUseId": "call_1",
-                            "content": [{"text": '{"status": "active"}'}],
-                        }
-                    }
+                    {"type": "tool_result", "tool_use_id": "call_1", "content": '{"status": "active"}'}
                 ],
             },
-        ]
+        ])
     )
 
     assert converted.system_instruction == "Be concise."
@@ -209,7 +198,7 @@ async def test_gemini_provider_yields_usage_event_from_last_non_null_chunk(monke
     events = [
         event
         async for event in provider.stream_response(
-            messages=[{"role": "user", "content": "hi"}],
+            messages=chat_messages([{"role": "user", "content": "hi"}]),
             credentials={"api_key": "test-key"},
             tools=None,
             model="gemini-2.5-flash",

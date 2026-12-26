@@ -6,6 +6,7 @@ See docs/LLD-action-consent.md.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import sys
 import types
@@ -24,10 +25,12 @@ from src.agents.tool_runtime import ToolExecutionOutcome, build_default_tool_reg
 from src.agents.tool_runtime.specs import ToolCategory
 from src.consent.continuation import ConsentContinuation, decision_line
 from src.consent.gate import ConsentGate, SkillActions
-from src.consent.models import ConsentRequest, ConsentScope, ConsentStatus, SkillActionSubject, StandingConsent, TurnCheckpoint, skill_key
+from src.consent.models import ConsentRequest, ConsentScope, ConsentStatus, SkillActionSubject, StandingConsent, TurnCheckpoint, decode_exchange, skill_key
 from src.consent.payloads import is_consent_request
 from src.consent.preview import ConsentPreview, TextBlock
 from src.consent.repository import ConsentRepository, ConsentStateChanged
+from src.llm.messages import ChatMessage, ToolResultBlock, ToolUseBlock
+from src.llm.messages import TextBlock as Said
 from src.messages.models import Message
 from src.messages.repositories.in_memory import InMemoryMessageRepository
 from src.skills.models import ActorKind, AgentSkill, SkillActionManifest
@@ -277,8 +280,10 @@ def test_a_big_checkpoint_goes_to_s3_and_keeps_its_thought_signatures(dynamodb_t
     boto3.client("s3", region_name=settings.conversation_media_region).create_bucket(Bucket=settings.conversation_media_bucket)
     repository = ConsentRepository()
     request = repository.open(_request())
-    exchange = [{"role": "assistant", "content": [{"toolUse": {"toolUseId": "t", "name": "x", "input": {}, "thoughtSignature": b"\x00sig"}}]},
-                {"role": "user", "content": [{"text": "x" * 250_000}]}]
+    exchange = [
+        ChatMessage(role="assistant", content=[ToolUseBlock(id="t", name="x", thought_signature=b"\x00sig")]),
+        ChatMessage.of("user", "x" * 250_000),
+    ]
     kept = repository.keep_checkpoint(request, TurnCheckpoint(tool_use_id="t", model_name="m", exchange=exchange))
     assert kept.checkpoint.exchange is None and kept.checkpoint.exchange_ref
     assert repository.exchange_of(repository.get(request.consent_id).checkpoint) == exchange
@@ -304,10 +309,10 @@ class _Provider:
     """First call: some text and two tool calls. Any later call: an answer."""
 
     def __init__(self):
-        self.contexts: list[list[dict]] = []
+        self.contexts: list[list[ChatMessage]] = []
 
     async def stream_response(self, context, credentials, tools, model, cache_key=None):
-        self.contexts.append(json.loads(json.dumps(context, default=str)))
+        self.contexts.append(copy.deepcopy(context))
         if len(self.contexts) == 1:
             yield _Event("text", "Here it is. ")
             yield _ToolCall("ask", "needs_consent")
@@ -342,37 +347,44 @@ def _loop(provider, router, context, **kwargs) -> list:
 
 def test_a_turn_pauses_on_a_card_and_skips_what_came_after_it():
     provider, router = _Provider(), _Router()
-    context = [{"role": "system", "content": "s"}, {"role": "user", "content": "post hello"}]
+    context = [ChatMessage.of("system", "s"), ChatMessage.of("user", "post hello")]
     items = _loop(provider, router, context)
 
     assert router.ran == ["needs_consent"] and len(provider.contexts) == 1
     paused = next(item for item in items if isinstance(item, TurnPaused))
     assert paused.tool_use_id == "ask"
     assistant, results = paused.exchange
-    assert assistant["content"][0] == {"text": "Here it is. "}
-    assert assistant["content"][1]["toolUse"]["thoughtSignature"] == b"sig-ask"
-    skipped = json.loads(results["content"][1]["toolResult"]["content"][0]["text"])
+    said, asked, _ = assistant.content
+    assert said == Said(text="Here it is. ")
+    assert isinstance(asked, ToolUseBlock) and asked.thought_signature == b"sig-ask"
+    skipped = json.loads(results.content[1].content)
     assert "waiting for the person" in skipped["skipped"]
     # No instruction rides on the exchange: a resumed turn adds its own
-    assert all("toolResult" in block for block in results["content"])
+    assert all(isinstance(block, ToolResultBlock) for block in results.content)
 
 
 def test_a_resumed_turn_carries_on_from_its_exchange():
     provider = _Provider()
     provider.contexts.append([])  # so this provider answers straight away
-    exchange = [{"role": "assistant", "content": [{"toolUse": {"toolUseId": "ask", "name": "x", "input": {}}}]},
-                {"role": "user", "content": [{"toolResult": {"toolUseId": "ask", "content": [{"text": '{"consent": "approved"}'}]}}]}]
-    context = [{"role": "system", "content": "s"}, {"role": "user", "content": "post hello"}]
+    exchange = _exchange("ask", "x", '{"consent": "approved"}')
+    context = [ChatMessage.of("system", "s"), ChatMessage.of("user", "post hello")]
     _loop(provider, _Router(), context, resume_exchange=exchange)
 
     seen = provider.contexts[1]
     tool_use, results = exchange
     assert seen[2] == tool_use
     # The decision as the call's result, then the instruction to carry on
-    assert seen[3]["content"] == [*results["content"], {"text": POST_TOOL_CONTINUATION_PROMPT}]
+    assert seen[3].content == [*results.content, Said(text=POST_TOOL_CONTINUATION_PROMPT)]
 
 
 # --- running what was approved --------------------------------------------------------------------
+
+
+def _exchange(tool_use_id: str, tool_name: str, result: str) -> list[ChatMessage]:
+    return [
+        ChatMessage(role="assistant", content=[ToolUseBlock(id=tool_use_id, name=tool_name)]),
+        ChatMessage(role="user", content=[ToolResultBlock(tool_use_id=tool_use_id, content=result)]),
+    ]
 
 
 def _agent(model: str = "model-1") -> Agent:
@@ -384,8 +396,7 @@ def _paused_request(repository: ConsentRepository, messages: InMemoryMessageRepo
     request = repository.open(_request(arguments={"text": "hello"}, editable=["text"]))
     reply = Message(conversation_id=CONVERSATION_ID, role="assistant", content="Please review this.")
     messages.save(reply)
-    exchange = [{"role": "assistant", "content": [{"toolUse": {"toolUseId": "tooluse-1", "name": "execute_skill_action", "input": {}}}]},
-                {"role": "user", "content": [{"toolResult": {"toolUseId": "tooluse-1", "content": [{"text": "{}"}]}}]}]
+    exchange = _exchange("tooluse-1", "execute_skill_action", "{}")
     return repository.keep_checkpoint(
         request, TurnCheckpoint(tool_use_id="tooluse-1", model_name="model-1", exchange=exchange, assistant_message_id=reply.message_id)
     )
@@ -396,6 +407,26 @@ def _continue(runtime, repository, messages, request, agent=None):
     continuation = ConsentContinuation(request.consent_id, agent or _agent(), repository=repository,
                                        message_repo=messages, skill_runtime=runtime)
     return asyncio.run(continuation.run(events.append)), events
+
+
+def test_a_turn_paused_before_the_context_was_typed_still_resumes():
+    """Approvals wait for days, so rows saved in Bedrock's shape are still read."""
+    stored = [
+        {"role": "assistant", "content": [
+            {"text": "Posting."},
+            {"toolUse": {"toolUseId": "ask", "name": "post", "input": {"text": "hi"},
+                         "thoughtSignature": {"__bytes__": "c2ln"}}},
+        ]},
+        {"role": "user", "content": [{"toolResult": {"toolUseId": "ask", "content": [{"text": "{}"}]}}]},
+    ]
+
+    assert decode_exchange(stored) == [
+        ChatMessage(role="assistant", content=[
+            Said(text="Posting."),
+            ToolUseBlock(id="ask", name="post", input={"text": "hi"}, thought_signature=b"sig"),
+        ]),
+        ChatMessage(role="user", content=[ToolResultBlock(tool_use_id="ask", content="{}")]),
+    ]
 
 
 def test_approving_runs_the_stored_call_with_the_edits_and_resumes_the_turn(runtime, posted):
@@ -409,7 +440,7 @@ def test_approving_runs_the_stored_call_with_the_edits_and_resumes_the_turn(runt
     assert repository.get(request.consent_id).status is ConsentStatus.SUCCEEDED
     assert [e.event_type.value for e in events] == ["TOOL_CALL_START", "TOOL_CALL_RESULT", "CONSENT_UPDATED"]
     assert turn_input.resume is not None
-    answered = json.loads(turn_input.resume.exchange[1]["content"][0]["toolResult"]["content"][0]["text"])
+    answered = json.loads(turn_input.resume.exchange[1].content[0].content)
     assert answered["consent"] == "approved" and answered["edited"] == ["text"] and answered["result"] == {"posted": "bye"}
     assert 'decision="approved"' in turn_input.user_message and 'edited="text"' in turn_input.user_message
 
@@ -421,7 +452,7 @@ def test_rejecting_runs_nothing_and_tells_the_turn_why(runtime, posted):
     turn_input, _ = _continue(runtime, repository, messages, request)
 
     assert posted == []
-    answered = json.loads(turn_input.resume.exchange[1]["content"][0]["toolResult"]["content"][0]["text"])
+    answered = json.loads(turn_input.resume.exchange[1].content[0].content)
     assert answered == {"consent": "rejected", "reason": "Too long"}
 
 

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from src.llm import providers
+from src.llm.messages import ChatMessage
 from src.llm.models import ModelInfo
 from src.llm.providers import Provider
 
@@ -44,3 +45,13 @@ def use_chat_everywhere(monkeypatch: pytest.MonkeyPatch, chat: Any) -> None:
     monkeypatch.setattr(
         providers, "PROVIDERS", tuple(dataclasses.replace(candidate, chat=chat) for candidate in providers.PROVIDERS)
     )
+
+
+def chat_messages(messages: list[dict[str, Any]]) -> list[ChatMessage]:
+    """Messages written short: `content` is what was said, or a list of blocks."""
+    return [
+        ChatMessage.of(message["role"], message["content"])
+        if isinstance(message["content"], str)
+        else ChatMessage.model_validate(message)
+        for message in messages
+    ]

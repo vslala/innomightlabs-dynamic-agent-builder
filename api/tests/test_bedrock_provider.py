@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from src.llm.providers.bedrock.chat import BedrockProvider, usage_event
+from tests.llm_doubles import chat_messages
 
 
 def test_bedrock_provider_converts_canonical_messages() -> None:
     provider = BedrockProvider()
 
     converted = provider._convert_messages(
-        [
+        chat_messages([
             {"role": "system", "content": "Use tools carefully."},
             {"role": "user", "content": "List buckets"},
             {
@@ -32,7 +33,7 @@ def test_bedrock_provider_converts_canonical_messages() -> None:
                     }
                 ],
             },
-        ]
+        ])
     )
 
     assert converted.system_prompt == "Use tools carefully."
@@ -121,7 +122,7 @@ async def test_bedrock_provider_yields_usage_event_from_metadata(monkeypatch) ->
     events = [
         event
         async for event in provider.stream_response(
-            messages=[{"role": "user", "content": "hi"}],
+            messages=chat_messages([{"role": "user", "content": "hi"}]),
             credentials={"access_key": "a", "secret_key": "b"},
             tools=None,
             model="claude-3-7-sonnet",

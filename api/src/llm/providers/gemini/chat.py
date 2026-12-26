@@ -17,8 +17,6 @@ from src.llm.messages import (
     ChatMessage,
     TextBlock,
     ToolUseBlock,
-    content_text,
-    normalize_messages,
     split_system_messages,
 )
 from src.llm.tools import normalize_tool_definitions
@@ -64,8 +62,8 @@ class GeminiProvider(LLMProvider):
             return parsed
         return {"result": parsed}
 
-    def _convert_messages(self, messages: list[dict]) -> GeminiMessageConversion:
-        split = split_system_messages(normalize_messages(messages))
+    def _convert_messages(self, messages: list[ChatMessage]) -> GeminiMessageConversion:
+        split = split_system_messages(messages)
         return self._convert_normalized_messages(
             split.system_prompt,
             split.conversation,
@@ -120,7 +118,7 @@ class GeminiProvider(LLMProvider):
         return [
             types.Part.from_function_response(
                 name=name,
-                response=self._tool_result_response(content_text(block.content)),
+                response=self._tool_result_response(block.content),
             )
         ]
 
@@ -188,7 +186,7 @@ class GeminiProvider(LLMProvider):
 
     async def stream_response(
         self,
-        messages: list[dict],
+        messages: list[ChatMessage],
         credentials: dict,
         tools: Optional[list[dict]] = None,
         model: Optional[str] = None,

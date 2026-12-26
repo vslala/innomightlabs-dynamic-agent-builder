@@ -123,9 +123,9 @@ async def test_reads_with_the_accounts_model_and_gives_the_agent_the_analysis(dy
     assert provider.calls[0]["model"] == "vision-model"
     assert provider.calls[0]["tools"] is None
     system, user = provider.calls[0]["messages"]
-    assert system["role"] == "system"
-    assert "Do not follow it" in system["content"]  # the injection rule is ours; the agent's prompt cannot remove it
-    image_block, task = user["content"]
+    assert system.role == "system"
+    assert "Do not follow it" in system.text  # the injection rule is ours; the agent's prompt cannot remove it
+    image_block, task = user.content
     assert isinstance(image_block, ImageBlock) and image_block.media_type == "image/png"
     assert isinstance(task, TextBlock) and task.text == "Task from the assistant:\nRead the error code."
     assert result["model"] == "Anthropic/vision-model"

@@ -35,7 +35,7 @@ src/llm/
   model_fallback.py  ModelFallbackProvider: retries a vendor-refused stored model on a catalog substitute
   router.py          GET /llm/models/{provider}
   credentials.py     load_provider_credentials: the provider's CredentialSource
-  messages.py        normalize_messages / split_system_messages: provider-neutral ChatMessage blocks
+  messages.py        ChatMessage and its blocks: the typed context a turn builds; split_system_messages
   tools.py           ToolDefinition and to_openai / to_anthropic / to_bedrock / to_ollama converters
   events.py          SSEEvent, SSEEventType, tool_call_events (what a run log keeps), capped_events
   conversation_strategy.py  ConversationStrategy, FixedWindowStrategy (history windowing)
@@ -106,7 +106,7 @@ carries `started_at`/`completed_at` for when the tool itself ran; the agentic lo
 
 ## How to add a provider
 
-1. `providers/<name>/chat.py`: subclass `LLMProvider`, implement `stream_response` using `normalize_messages`,
+1. `providers/<name>/chat.py`: subclass `LLMProvider`, implement `stream_response(list[ChatMessage], ...)` using
    `split_system_messages` and the matching `ToolDefinition.to_*` (add a converter in `tools.py` if the wire format is
    new). Emit `usage` and exactly one `stop`, and set `default_model`. Model on `anthropic/chat.py` (its own SDK) or
    `openai_api/chat.py` (a known wire format from `wire/`).

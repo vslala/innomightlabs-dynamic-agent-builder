@@ -15,6 +15,7 @@ import time
 from collections.abc import AsyncIterator, Sequence
 from typing import Optional
 
+from src.llm.messages import ChatMessage
 from src.llm.models import ModelCapability, ModelInfo
 from src.llm.chat import LLMEvent, LLMProvider
 from src.llm.providers.provider import Provider
@@ -60,7 +61,7 @@ class ModelFallbackProvider(LLMProvider):
 
     async def stream_response(
         self,
-        messages: list[dict],
+        messages: list[ChatMessage],
         credentials: dict,
         tools: Optional[list[dict]] = None,
         model: Optional[str] = None,

@@ -189,7 +189,7 @@ async def test_the_turn_takes_the_answers_before_ila_sees_it(session, monkeypatc
     prompts: list[str] = []
 
     async def fake_loop(**kwargs):
-        prompts.append(kwargs["context"][0]["content"])
+        prompts.append(kwargs["context"][0].text)
         yield SSEEvent(event_type=SSEEventType.AGENT_RESPONSE_TO_USER, content="Thanks.")
         yield TurnComplete(full_text="Thanks.")
 

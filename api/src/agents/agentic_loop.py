@@ -31,6 +31,7 @@ from src.agents.turn_runtime import AgentTurnRuntime, emit_turn_event, use_turn_
 from src.common import MAX_TOOL_ITERATIONS
 from src.llm.events import SSEEvent, SSEEventType
 from src.llm.chat import LLMEvent
+from src.llm.messages import ChatMessage, TextBlock, ToolResultBlock
 from src.token_usage.models import TokenUsageRecord
 from src.token_usage.service import TokenUsageService
 
@@ -105,7 +106,7 @@ class TurnPaused:
     on from once the person decides. `tool_use_id` is the call waiting on them.
     """
 
-    exchange: list[dict[Any, Any]]
+    exchange: list[ChatMessage]
     tool_use_id: str
 
 
@@ -113,7 +114,7 @@ class TurnPaused:
 class TurnResume:
     """Carry on a paused turn: its exchange, with the waiting call's result now filled in."""
 
-    exchange: list[dict[Any, Any]]
+    exchange: list[ChatMessage]
     #: The paused turn's reply. It is the card in the chat; the resumed context leaves it out, as the exchange holds it.
     paused_reply_id: str
 
@@ -125,7 +126,7 @@ LoopYield = SSEEvent | PromptRefreshNeeded | TurnPaused | TurnComplete
 class LLMProvider(Protocol):
     def stream_response(
         self,
-        context: list[dict[Any, Any]],
+        context: list[ChatMessage],
         credentials: dict[Any, Any],
         tools: Optional[list[dict[Any, Any]]] = None,
         model: Optional[str] = None,
@@ -231,14 +232,14 @@ def next_step_after_call(call: _ModelCall, *, tools_ran: bool) -> Step:
 async def run_agentic_tool_loop(
     *,
     provider: LLMProvider,
-    context: list[dict[Any, Any]],
+    context: list[ChatMessage],
     credentials: dict[Any, Any],
     tools: list[dict[Any, Any]],
     model: str,
     tool_router: ToolRouter,
     state: AgentTurnState,
     token_usage_service: Optional[TokenUsageRecorder] = None,
-    resume_exchange: Optional[list[dict[Any, Any]]] = None,
+    resume_exchange: Optional[list[ChatMessage]] = None,
 ) -> AsyncIterator[LoopYield]:
     """Call the model, run whatever tools it asks for, repeat until it answers.
 
@@ -305,7 +306,7 @@ class _Turn:
     """One user turn's collaborators, and the few facts that span its model calls."""
 
     provider: LLMProvider
-    context: list[dict[Any, Any]]
+    context: list[ChatMessage]
     credentials: dict[Any, Any]
     tools: list[dict[Any, Any]]
     model: str
@@ -324,7 +325,7 @@ class _Turn:
     #: The call the person has to decide on before the turn can go on.
     paused_on: str | None = None
     #: The one instruction riding on the latest tool results, so the context never fills with copies.
-    _nudge: tuple[dict[Any, Any], dict[str, str]] | None = None
+    _nudge: tuple[ChatMessage, TextBlock] | None = None
 
     async def call_model(self, call: _ModelCall, step: Step) -> AsyncIterator[SSEEvent]:
         """Stream one model call into `call`. A summary call offers no tools and ignores any it is sent."""
@@ -377,7 +378,7 @@ class _Turn:
         """Run the call's tools one after another, in the order the model asked for them."""
         append_assistant_tool_uses(self.context, iteration_text=call.text, tool_events=call.tool_calls)
 
-        tool_results: list[dict[str, Any]] = []
+        tool_results: list[ToolResultBlock] = []
         refresh_prompt = False
         for tool_event in call.tool_calls:
             started_at: datetime | None = None
@@ -407,11 +408,11 @@ class _Turn:
         if refresh_prompt:
             yield PromptRefreshNeeded()
 
-    def take_exchange(self) -> list[dict[Any, Any]]:
+    def take_exchange(self) -> list[ChatMessage]:
         """This turn's messages without the instruction riding on them: what a resumed turn starts from."""
         if self._nudge is not None:
             message, block = self._nudge
-            message["content"].remove(block)
+            message.content.remove(block)
             self._nudge = None
         return copy.deepcopy(self.context[self.exchange_start :])
 
@@ -419,9 +420,9 @@ class _Turn:
         """Put `text` on the latest tool results, taking it off wherever it rode before."""
         if self._nudge is not None:
             message, block = self._nudge
-            message["content"].remove(block)
-        block = {"text": text}
-        self.context[-1]["content"].append(block)
+            message.content.remove(block)
+        block = TextBlock(text=text)
+        self.context[-1].content.append(block)
         self._nudge = (self.context[-1], block)
 
     async def _execute_and_settle(self, tool_event: LLMEvent) -> ToolExecutionOutcome:
@@ -446,7 +447,7 @@ class _Turn:
         return replace(settled, success=succeeded, refresh_prompt=outcome.refresh_prompt or settled.refresh_prompt)
 
 
-def _context_chars(context: list[dict[Any, Any]]) -> int:
+def _context_chars(context: list[ChatMessage]) -> int:
     """Roughly how much the model reads on this call, so a runaway context shows up in the logs."""
     return len(repr(context))
 

@@ -20,6 +20,7 @@ from src.llm.images import ImageGenerationOptions, collect_images
 from src.llm.models import ModelCapability
 from src.llm.providers import provider
 from src.settings.models import ProviderSettings
+from tests.llm_doubles import chat_messages
 from tests.mock_data import TEST_USER_EMAIL, agent_fields, conversation_fields
 from tests.test_agent_image_generation_service import FakeStorage
 
@@ -78,7 +79,7 @@ async def _chat(monkeypatch, events: list[dict], tools=None, model=None):
     return [
         event
         async for event in GROK.chat.stream_response(
-            [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hi"}],
+            chat_messages([{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hi"}]),
             {"api_key": "xai-test"},
             tools,
             model,
@@ -120,7 +121,7 @@ async def test_grok_streams_text_a_tool_call_usage_and_one_stop(monkeypatch):
 
 async def test_grok_without_a_key_says_which_credential_is_missing():
     with pytest.raises(ValueError, match="api_key"):
-        [event async for event in GROK.chat.stream_response([{"role": "user", "content": "Hi"}], {})]
+        [event async for event in GROK.chat.stream_response(chat_messages([{"role": "user", "content": "Hi"}]), {})]
 
 
 def test_xais_unknown_model_answer_is_a_refusal_the_fallback_retries():

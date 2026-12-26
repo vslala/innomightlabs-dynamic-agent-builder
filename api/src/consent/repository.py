@@ -25,6 +25,7 @@ from src.consent.models import (
     encode_exchange,
 )
 from src.db import get_dynamodb_resource
+from src.llm.messages import ChatMessage
 
 #: A checkpoint up to this size stays on the request's item; a bigger one goes to S3 (DynamoDB refuses items over
 #: 400 KB), the same rule as big tool-job results.
@@ -123,7 +124,7 @@ class ConsentRepository:
 
     def keep_checkpoint(self, request: ConsentRequest, checkpoint: TurnCheckpoint) -> ConsentRequest:
         """Save the paused turn's exchange on its request, in S3 when it is too big for the item."""
-        body = json.dumps(encode_exchange(checkpoint.exchange), ensure_ascii=False).encode("utf-8")
+        body = json.dumps(encode_exchange(checkpoint.exchange or []), ensure_ascii=False).encode("utf-8")
         if len(body) > INLINE_CHECKPOINT_MAX_BYTES:
             key = f"{member_prefix(request.account_id, request.owner_id)}/consents/{request.consent_id}/checkpoint.json"
             self.storage.put_artifact(key=key, body=body, content_type="application/json")
@@ -132,15 +133,14 @@ class ConsentRepository:
         self.table.put_item(Item=kept.to_dynamo_item())
         return kept
 
-    def exchange_of(self, checkpoint: TurnCheckpoint) -> list[dict[str, Any]] | None:
+    def exchange_of(self, checkpoint: TurnCheckpoint) -> list[ChatMessage] | None:
         if checkpoint.exchange is not None:
             return checkpoint.exchange
         if checkpoint.exchange_ref:
             try:
-                exchange: list[dict[str, Any]] = decode_exchange(json.loads(self.storage.get_object_body(checkpoint.exchange_ref)))
+                return decode_exchange(json.loads(self.storage.get_object_body(checkpoint.exchange_ref)))
             except Exception:
                 return None
-            return exchange
         return None
 
     def image_url(self, s3_key: str) -> str:

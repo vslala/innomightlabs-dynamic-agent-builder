@@ -181,14 +181,14 @@ async def _turn(session, monkeypatch, *, open_ids=()):  # noqa: F811
     prompts: list[str] = []
 
     async def fake_loop(**kwargs):
-        prompts.append(kwargs["context"][0]["content"])
+        prompts.append(kwargs["context"][0].text)
         if open_ids:
             outcome = await kwargs["tool_router"].execute(
                 tool_name="open_pages", tool_input={"page_ids": list(open_ids)}, tool_use_id="t1", state=kwargs["state"]
             )
             assert outcome.refresh_prompt
             yield PromptRefreshNeeded()
-            prompts.append(kwargs["context"][0]["content"])
+            prompts.append(kwargs["context"][0].text)
         yield SSEEvent(event_type=SSEEventType.AGENT_RESPONSE_TO_USER, content="Ok.")
         yield TurnComplete(full_text="Ok.")
 

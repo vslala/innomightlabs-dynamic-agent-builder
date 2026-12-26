@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Optional
 
 from src.llm.chat import LLMEvent, LLMProvider
+from src.llm.messages import ChatMessage
 from src.llm.wire.responses import bearer_headers, responses_body, stream_chat
 
 GROK_API_BASE_URL = "https://api.x.ai/v1"
@@ -17,7 +18,7 @@ class GrokProvider(LLMProvider):
 
     async def stream_response(
         self,
-        messages: list[dict],
+        messages: list[ChatMessage],
         credentials: dict,
         tools: Optional[list[dict]] = None,
         model: Optional[str] = None,

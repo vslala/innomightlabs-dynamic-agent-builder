@@ -1,87 +1,41 @@
 from __future__ import annotations
 
-from src.llm.messages import TextBlock, ToolResultBlock, ToolUseBlock, normalize_messages, split_system_messages
+from src.llm.messages import (
+    ChatMessage,
+    ImageBlock,
+    TextBlock,
+    ToolResultBlock,
+    ToolUseBlock,
+    split_system_messages,
+)
 from src.llm.tools import normalize_anthropic_tools, normalize_tool_definitions
 
 
-def test_normalize_messages_accepts_internal_bedrock_style_blocks() -> None:
-    messages = normalize_messages(
-        [
-            {"role": "system", "content": [{"text": "Be concise."}]},
-            {"role": "assistant", "content": [{"text": "Checking."}]},
-            {
-                "role": "assistant",
-                "content": [
-                    {
-                        "toolUse": {
-                            "toolUseId": "call_1",
-                            "name": "lookup",
-                            "input": {"id": "123"},
-                            "thoughtSignature": b"signature",
-                        }
-                    }
-                ],
-            },
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "toolResult": {
-                            "toolUseId": "call_1",
-                            "content": [{"text": '{"ok": true}'}],
-                        }
-                    }
-                ],
-            },
-        ]
-    )
+def test_system_messages_are_split_from_the_conversation() -> None:
+    reply = ChatMessage.of("assistant", "Checking.")
 
-    split = split_system_messages(messages)
+    split = split_system_messages([ChatMessage.of("system", "Be concise."), reply])
 
     assert split.system_prompt == "Be concise."
-    assert split.conversation[0].content == [TextBlock(text="Checking.")]
-    assert split.conversation[1].content == [
-        ToolUseBlock(
-            id="call_1",
-            name="lookup",
-            input={"id": "123"},
-            thought_signature=b"signature",
-        )
-    ]
-    assert split.conversation[2].content == [
-        ToolResultBlock(tool_use_id="call_1", content='{"ok": true}')
-    ]
+    assert split.conversation == [reply]
 
 
-def test_normalize_messages_accepts_anthropic_style_blocks() -> None:
-    messages = normalize_messages(
-        [
-            {
-                "role": "assistant",
-                "content": [
-                    {
-                        "type": "tool_use",
-                        "id": "call_1",
-                        "name": "lookup",
-                        "input": {"id": "123"},
-                    }
-                ],
-            },
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "tool_result",
-                        "tool_use_id": "call_1",
-                        "content": "found",
-                    }
-                ],
-            },
-        ]
+def test_a_messages_text_leaves_out_its_tool_calls() -> None:
+    message = ChatMessage(
+        role="assistant",
+        content=[TextBlock(text="Checking."), ToolUseBlock(id="call_1", name="lookup", input={})],
     )
 
-    assert messages[0].content == [ToolUseBlock(id="call_1", name="lookup", input={"id": "123"})]
-    assert messages[1].content == [ToolResultBlock(tool_use_id="call_1", content="found")]
+    assert message.text == "Checking."
+
+
+def test_a_dumped_message_reads_back_with_the_same_block_types() -> None:
+    message = ChatMessage(
+        role="user",
+        content=[ToolResultBlock(tool_use_id="call_1", content="found"), ImageBlock(media_type="image/png", data=b"png")],
+    )
+
+    assert ChatMessage.model_validate(message.model_dump()) == message
 
 
 def test_normalize_tool_definitions_accepts_function_and_custom_shapes() -> None:

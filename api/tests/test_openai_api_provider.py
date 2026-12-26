@@ -15,6 +15,7 @@ from src.llm.providers import find_provider, provider
 from src.llm.providers.openai_api.catalog import OpenAIAPICatalog
 from src.llm.providers.openai_api.chat import OpenAIAPIProvider
 from src.settings.models import ProviderSettings
+from tests.llm_doubles import chat_messages
 from tests.mock_data import account_for, TEST_USER_EMAIL
 
 
@@ -76,7 +77,7 @@ async def _events(monkeypatch, response: FakeStreamResponse, credentials=None, t
     events = [
         event
         async for event in OpenAIAPIProvider().stream_response(
-            messages=[{"role": "system", "content": "Be terse."}, {"role": "user", "content": "Weather in Paris?"}],
+            messages=chat_messages([{"role": "system", "content": "Be terse."}, {"role": "user", "content": "Weather in Paris?"}]),
             credentials={"api_key": "sk-test"} if credentials is None else credentials,
             tools=tools,
             model="gpt-5.5",

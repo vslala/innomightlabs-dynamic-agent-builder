@@ -17,7 +17,7 @@ from typing import Any, AsyncIterator, NoReturn, Optional
 import httpx
 
 from src.config.settings import settings
-from src.llm.messages import ImageBlock, TextBlock, ToolResultBlock, ToolUseBlock, normalize_messages
+from src.llm.messages import ChatMessage, ImageBlock, TextBlock, ToolResultBlock, ToolUseBlock
 from src.llm.providers.ollama.connection import OllamaConnection
 from src.llm.tools import normalize_tool_definitions
 from src.llm.chat import LLMEvent, LLMProvider, StopReason, stop_reason_of
@@ -48,7 +48,7 @@ class OllamaProvider(LLMProvider):
         # Injectable purely so tests can drive the client with httpx.MockTransport.
         self._transport = transport
 
-    def _convert_messages(self, messages: list[dict]) -> list[dict[str, Any]]:
+    def _convert_messages(self, messages: list[ChatMessage]) -> list[dict[str, Any]]:
         """Convert provider-neutral messages into Ollama chat messages.
 
         Ollama takes the system prompt as an ordinary `system` message, tool
@@ -59,7 +59,7 @@ class OllamaProvider(LLMProvider):
         tool_names_by_id: dict[str, str] = {}
         converted: list[dict[str, Any]] = []
 
-        for message in normalize_messages(messages):
+        for message in messages:
             text_chunks: list[str] = []
             images: list[str] = []
             tool_calls: list[dict[str, Any]] = []
@@ -101,7 +101,7 @@ class OllamaProvider(LLMProvider):
     def _request_input(
         self,
         model_id: str,
-        messages: list[dict],
+        messages: list[ChatMessage],
         tools: Optional[list[dict]],
         think: Optional[bool] = None,
     ) -> OllamaRequestInput:
@@ -182,7 +182,7 @@ class OllamaProvider(LLMProvider):
 
     async def stream_response(
         self,
-        messages: list[dict],
+        messages: list[ChatMessage],
         credentials: dict,
         tools: Optional[list[dict]] = None,
         model: Optional[str] = None,

@@ -318,7 +318,7 @@ def test_turn_prompt_carries_the_schema_of_an_action_used_last_turn(registry, dy
     )
 
     async def fake_loop(**kwargs):
-        prompts.append(kwargs["context"][0]["content"])
+        prompts.append(kwargs["context"][0].text)
         for item in next(turns):
             yield item
 

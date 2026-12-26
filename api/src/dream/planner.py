@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from src.dream.models import DreamPlan
 from src.dream.sessions import DreamSessionChunk
 from src.llm.chat import LLMProvider
+from src.llm.messages import ChatMessage
 from src.memory.models import CoreMemory, MemoryBlockDefinition
 from src.smart_suggestions.strategies import _extract_json_object
 
@@ -76,8 +77,8 @@ class DreamPlanner:
             ],
         }
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": json.dumps(payload)},
+            ChatMessage.of("system", SYSTEM_PROMPT),
+            ChatMessage.of("user", json.dumps(payload)),
         ]
         last_error: ValueError | ValidationError = ValueError("Dream planner returned an empty response")
         for _attempt in range(MAX_PARSE_ATTEMPTS):
@@ -92,7 +93,7 @@ class DreamPlanner:
         provider: LLMProvider,
         credentials: dict,
         model_name: str,
-        messages: list[dict],
+        messages: list[ChatMessage],
         stall_timeout_seconds: float,
     ) -> DreamPlanningResult:
         response = ""

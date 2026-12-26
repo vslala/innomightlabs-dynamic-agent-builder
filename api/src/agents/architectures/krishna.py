@@ -25,6 +25,7 @@ from src.connectors.mcp.service import MCPConnectorService
 from src.knowledge.access import readable_by_agent
 from src.knowledge.repository import AgentKnowledgeBaseRepository, KnowledgeBaseRepository
 from src.llm.events import SSEEvent
+from src.llm.messages import ChatMessage
 from src.memory import MemoryRepository
 from src.memory.snapshot import CoreMemorySnapshot
 from src.messages.models import Message
@@ -152,7 +153,7 @@ class KrishnaArchitecture(LoopArchitecture):
     def _recent_skill_actions(
         self,
         state: AgentTurnState,
-        history: list[dict[str, Any]],
+        history: list[ChatMessage],
     ) -> list[LoadedSkillRuntimeResponse]:
         """Schemas of recently used skill actions, so the agent need not reload them.
 
