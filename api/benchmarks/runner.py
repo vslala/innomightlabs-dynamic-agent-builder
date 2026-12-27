@@ -99,10 +99,10 @@ def run_suite(
                         chosen = ModelChoice("Ollama", MODEL_NAME, {"endpoint_url": f"{model_url}/worlds/{key}"})
 
                     result = TrialResult(task.name, trial)
-                    client: TrialClient | None = None
+                    # A set-up that fails (a wrong model or key) ends the run: it is not the agent failing the task
+                    client = TrialClient.set_up(api_url, chosen, f"{tools_url}/worlds/{key}/mcp")
                     started = time.monotonic()
                     try:
-                        client = TrialClient.set_up(api_url, chosen, f"{tools_url}/worlds/{key}/mcp")
                         for message in scenario.turns:
                             outcome = client.say(message, timeout_seconds)
                             result.replies.append(outcome.reply)
@@ -123,9 +123,7 @@ def run_suite(
     return run
 
 
-def _add_usage(result: TrialResult, client: TrialClient | None) -> None:
-    if client is None:
-        return
+def _add_usage(result: TrialResult, client: TrialClient) -> None:
     try:
         usage = client.usage()
     except httpx.HTTPError:

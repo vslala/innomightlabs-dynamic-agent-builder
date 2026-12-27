@@ -23,7 +23,10 @@ def main() -> None:
     run.add_argument("--timeout", type=float, default=600, help="seconds allowed for one turn")
     run.add_argument("--provider", help="Anthropic, OpenAIAPI, Gemini, Ollama...; without it the model is scripted")
     run.add_argument("--model")
-    run.add_argument("--key-env", help="environment variable that holds the provider's API key")
+    run.add_argument(
+        "--credential", action="append", default=[], metavar="FIELD=ENV_VAR",
+        help="a provider setting read from the environment, e.g. api_key=ANTHROPIC_API_KEY",
+    )
     run.add_argument("--endpoint", help="the Ollama endpoint URL")
     run.add_argument("--overwrite", action="store_true", help="replace a saved run of the same label")
 
@@ -49,16 +52,19 @@ def _run(args: argparse.Namespace) -> None:
     path = RESULTS_DIR / f"{args.label}.json"
     if path.exists() and not args.overwrite:
         sys.exit(f"{path} exists. A real-model run costs money: pick another --label, or pass --overwrite.")
-    finished = run_suite(
-        label=args.label,
-        tasks=[task for task in SUITE if not args.task or task.name in args.task],
-        trials=args.trials,
-        path=path,
-        model=_model_choice(args),
-        code=args.code,
-        timeout_seconds=args.timeout,
-        on_trial=_print_trial,
-    )
+    try:
+        finished = run_suite(
+            label=args.label,
+            tasks=[task for task in SUITE if not args.task or task.name in args.task],
+            trials=args.trials,
+            path=path,
+            model=_model_choice(args),
+            code=args.code,
+            timeout_seconds=args.timeout,
+            on_trial=_print_trial,
+        )
+    except RuntimeError as error:
+        sys.exit(str(error))
     print(f"\n{summary(finished)}")
 
 
@@ -75,10 +81,11 @@ def _model_choice(args: argparse.Namespace) -> ModelChoice | None:
     if not args.model:
         sys.exit("--provider needs --model")
     credentials: dict[str, str] = {}
-    if args.key_env:
-        if not os.environ.get(args.key_env):
-            sys.exit(f"{args.key_env} is not set")
-        credentials["api_key"] = os.environ[args.key_env]
+    for pair in args.credential:
+        name, _, variable = pair.partition("=")
+        if not os.environ.get(variable):
+            sys.exit(f"--credential takes FIELD=ENV_VAR; the variable {variable!r} is not set")
+        credentials[name] = os.environ[variable]
     if args.endpoint:
         credentials["endpoint_url"] = args.endpoint
     return ModelChoice(args.provider, args.model, credentials)
