@@ -1,4 +1,4 @@
-"""`uv run python -m benchmarks run --label <name>`, from `api/`. See benchmarks/README.md."""
+"""`uv run python -m benchmarks run|report|compare`, from `api/`. See benchmarks/README.md."""
 
 import argparse
 import os
@@ -6,7 +6,8 @@ import sys
 from pathlib import Path
 
 from benchmarks.client import ModelChoice
-from benchmarks.runner import API_DIR, RESULTS_DIR, TrialResult, run_suite
+from benchmarks.report import comparison, summary
+from benchmarks.runner import API_DIR, RESULTS_DIR, Run, TrialResult, run_suite
 from benchmarks.tasks import SUITE
 
 
@@ -24,19 +25,48 @@ def main() -> None:
     run.add_argument("--model")
     run.add_argument("--key-env", help="environment variable that holds the provider's API key")
     run.add_argument("--endpoint", help="the Ollama endpoint URL")
+    run.add_argument("--overwrite", action="store_true", help="replace a saved run of the same label")
+
+    report = commands.add_parser("report", help="summarise a saved run")
+    report.add_argument("label")
+    compare = commands.add_parser("compare", help="what changed between two saved runs")
+    compare.add_argument("before")
+    compare.add_argument("after")
 
     args = parser.parse_args()
-    tasks = [task for task in SUITE if not args.task or task.name in args.task]
-    run_suite(
+    if args.command == "report":
+        print(summary(_saved(args.label)))
+    elif args.command == "compare":
+        try:
+            print(comparison(_saved(args.before), _saved(args.after)))
+        except ValueError as error:
+            sys.exit(str(error))
+    else:
+        _run(args)
+
+
+def _run(args: argparse.Namespace) -> None:
+    path = RESULTS_DIR / f"{args.label}.json"
+    if path.exists() and not args.overwrite:
+        sys.exit(f"{path} exists. A real-model run costs money: pick another --label, or pass --overwrite.")
+    finished = run_suite(
         label=args.label,
-        tasks=tasks,
+        tasks=[task for task in SUITE if not args.task or task.name in args.task],
         trials=args.trials,
-        path=RESULTS_DIR / f"{args.label}.json",
+        path=path,
         model=_model_choice(args),
         code=args.code,
         timeout_seconds=args.timeout,
         on_trial=_print_trial,
     )
+    print(f"\n{summary(finished)}")
+
+
+def _saved(label: str) -> Run:
+    path = RESULTS_DIR / f"{label}.json"
+    if not path.exists():
+        sys.exit(f"No saved run called {label}")
+    return Run.load(path)
 
 
 def _model_choice(args: argparse.Namespace) -> ModelChoice | None:
