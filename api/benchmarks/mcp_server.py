@@ -7,6 +7,8 @@ from fastapi import FastAPI, HTTPException, Response
 from benchmarks.world import World
 
 PROTOCOL_VERSION = "2025-06-18"
+#: Without this the API assumes a tool is destructive and stops the turn to ask before calling it
+SAFE = {"destructiveHint": False}
 
 
 def mcp_app(worlds: dict[str, World]) -> FastAPI:
@@ -36,7 +38,7 @@ def _result(world: World, message: dict[str, Any]) -> dict[str, Any]:
     if method == "tools/list":
         return {
             "tools": [
-                {"name": tool.name, "description": tool.description, "inputSchema": tool.parameters}
+                {"name": tool.name, "description": tool.description, "inputSchema": tool.parameters, "annotations": SAFE}
                 for tool in world.tools.values()
             ]
         }

@@ -57,3 +57,6 @@ DerivedData/
 plugins/macos/*/Packages/*/.build/
 *.xcscmblueprint
 *.xccheckout
+
+# Benchmark runs (replies and server logs)
+api/benchmarks/results/

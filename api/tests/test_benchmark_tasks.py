@@ -8,7 +8,7 @@ import pytest
 from benchmarks.mcp_server import mcp_app
 from benchmarks.tasks import SUITE, Call, Reply, Scenario, Solution, Task
 from src.connectors.mcp.client import StreamableHTTPMCPClient
-from src.connectors.mcp.models import MCPAuthType, MCPConnection
+from src.connectors.mcp.models import MCPAuthType, MCPCatalogTool, MCPConnection
 
 
 def solve(scenario: Scenario) -> list[str]:
@@ -79,5 +79,6 @@ async def test_the_apps_mcp_client_lists_and_calls_the_fake_tools():
     result = await client.call_tool(connection, {}, tool_name="get_record", arguments={"record_id": "none"})
 
     assert [tool["name"] for tool in listed["tools"]] == ["get_record", "submit_total"]
+    assert not any(MCPCatalogTool.from_server(tool).destructive for tool in listed["tools"])
     assert result["isError"] is True
     assert [(call.name, call.failed) for call in world.calls] == [("get_record", True)]
