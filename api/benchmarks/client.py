@@ -20,6 +20,8 @@ class ModelChoice:
     provider: str
     model: str
     credentials: dict[str, str]
+    #: An OAuth token, for a provider that is signed in to instead of filled in as a form
+    signed_in: bool = False
 
 
 @dataclass
@@ -49,7 +51,8 @@ class TrialClient:
         signup = {"username": f"bench-{secrets.token_hex(6)}", "password": secrets.token_hex(12)}
         token = _post(http, "/auth/local/signup", signup)["token"]
         http.headers["Authorization"] = f"Bearer {token}"
-        _post(http, f"/settings/providers/{model.provider}", model.credentials)
+        settings_path = "/benchmark/sign-in" if model.signed_in else "/settings/providers"
+        _post(http, f"{settings_path}/{model.provider}", model.credentials)
         agent_id = _post(http, "/agents", {
             "agent_name": "Benchmark",
             "agent_architecture": ARCHITECTURE,

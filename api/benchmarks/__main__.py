@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from benchmarks.client import ModelChoice
+from benchmarks.codex import codex_sign_in
 from benchmarks.report import comparison, summary
 from benchmarks.runner import API_DIR, RESULTS_DIR, Run, TrialResult, run_suite
 from benchmarks.tasks import SUITE
@@ -28,6 +29,7 @@ def main() -> None:
         help="a provider setting read from the environment, e.g. api_key=ANTHROPIC_API_KEY",
     )
     run.add_argument("--endpoint", help="the Ollama endpoint URL")
+    run.add_argument("--codex-sign-in", action="store_true", help="use the Codex CLI's ChatGPT sign-in")
     run.add_argument("--overwrite", action="store_true", help="replace a saved run of the same label")
 
     report = commands.add_parser("report", help="summarise a saved run")
@@ -76,6 +78,13 @@ def _saved(label: str) -> Run:
 
 
 def _model_choice(args: argparse.Namespace) -> ModelChoice | None:
+    if args.codex_sign_in:
+        if args.provider or not args.model:
+            sys.exit("--codex-sign-in needs --model and no --provider")
+        try:
+            return ModelChoice("OpenAI", args.model, codex_sign_in(), signed_in=True)
+        except RuntimeError as error:
+            sys.exit(str(error))
     if not args.provider:
         return None
     if not args.model:

@@ -27,6 +27,15 @@ uv run python -m benchmarks run --label before-local --trials 5 \
   --provider Ollama --model <tag> --endpoint http://localhost:11434
 ```
 
+On a ChatGPT subscription, through the Codex CLI's sign-in:
+
+```bash
+uv run python -m benchmarks run --label before-codex --trials 3 --codex-sign-in --model gpt-6-luna
+```
+
+Only the CLI's access token is used, so the benchmark can't renew it or sign you out. If it has expired, use `codex`
+once. Runs count against the subscription's usage limits.
+
 Providers that take a key work (`Anthropic`, `OpenAIAPI`, `Gemini`, `Grok`), as does Ollama. Bedrock doesn't: the
 in-memory AWS would answer for it. These runs cost money; `--task chain-5 --trials 1` is the cheap way to try one.
 

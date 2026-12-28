@@ -5,8 +5,8 @@ from dataclasses import replace
 
 import pytest
 
-from benchmarks.client import ModelChoice
-from benchmarks.runner import Run, run_suite
+from benchmarks.client import ModelChoice, TrialClient
+from benchmarks.runner import API_DIR, Run, api_under_test, run_suite
 from benchmarks.scripted_model import model_app
 from benchmarks.serving import serve
 from benchmarks.tasks import SUITE, Reply, Scenario, Solution, Task, chain
@@ -45,3 +45,10 @@ def test_a_model_that_cannot_be_set_up_ends_the_run_rather_than_failing_the_task
         run_suite(label="test", tasks=SUITE[:1], trials=1, path=path, model=missing)
 
     assert not path.exists()
+
+
+def test_a_signed_in_provider_is_set_up_without_its_settings_form(tmp_path):
+    with serve(model_app({})) as endpoint, api_under_test(API_DIR, tmp_path / "server.log") as api:
+        signed_in = ModelChoice("Ollama", "scripted", {"endpoint_url": f"{endpoint}/worlds/any"}, signed_in=True)
+
+        TrialClient.set_up(api, signed_in, "http://127.0.0.1:1/mcp").close()
