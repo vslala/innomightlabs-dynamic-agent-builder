@@ -147,6 +147,25 @@ async def test_the_same_file_again_is_the_same_document_and_a_changed_one_is_rea
     assert len(docs.documents(KB)) == 1
 
 
+async def test_a_document_sent_with_a_message_is_never_replaced_by_a_later_upload(bucket):
+    docs = service()
+
+    def upload(data: bytes):
+        return docs.submit(CHAT, "report.pdf", data, created_by="user-1", sent_with_a_message=True)
+
+    first = upload(b"%PDF-1")
+    replaced_before_sending = upload(b"%PDF-2")
+    docs.attach(CHAT, [first.document_id])
+
+    changed = upload(b"%PDF-3")
+    docs.attach(CHAT, [changed.document_id])
+    same_again = upload(b"%PDF-3")
+
+    assert replaced_before_sending.document_id == first.document_id
+    assert len({first.document_id, changed.document_id, same_again.document_id}) == 3
+    assert docs.storage.original(docs.get(CHAT, first.document_id)) == b"%PDF-2"
+
+
 async def test_a_file_no_parser_can_read_fails_for_good(bucket):
     docs = service(FakeParser(error=DocumentReadError("the PDF is password protected")))
     document = docs.submit(KB, "locked.pdf", b"%PDF-1", created_by="user-1")

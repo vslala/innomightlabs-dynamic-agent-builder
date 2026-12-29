@@ -77,8 +77,9 @@ class DocumentRepository:
                 return sorted(documents, key=lambda document: document.created_at)
             query["ExclusiveStartKey"] = response["LastEvaluatedKey"]
 
-    def find_by_filename(self, owner: DocumentOwner, filename: str) -> Optional[Document]:
-        return next((document for document in self.list_by_owner(owner) if document.filename == filename), None)
+    def find_by_filename(self, owner: DocumentOwner, filename: str, *, unsent_only: bool = False) -> Optional[Document]:
+        matches = (document for document in self.list_by_owner(owner) if document.filename == filename)
+        return next((document for document in matches if document.unsent or not unsent_only), None)
 
     def claim(self, owner: DocumentOwner, document_id: str, *, lease_seconds: int, now: int) -> Optional[Document]:
         """Take the document for processing: in flight and no live lease. None when another worker holds it, or it is

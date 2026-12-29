@@ -151,7 +151,8 @@ class DocumentService:
 
         The same file (name and content) uploaded again is the same document, left as it is. A changed file under the
         same name replaces it: same id, read again. `sent_with_a_message`: the owner attaches documents to messages
-        (a conversation), so a new one waits to be sent (`attach`); `sweep_unsent` removes those never sent.
+        (a conversation), so a new one waits to be sent (`attach`); `sweep_unsent` removes those never sent. There a
+        sent document is never matched again, so each message keeps the file it was sent with.
         """
         if not parsers_for(filename, self.parsers):
             raise UnsupportedDocument(f"'{filename}' is not a kind of file that can be read")
@@ -159,7 +160,8 @@ class DocumentService:
             raise DocumentTooLarge(f"'{filename}' is over the {settings.document_max_bytes // (1024 * 1024)} MB limit")
 
         content_hash = hashlib.sha256(data).hexdigest()
-        existing = self.repository.find_by_filename(owner, filename)
+        # A document that went out with a message is the record of what was sent: a later upload never replaces it
+        existing = self.repository.find_by_filename(owner, filename, unsent_only=sent_with_a_message)
         unchanged = existing and existing.content_hash == content_hash and existing.metadata == metadata
         if existing and unchanged and existing.status in (DocumentStatus.READY, *IN_FLIGHT):
             return existing
