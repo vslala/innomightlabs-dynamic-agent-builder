@@ -22,8 +22,16 @@ from src.llm.messages import ChatMessage
 from src.messages.models import Message
 from src.messages.repositories import MessageRepository, get_message_repository
 from src.settings.repository import ProviderSettingsRepository, get_provider_settings_repository
+from src.skills.models import ActorKind
 
 from .base import AgentArchitecture
+
+
+def _chosen_in_chat(request: TurnRequest) -> str | None:
+    """The conversation's own reasoning effort. The agent's owner pays for it, so only their turns take it."""
+    if request.actor_kind != ActorKind.OWNER:
+        return None
+    return request.conversation.reasoning_effort_for(request.agent.agent_provider, request.agent.agent_model)
 
 
 @dataclass(frozen=True)
@@ -78,7 +86,11 @@ class LoopArchitecture(AgentArchitecture):
         )
 
         yield _notice("Loading provider configuration...")
-        session = await open_provider_session(request.agent, provider_settings_repo=self.provider_settings_repo)
+        session = await open_provider_session(
+            request.agent,
+            provider_settings_repo=self.provider_settings_repo,
+            reasoning_effort=_chosen_in_chat(request),
+        )
 
         yield _notice("Building conversation context...")
         turn = plan(self.message_repo.find_by_conversation(conversation_id))

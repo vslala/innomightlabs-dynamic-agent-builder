@@ -351,6 +351,11 @@ thinks, and nothing outside `providers/` knows what a vendor calls it:
   changes without a new one.
 - `ModelFallbackProvider` carries it to `stream_response`, and leaves it off a substitute model, which may not take it.
 - Agents saved with `agent_ollama_thinking` load as `on` / `none`; no migration.
+- A chat can override it from the composer. `GET /agents/{agent_id}/chat-settings` returns a form (the levels of the
+  agent's model; empty for anyone but the agent's owner, who pays for the calls) and
+  `PUT /agents/{agent_id}/{conversation_id}/chat-settings` stores the choice on the conversation with the provider and
+  model it was made for, so it lapses if the agent changes either. A turn takes it only when its actor is the owner.
+  It is stored rather than sent with each message so that resumed turns use it too. The embedded widget has no picker.
 
 | Provider | Where the levels come from | Sent as |
 | --- | --- | --- |

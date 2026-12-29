@@ -52,6 +52,15 @@ class ConversationResponse(BaseModel):
     automation_run_id: Optional[str] = None
 
 
+class ReasoningChoice(BaseModel):
+    """A reasoning effort chosen for one conversation, over its agent's setting. It was picked from one model's
+    levels, so it is dropped once the agent runs another."""
+
+    effort: str
+    provider: str
+    model: Optional[str] = None
+
+
 class Conversation(BaseModel):
     """Domain model for conversation with DynamoDB serialization."""
 
@@ -66,6 +75,7 @@ class Conversation(BaseModel):
     updated_at: Optional[datetime] = None
     #: Sent to the LLM on every turn, so it never has to live in the message history.
     context: Optional[str] = None
+    reasoning_choice: Optional[ReasoningChoice] = None
 
     @property
     def pk(self) -> str:
@@ -76,6 +86,11 @@ class Conversation(BaseModel):
     def sk(self) -> str:
         """Sort key: CONVERSATION#{conversation_id} - unique identifier."""
         return f"CONVERSATION#{self.conversation_id}"
+
+    def reasoning_effort_for(self, provider: str, model: Optional[str]) -> Optional[str]:
+        """The effort chosen here for this model, if one was."""
+        choice = self.reasoning_choice
+        return choice.effort if choice and (choice.provider, choice.model) == (provider, model) else None
 
     def to_dynamo_item(self) -> dict[str, Any]:
         """Convert to DynamoDB item format."""
@@ -91,6 +106,7 @@ class Conversation(BaseModel):
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
             "context": self.context,
+            "reasoning_choice": self.reasoning_choice.model_dump() if self.reasoning_choice else None,
             "entity_type": "Conversation",
             "conversation_type": "chat",
             "gsi2_pk": f"Conversation#{self.conversation_id}",
@@ -112,6 +128,7 @@ class Conversation(BaseModel):
                 datetime.fromisoformat(item["updated_at"]) if item.get("updated_at") else None
             ),
             context=item.get("context"),
+            reasoning_choice=item.get("reasoning_choice"),
         )
 
     def to_response(self) -> ConversationResponse:
@@ -180,6 +197,7 @@ class AutomationConversation(Conversation):
                 datetime.fromisoformat(item["updated_at"]) if item.get("updated_at") else None
             ),
             context=item.get("context"),
+            reasoning_choice=item.get("reasoning_choice"),
             automation_id=item["automation_id"],
             automation_run_id=item["automation_run_id"],
         )

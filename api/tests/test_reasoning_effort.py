@@ -11,7 +11,7 @@ from src.agents.krishna_profiles import KRISHNA_MEMGPT, KRISHNA_MINI
 from src.agents.models import Agent
 from src.agents.schemas import get_create_agent_form, get_update_agent_form
 from src.agents.turn_request import TurnRequest
-from src.conversations.models import Conversation
+from src.conversations.models import AutomationConversation, Conversation, ReasoningChoice
 from src.llm.models import ModelInfo, chat_capabilities
 from src.memory.snapshot import CoreMemorySnapshot
 from src.skills.models import ActorKind
@@ -152,8 +152,8 @@ class RecordingChat:
             yield None
 
 
-@pytest.mark.parametrize("profile", [KRISHNA_MINI, KRISHNA_MEMGPT], ids=["mini", "memgpt"])
-async def test_a_turn_calls_the_provider_with_the_agents_effort(monkeypatch, profile):
+async def _efforts_of_a_turn(monkeypatch, profile, actor_kind=ActorKind.OWNER, choice=None) -> set:
+    """The efforts the provider is called with during one turn of an agent set to "high"."""
     chat = RecordingChat()
     use_chat_everywhere(monkeypatch, chat)
 
@@ -177,14 +177,89 @@ async def test_a_turn_calls_the_provider_with_the_agents_effort(monkeypatch, pro
     async for _ in architecture.handle_message(
         TurnRequest(
             agent=agent,
-            conversation=Conversation(title="T", agent_id=agent.agent_id, **conversation_fields(TEST_USER_EMAIL)),
+            conversation=Conversation(
+                title="T", agent_id=agent.agent_id, reasoning_choice=choice, **conversation_fields(TEST_USER_EMAIL)
+            ),
             user_message="hi",
             owner_email=TEST_USER_EMAIL,
             actor_email=TEST_USER_EMAIL,
             actor_id=TEST_USER_EMAIL,
-            actor_kind=ActorKind.OWNER,
+            actor_kind=actor_kind,
         ),
     ):
         pass
 
-    assert chat.efforts and set(chat.efforts) == {"high"}
+    return set(chat.efforts)
+
+
+@pytest.mark.parametrize("profile", [KRISHNA_MINI, KRISHNA_MEMGPT], ids=["mini", "memgpt"])
+async def test_a_turn_calls_the_provider_with_the_agents_effort(monkeypatch, profile):
+    assert await _efforts_of_a_turn(monkeypatch, profile) == {"high"}
+
+
+def _chat(test_client, auth_headers, agent_id):
+    body = {"title": "T", "agent_id": agent_id}
+    return test_client.post("/conversations/", json=body, headers=auth_headers).json()["conversation_id"]
+
+
+def _offered(test_client, auth_headers, agent_id, conversation_id=None):
+    params = {"conversation_id": conversation_id} if conversation_id else {}
+    form = test_client.get(f"/agents/{agent_id}/chat-settings", params=params, headers=auth_headers).json()
+    return form["form_inputs"]
+
+
+def _choose(test_client, auth_headers, agent_id, conversation_id, effort):
+    return test_client.put(
+        f"/agents/{agent_id}/{conversation_id}/chat-settings", json={"reasoning_effort": effort}, headers=auth_headers
+    )
+
+
+def test_a_chat_offers_its_models_efforts_and_remembers_the_one_chosen(listed, test_client, auth_headers):
+    agent_id = _create(test_client, auth_headers, agent_reasoning_effort="low").json()["agent_id"]
+    conversation_id = _chat(test_client, auth_headers, agent_id)
+
+    [new_chat] = _offered(test_client, auth_headers, agent_id)
+    assert new_chat["value"] == "default"
+    assert [option["label"] for option in new_chat["options"]] == ["Default effort (Low)", "Low effort", "Extra high effort"]
+
+    assert _choose(test_client, auth_headers, agent_id, conversation_id, "max").status_code == 400
+    assert _choose(test_client, auth_headers, agent_id, conversation_id, "xhigh").status_code == 204
+    assert _offered(test_client, auth_headers, agent_id, conversation_id)[0]["value"] == "xhigh"
+
+    assert _choose(test_client, auth_headers, agent_id, conversation_id, "default").status_code == 204
+    assert _offered(test_client, auth_headers, agent_id, conversation_id)[0]["value"] == "default"
+
+
+def test_a_chats_choice_is_dropped_when_the_agent_changes_model(listed, test_client, auth_headers):
+    agent_id = _create(test_client, auth_headers).json()["agent_id"]
+    conversation_id = _chat(test_client, auth_headers, agent_id)
+    _choose(test_client, auth_headers, agent_id, conversation_id, "low")
+
+    test_client.put(f"/agents/{agent_id}", json={"agent_model": "plain"}, headers=auth_headers)
+
+    assert _offered(test_client, auth_headers, agent_id, conversation_id) == []
+
+
+@pytest.mark.parametrize(
+    ("actor_kind", "chosen_for", "sent"),
+    [
+        (ActorKind.OWNER, "thinker", "max"),
+        (ActorKind.OWNER, "another-model", "high"),
+        (ActorKind.MEMBER, "thinker", "high"),
+    ],
+)
+async def test_a_turn_takes_the_chats_effort_only_for_the_owner_and_the_same_model(monkeypatch, actor_kind, chosen_for, sent):
+    choice = ReasoningChoice(effort="max", provider="Anthropic", model=chosen_for)
+
+    assert await _efforts_of_a_turn(monkeypatch, KRISHNA_MINI, actor_kind, choice) == {sent}
+
+
+@pytest.mark.parametrize(
+    ("kind", "fields"),
+    [(Conversation, {}), (AutomationConversation, {"automation_id": "a", "automation_run_id": "r"})],
+)
+def test_a_stored_conversation_keeps_its_choice(kind, fields):
+    choice = ReasoningChoice(effort="low", provider="Anthropic", model="thinker")
+    conversation = kind(title="T", agent_id="a", reasoning_choice=choice, **fields, **conversation_fields(TEST_USER_EMAIL))
+
+    assert kind.from_dynamo_item(conversation.to_dynamo_item()).reasoning_choice == choice

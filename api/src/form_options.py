@@ -146,12 +146,30 @@ class AgentModelsOptionsResolver:
 _EFFORT_LABELS = {"none": "Off", "on": "On", "xhigh": "Extra high", "max": "Maximum"}
 
 
+def effort_label(effort: str) -> str:
+    return _EFFORT_LABELS.get(effort, effort.capitalize())
+
+
+def model_reasoning_efforts(context: FormOptionsContext, provider_name: str, model_name: str | None) -> list[str]:
+    """The efforts one model offers, asking only its provider. None when it can't be listed."""
+    listed = next((pair for pair in _configured_providers(context) if pair[0].name == provider_name), None)
+    if not listed:
+        return []
+    provider, provider_settings = listed
+    try:
+        models = provider.catalog.list_models(provider_settings)
+    except Exception as e:
+        log.warning("Failed to load %s models for account %s: %s", provider_name, context.owner.account_id, e)
+        return []
+    return next((model.reasoning_efforts for model in models if model.model_name == model_name), [])
+
+
 class AgentReasoningEffortsOptionsResolver:
     def resolve(self, context: FormOptionsContext) -> list[SelectOption]:
         offered = [
             SelectOption(
                 value=effort,
-                label=_EFFORT_LABELS.get(effort, effort.capitalize()),
+                label=effort_label(effort),
                 group=f"{provider}/{model.model_name}",
             )
             for provider, model in load_agent_model_choices(context).catalog

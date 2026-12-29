@@ -43,9 +43,10 @@ async def open_provider_session(
     agent: "Agent",
     *,
     provider_settings_repo: ProviderSettingsRepository,
+    reasoning_effort: str | None = None,
 ) -> ProviderSession:
     """The agent's account's provider, whoever owns the agent or talks to it. Raises ProviderNotConfigured if the
-    account has no settings for the provider."""
+    account has no settings for the provider. `reasoning_effort` overrides the agent's own setting."""
     provider_settings = provider_settings_repo.find_by_provider(
         agent.account_id, agent.agent_provider
     )
@@ -58,5 +59,5 @@ async def open_provider_session(
         provider_settings=provider_settings,
         provider_settings_repo=provider_settings_repo,
     )
-    client = ModelFallbackProvider(chosen, provider_settings, reasoning_effort=agent.agent_reasoning_effort)
+    client = ModelFallbackProvider(chosen, provider_settings, reasoning_effort=reasoning_effort or agent.agent_reasoning_effort)
     return ProviderSession(provider=client, credentials=credentials)

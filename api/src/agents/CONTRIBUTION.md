@@ -25,6 +25,7 @@ src/agents/
   runtime_state.py     AgentTurnState: who speaks, what was asked, what the architecture loaded
   loop_context.py      append tool_use / tool_result blocks to the provider context
   turn_runtime.py      AgentTurnRuntime: ambient queue tools use to emit SSE events mid-tool
+  chat_settings.py     what a chat may set over the agent's settings (reasoning effort), as a form; owner only
   provider_session.py  open_provider_session: provider settings + credentials + client, ProviderNotConfigured
   tool_execution.py    ToolExecutionRouter: timeout and error policy, current_tool_call_id
   tool_results.py      interpreters for structured tool results (UI form, canvas, connect request)

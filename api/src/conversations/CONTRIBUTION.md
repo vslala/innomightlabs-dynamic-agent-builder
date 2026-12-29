@@ -27,6 +27,8 @@ A conversation belongs to the member who started it, even on a shared agent. Cal
 
 **Subtypes.** `Conversation` is the base; `AutomationConversation` (`conversation_type="automation"`, carries `automation_id`/`automation_run_id`) and `ApiConversation` (public `/v1` API; `created_by = secret-key:{key_id}[:{end_user_id}]`, so it lands in a pseudo-member partition) extend it. `ConversationRepository._from_dynamo_item` picks the class from `conversation_type` / `entity_type`; a new subtype must set a distinct `entity_type` in `to_dynamo_item` and be added there.
 
+**Reasoning choice.** `reasoning_choice` is the effort picked in this chat, with the provider and model it was picked for; read it through `reasoning_effort_for`. It is written by `src/agents/chat_settings.py` and a targeted update, which leaves `updated_at` alone.
+
 **Two lookups, on purpose.** `find_by_id(conversation_id, partition)` is a GetItem for request handling. `get(conversation_id)` goes through gsi2 and ignores ownership: use it only inside work already running in a conversation (skill actions, schedules, image generation), never for an id that came from a request. gsi2 is eventually consistent.
 
 **Reports.** `POST /conversations/{id}/messages/{message_id}/report {reason, note?}` reports an assistant message (`offensive`, `harmful`, `inaccurate`, `other`). The `ContentReport` sits in the conversation's message partition, `CONVERSATION#{id}` / `REPORT#{message_id}#{reporter_id}`, so one person reports a response once (conditional put) and support (`hello@innomightlabs.com`) is emailed once. Deleting the conversation deletes its reports; the account-deletion Lambda clears the whole partition. Rate limited per person (20 an hour).

@@ -12,7 +12,7 @@ from ..db import get_dynamodb_resource
 from boto3.dynamodb.conditions import Key
 
 from src.config import settings
-from src.conversations.models import ApiConversation, AutomationConversation, Conversation
+from src.conversations.models import ApiConversation, AutomationConversation, Conversation, ReasoningChoice
 from src.common.pagination import InvalidCursor
 
 log = logging.getLogger(__name__)
@@ -92,6 +92,16 @@ class ConversationRepository:
             ExpressionAttributeValues={":updated_at": updated_at.isoformat()},
         )
         conversation.updated_at = updated_at
+
+    def update_reasoning_choice(self, conversation: Conversation, choice: Optional[ReasoningChoice]) -> None:
+        """Set `reasoning_choice` alone. Not a change to the conversation, so it keeps its place in the list."""
+        self.table.update_item(
+            Key={"pk": conversation.pk, "sk": conversation.sk},
+            UpdateExpression="SET reasoning_choice = :choice",
+            ConditionExpression="attribute_exists(pk)",
+            ExpressionAttributeValues={":choice": choice.model_dump() if choice else None},
+        )
+        conversation.reasoning_choice = choice
 
     def update_context(self, conversation: Conversation, context: str) -> None:
         """Set `context` alone, leaving every other field as it is stored."""

@@ -22,7 +22,9 @@ from src.agents.image_generation.service import (
 )
 from src.accounts.owner import Owner, member_partition
 from src.agents.access import access_to, owner_of, require_agent, visible_agents
-from src.agents.models import Agent, CreateAgentRequest, AgentResponse
+from src.agents.chat_settings import chat_settings_form, choose_reasoning_effort
+from src.form_models import Form
+from src.agents.models import Agent, CreateAgentRequest, AgentResponse, ReasoningEffort
 from src.agents.repository import AgentRepository
 from src.agents.service import AgentService, validate_model_choice
 from src.agents.schemas import get_create_agent_form, get_update_agent_form
@@ -67,6 +69,12 @@ router = APIRouter(
     tags=['agents'],
     dependencies=[Depends(security)]  # Apply to all routes in this router
 )
+
+class ChatSettingsRequest(BaseModel):
+    """What the chat settings form submits."""
+
+    reasoning_effort: ReasoningEffort = None
+
 
 class SendMessageRequest(BaseModel):
     """Request body for sending a message to an agent."""
@@ -565,6 +573,36 @@ async def send_message(
     response = sse_response(running.transcript.as_sse())
     response.headers["X-Turn-Id"] = running.turn.turn_id
     return response
+
+
+@router.get("/{agent_id}/chat-settings", response_model=Form)
+async def get_chat_settings(
+    agent_id: str,
+    repo: Annotated[AgentRepository, Depends(get_agent_repository)],
+    principal: Annotated[Principal, Depends(get_principal)],
+    caller: Annotated[Owner, Depends(get_owner)],
+    conversation_id: str | None = None,
+) -> Form:
+    """What the chatbox lets the caller set, for a new chat or for their conversation `conversation_id`."""
+    agent = require_agent(principal, agent_id, "agents:Chat", repo)
+    conversation = None
+    if conversation_id:
+        conversation = resolve_chat_target(agent_id, conversation_id, repo, principal, caller).conversation
+    return await asyncio.to_thread(chat_settings_form, agent, caller, conversation)
+
+
+@router.put("/{agent_id}/{conversation_id}/chat-settings", status_code=status.HTTP_204_NO_CONTENT)
+async def update_chat_settings(
+    body: ChatSettingsRequest,
+    target: Annotated[ChatTarget, Depends(resolve_chat_target)],
+) -> None:
+    """Set what the conversation's next turns use."""
+    try:
+        await asyncio.to_thread(
+            choose_reasoning_effort, target.agent, target.caller, target.conversation, body.reasoning_effort
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
 @router.get("/{agent_id}/{conversation_id}/turns/active")
