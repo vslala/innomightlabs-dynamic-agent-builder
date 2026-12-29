@@ -21,16 +21,21 @@ os.environ.pop("DYNAMODB_ENDPOINT", None)
 import pytest
 import boto3
 from moto import mock_aws
+from moto.core.config import DefaultConfig
 from fastapi.testclient import TestClient
 
 from tests.mock_data import (
-    DYNAMODB_TABLE_NAME,
     DYNAMODB_TABLE_SCHEMA,
     TEST_USER_EMAIL,
     SEEDED_EMAILS,
     set_up_bedrock,
     user_id_for,
 )
+
+
+#: Moto otherwise drops boto3's default session as each mock starts, and every test reloads the AWS service models.
+#: The session holds no mocked data: that lives in moto's backends, which are still reset for each test.
+KEEP_BOTO3_SESSION: DefaultConfig = {"core": {"reset_boto3_session": False}}
 
 
 @pytest.fixture(autouse=True)
@@ -52,31 +57,50 @@ def mock_aws_context():
     reset_dynamodb_connections()
     # Ids are reused between tests (deterministic user and personal-account ids, versions from 1)
     principal_cache.clear()
-    with mock_aws():
+    with mock_aws(config=KEEP_BOTO3_SESSION):
         yield
     reset_dynamodb_connections()
 
 
-@pytest.fixture
-def dynamodb_table(mock_aws_context):
-    """Create a mocked DynamoDB table."""
+def _create_table():
     dynamodb = boto3.resource("dynamodb", region_name="us-east-1")
-    dynamodb.create_table(**DYNAMODB_TABLE_SCHEMA)
-    table = dynamodb.Table(DYNAMODB_TABLE_NAME)
-    # Wait for table to be active
-    table.meta.client.get_waiter('table_exists').wait(TableName=DYNAMODB_TABLE_NAME)
-    # Owner tokens are only accepted for users that exist, and every user has their personal account,
-    # which requests act in when they don't name one. Each account has Bedrock set up, so it can create agents:
-    # only a provider an account has configured is offered (`without_bedrock` takes it away).
+    return dynamodb.create_table(**DYNAMODB_TABLE_SCHEMA)
+
+
+@pytest.fixture(scope="session")
+def seeded_items() -> list[dict]:
+    """What every test's table starts with, written through the services once per run: doing that for each test
+    cost far more than copying the items.
+
+    Owner tokens are only accepted for users that exist, and every user has their personal account, which requests
+    act in when they don't name one. Each account has Bedrock set up, so it can create agents: only a provider an
+    account has configured is offered (`without_bedrock` takes it away).
+    """
     from src.accounts import AccountService, personal_account_id
+    from src.db import reset_dynamodb_connections
     from src.identity import Identity, IdentityRepository
 
-    for email in SEEDED_EMAILS:
-        identity = IdentityRepository().create(
-            Identity(email=email, name="Test User", user_id=user_id_for(email), email_verified=True)
-        )
-        AccountService().create_account(identity, "Personal", account_id=personal_account_id(identity.user_id))
-        set_up_bedrock(personal_account_id(identity.user_id))
+    reset_dynamodb_connections()
+    with mock_aws(config=KEEP_BOTO3_SESSION):
+        table = _create_table()
+        for email in SEEDED_EMAILS:
+            identity = IdentityRepository().create(
+                Identity(email=email, name="Test User", user_id=user_id_for(email), email_verified=True)
+            )
+            AccountService().create_account(identity, "Personal", account_id=personal_account_id(identity.user_id))
+            set_up_bedrock(personal_account_id(identity.user_id))
+        items = table.scan()["Items"]
+    reset_dynamodb_connections()
+    return items
+
+
+@pytest.fixture
+def dynamodb_table(seeded_items, mock_aws_context):
+    """A mocked DynamoDB table of the test's own, holding the seeded users and accounts."""
+    table = _create_table()
+    with table.batch_writer() as batch:
+        for item in seeded_items:
+            batch.put_item(Item=item)
     return table
 
 
