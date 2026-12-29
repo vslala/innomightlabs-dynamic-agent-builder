@@ -12,6 +12,7 @@ import pytest
 from src.agents.runtime_state import AgentTurnState
 from src.consent.gate import ConsentGate, McpTools
 from src.consent.models import ConsentScope, StandingConsent, mcp_key
+from src.connectors.mcp.models import model_ref
 from src.consent.repository import ConsentRepository
 from src.skills.models import ActorKind
 from src.skills.registry import ConsentMissingError
@@ -46,6 +47,26 @@ async def test_by_default_the_tools_the_server_marks_destructive_ask_first():
         await _call(service, mcp_id, "delete_issue")
     await _call(service, mcp_id, "delete_issue", grant="consent:consent_1")
     await _call(service, mcp_id, "search")
+
+
+async def test_the_models_short_ref_reaches_the_connection_and_its_consent_rules(dynamodb_table):
+    """The model names connections by `model_ref`. Looked up as if it were the id, a ref would find no tool policy and
+    the call would go through unasked."""
+    service, _, _ = _service()
+    mcp_id = await _enabled_connector(service)
+    ref = model_ref(mcp_id)
+
+    listed = await service.list_runtime_tools(account_id=account_for(OWNER), agent_id="agent-1", caller=OWNER_CALLER, mcp_id=ref)
+    assert [connector["mcp_id"] for connector in listed["connectors"]] == [ref]
+
+    await _call(service, ref, "search")
+    with pytest.raises(ConsentMissingError):
+        await _call(service, ref, "delete_issue")
+    asks = await ConsentGate([McpTools(service)]).check(
+        tool_name="call_mcp_tool", tool_use_id="t1", state=_state(),
+        tool_input={"mcp_id": ref, "tool_name": "delete_issue", "arguments": {}},
+    )
+    assert json.loads(asks.result)["consent"]["key"] == mcp_key(mcp_id, "delete_issue")
 
 
 async def test_a_connection_whose_tools_were_never_listed_asks_about_none_of_them():

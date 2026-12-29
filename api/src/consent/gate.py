@@ -110,9 +110,10 @@ class McpTools:
 
     def identify(self, tool_name: str, tool_input: dict[str, Any], state: "AgentTurnState") -> GatedCall | None:
         arguments = tool_input.get("arguments")
-        mcp_id, name = str(tool_input.get("mcp_id") or ""), str(tool_input.get("tool_name") or "")
-        if tool_name != "call_mcp_tool" or not isinstance(arguments, dict) or not mcp_id or not name:
+        ref, name = str(tool_input.get("mcp_id") or ""), str(tool_input.get("tool_name") or "")
+        if tool_name != "call_mcp_tool" or not isinstance(arguments, dict) or not ref or not name:
             return None
+        mcp_id = self.mcp.connection_id(state.agent_id, ref)
         policy, catalog = self.mcp.tool_policy(state.account_id, mcp_id)
         # Someone the owner shared a tool with may use it as shared, unless the owner chose to be asked about it
         asks = policy.asks(name) if state.actor_kind == ActorKind.OWNER else policy.keeps_from_outsiders(name)

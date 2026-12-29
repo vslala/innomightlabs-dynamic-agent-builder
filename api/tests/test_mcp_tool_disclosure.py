@@ -8,7 +8,7 @@ import pytest
 
 from src.agents.architectures.krishna_memgpt_prompt import mcp_section
 from src.connectors.mcp.disclosure import INLINE_SCHEMA_CHARS, LOAD_NOTE, ToolRequest, disclose_tools
-from src.connectors.mcp.models import MCPCaller
+from src.connectors.mcp.models import MCPCaller, model_ref
 from src.connectors.mcp.usage import RECENT_TOOL_LIMIT, MCPCall, MCPUsageRepository
 from src.skills.models import ActorKind
 from tests.mock_data import account_for
@@ -106,7 +106,7 @@ async def test_a_turn_starts_with_the_tools_the_agent_used_recently_that_the_ser
 
     recent = await service.recent_runtime_tools(account_id=OWNER, agent_id="agent-1", caller=OWNER_CALLER)
 
-    assert recent == [{"mcp_id": mcp_id, **LARGE_CONNECTOR[1]}]
+    assert recent == [{"mcp_id": model_ref(mcp_id), **LARGE_CONNECTOR[1]}]
 
 
 async def test_a_caller_the_connector_isnt_shared_with_gets_no_recent_tools():

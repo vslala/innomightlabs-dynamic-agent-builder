@@ -20,6 +20,21 @@ ENV_NAME_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]*$"
 MAX_CATALOG_DESCRIPTION_CHARS = 400
 
 
+#: A connection's id is a UUID, which a small model mistypes when it copies one into a call.
+MODEL_REF_LENGTH = 8
+
+
+def model_ref(mcp_id: str) -> str:
+    """The short id a connection goes by in front of the model. `MCPConnectorService` takes it wherever the model
+    names a connection."""
+    return mcp_id[:MODEL_REF_LENGTH]
+
+
+def names_connection(ref: str, mcp_id: str) -> bool:
+    """Whether `ref` is this connection: its short ref, or its whole id as stored records and resumed calls hold it."""
+    return ref in (mcp_id, model_ref(mcp_id))
+
+
 class MCPAuthType(str, Enum):
     NONE = "none"
     API_KEY = "api_key"

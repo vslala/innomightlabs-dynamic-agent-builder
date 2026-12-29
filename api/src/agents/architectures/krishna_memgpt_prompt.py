@@ -7,7 +7,7 @@ from typing import Any
 from src.agents.models import MemoryCapacityWarning
 from src.agents.prompts import render_prompt_section, render_system_prompt
 from src.agents.tool_runtime.core_skills import core_skill_prompt
-from src.connectors.mcp.models import AgentMCPConnectionResponse
+from src.connectors.mcp.models import AgentMCPConnectionResponse, model_ref
 from src.memory.snapshot import CoreMemorySnapshot
 from src.skills.models import AgentSkill, LoadedSkillRuntimeResponse
 
@@ -61,7 +61,7 @@ def mcp_section(
     """`loaded_tools` are MCP tools shown with their schemas, each with its `mcp_id`, so the agent calls them directly."""
     return render_prompt_section(
         f"{SECTIONS}/mcp_connectors.j2",
-        enabled_mcp_connections=connections,
+        enabled_mcp_connections=[{"mcp_id": model_ref(c.mcp_id), "name": c.name} for c in connections],
         loaded_tools=loaded_tools or [],
         mcp_shared_by_owner=shared_by_owner,
     )

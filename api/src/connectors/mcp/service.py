@@ -41,6 +41,8 @@ from src.connectors.mcp.models import (
     MCPToolPolicy,
     MCPToolCatalogResponse,
     MCPTransport,
+    model_ref,
+    names_connection,
     validate_stdio_auth,
 )
 from src.auth.oauth_handoff import safe_return_to
@@ -427,6 +429,11 @@ class MCPConnectorService:
         # "Always allow" was for this connection on this agent: linking it again asks again
         ConsentRepository().forget_standing_starting(agent_id, mcp_key(mcp_id, ""))
 
+    def connection_id(self, agent_id: str, ref: str) -> str:
+        """The id of the agent's connection the model calls `ref`; `ref` itself when the agent has no such one."""
+        links = self.repository.list_agent_connections(agent_id)
+        return next((link.mcp_id for link in links if names_connection(ref, link.mcp_id)), ref)
+
     def tool_policy(self, account_id: str, mcp_id: str) -> tuple[MCPToolPolicy, MCPToolCatalog | None]:
         """Which of the connection's tools ask the person first: theirs to choose, or the default from the catalog."""
         catalog = self.repository.find_tool_catalog(account_id, mcp_id)
@@ -552,7 +559,7 @@ class MCPConnectorService:
         """Each usable connector's tools for this caller: whole, or an index when they are large (`disclosure.py`)."""
         results: list[dict[str, Any]] = []
         for link, connection in self._runtime_connections(account_id=account_id, agent_id=agent_id, caller=caller, mcp_id=mcp_id):
-            entry: dict[str, Any] = {"mcp_id": connection.mcp_id, "name": connection.name}
+            entry: dict[str, Any] = {"mcp_id": model_ref(connection.mcp_id), "name": connection.name}
             try:
                 offered = await self._offered_tools(link, connection, caller, agent_id)
                 entry.update(disclose_tools(ToolRequest(tools=offered, names=tool_names, query=query)))
@@ -591,7 +598,7 @@ class MCPConnectorService:
                 continue
             by_name = {tool.get("name"): tool for tool in offered}
             recent += [
-                {"mcp_id": connection.mcp_id, **by_name[name]} for name in wanted[connection.mcp_id] if name in by_name
+                {"mcp_id": model_ref(connection.mcp_id), **by_name[name]} for name in wanted[connection.mcp_id] if name in by_name
             ]
         return recent
 
@@ -628,7 +635,7 @@ class MCPConnectorService:
         if not runtime:
             raise ValueError(not_enabled)
         link, connection = runtime[0]
-        policy, _ = self.tool_policy(account_id, mcp_id)
+        policy, _ = self.tool_policy(account_id, connection.mcp_id)
         # An unshared tool gets the same answer as a missing connector, so nobody can probe what exists.
         if not link.allows(caller.actor_kind, tool_name, policy.keeps_from_outsiders):
             raise ValueError(not_enabled)
@@ -740,7 +747,7 @@ class MCPConnectorService:
         for link in self.repository.list_agent_connections(agent_id):
             if link.account_id != account_id or not link.enabled or not link.usable_by(caller.actor_kind):
                 continue
-            if mcp_id and link.mcp_id != mcp_id:
+            if mcp_id and not names_connection(mcp_id, link.mcp_id):
                 continue
             connection = self.repository.find_connection(account_id, link.mcp_id)
             if connection and connection.enabled:

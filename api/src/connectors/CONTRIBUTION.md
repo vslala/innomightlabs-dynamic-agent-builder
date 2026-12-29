@@ -36,6 +36,7 @@ src/connectors/
   - `MCPToolCatalog`: same `pk`, `sk=MCPToolCatalog#{mcp_id}` (deleted with the connection).
   - `AgentMCPConnection` (the link plus its sharing): `pk=Agent#{agent_id}`, `sk=MCPConnection#{mcp_id}`.
   - Usage: `Agent#{agent_id}#MCPUsage` / `Day#...` counters, plus audit rows with a 90-day `ttl` (`usage.py`).
+- The model never types a connection's UUID: prompts and tool results name it by `model_ref` (its first 8 characters). Anything that takes an id from the model resolves it first (`names_connection`, `MCPConnectorService.connection_id`), then looks up by the whole id: a ref used as a key finds no tool policy, so nothing would ask first.
 - Access: `Member` (`get_principal`) to list, `Manager` (`settings_manager`, action `settings:Manage`) to create, install, edit, delete, start OAuth. Linking and sharing go through `own_agent_with(...)` from `src/agents/access.py`: the agent's owner decides. Google connectors: `/start` needs `settings_manager`.
 - Secrets (API keys, OAuth credentials, stdio env) are stored encrypted (`encrypted_auth_config`, `src.crypto`). Responses carry summaries, never secrets.
 - Two kinds of connection: catalog installs (`provider_key` set, resolved by `providers/resolver.py`) and custom ones (`resolvers.py`). Both yield a `ResolvedConnection`; the service never branches on provider names.
