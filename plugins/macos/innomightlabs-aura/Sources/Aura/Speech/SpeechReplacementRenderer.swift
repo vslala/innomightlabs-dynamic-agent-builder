@@ -36,6 +36,7 @@ enum SpeechReplacementRenderer {
         selection: TimeInterval,
         voice: VoiceSample,
         using synthesizer: any SpeechSynthesizing,
+        pronunciations: Pronunciations = PronunciationStore().load(),
         progress: @Sendable (Double) -> Void = { _ in }
     ) async throws -> SpokenText {
         let sentences = SentenceSplitter.split(text)
@@ -48,7 +49,7 @@ enum SpeechReplacementRenderer {
         for (index, sentence) in sentences.enumerated() {
             try Task.checkCancellation()
             if index > 0 { joined += gap }
-            joined += try await synthesizer.synthesize(sentence: sentence, voice: voice)
+            joined += try await synthesizer.synthesize(sentence: pronunciations.speakable(sentence), voice: voice)
             progress(Double(index + 1) / Double(sentences.count))
         }
 
@@ -62,6 +63,7 @@ enum SpeechReplacementRenderer {
         text: String,
         voice: VoiceSample,
         using synthesizer: any SpeechSynthesizing,
+        pronunciations: Pronunciations = PronunciationStore().load(),
         progress: @Sendable (Double) -> Void = { _ in }
     ) async throws -> SpokenText {
         let sentences = SentenceSplitter.split(text)
@@ -70,7 +72,8 @@ enum SpeechReplacementRenderer {
         var pieces: [(text: String, samples: [Float])] = []
         for (index, sentence) in sentences.enumerated() {
             try Task.checkCancellation()
-            pieces.append((sentence, try await synthesizer.synthesize(sentence: sentence, voice: voice)))
+            let spoken = try await synthesizer.synthesize(sentence: pronunciations.speakable(sentence), voice: voice)
+            pieces.append((sentence, spoken))
             progress(Double(index + 1) / Double(sentences.count))
         }
         let joined = SpeechStitcher.stitch(pieces)

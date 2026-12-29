@@ -28,6 +28,9 @@ struct VoiceSettingsPage: View {
                 setup
             }
 
+            // The Mac's voices use these too.
+            PronunciationSettings()
+
             if let problem = model.problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 12))

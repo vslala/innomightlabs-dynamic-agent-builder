@@ -364,7 +364,8 @@ final class VoiceStudioViewModel: ObservableObject {
                     // Once cancelled, this task no longer owns `activity`.
                     guard !Task.isCancelled else { return }
                     activity = .makingAudio(done: pieces.count, of: sentences.count)
-                    let samples = try await engine.synthesizer().synthesize(sentence: sentence, voice: voice(style))
+                    let samples = try await engine.synthesizer()
+                        .synthesize(sentence: PronunciationStore().load().speakable(sentence), voice: voice(style))
                     pieces.append((sentence, samples))
                 }
                 guard !Task.isCancelled else { return }
