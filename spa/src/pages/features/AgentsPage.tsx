@@ -230,5 +230,5 @@ function Start() {
 }
 export function AgentsPage() {
   const reduced = useReducedMotion();
-  return <StoryPage title="Agents — InnomightLabs" description="Give each job its own agent. It knows your business, uses your tools, remembers your customers, and works while you do something else."><Hero reduced={reduced} /><Anatomy reduced={reduced} /><Knowledge reduced={reduced} /><Sharing /><Delivery reduced={reduced} /><Finder reduced={reduced} /><Start /></StoryPage>;
+  return <StoryPage><Hero reduced={reduced} /><Anatomy reduced={reduced} /><Knowledge reduced={reduced} /><Sharing /><Delivery reduced={reduced} /><Finder reduced={reduced} /><Start /></StoryPage>;
 }

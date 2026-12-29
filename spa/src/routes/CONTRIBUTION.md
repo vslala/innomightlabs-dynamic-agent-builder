@@ -12,8 +12,10 @@
 
 ## Adding a page
 
+Pages don't set their own title or description: `useDocumentHead` takes them from this list on every route.
+
 1. Add the public path and indexing choice to `PUBLIC_PAGES`; indexed fixed pages need a meaningful title, a unique 50-200 character search/social `description`, and Product/Documentation/Legal section. The build plugin injects that description with per-page title/canonical/Open Graph/Twitter/JSON-LD into the page shell; dashboard/auth/app routes must never be added here for SEO.
-2. Add the corresponding page mapping in `src/App.tsx` and implement the page in its own area. Keep signed-in pages under the protected dashboard routing rather than adding them to this list.
+2. Add the corresponding page mapping in `src/App.tsx` (and, for an indexed page, its module in `publicPageModules.ts`, so it is prerendered) and implement the page in its own area. Keep signed-in pages under the protected dashboard routing rather than adding them to this list.
 3. Update relevant navigation (for example DocsLayout) when the page should be discoverable there.
 4. Preserve the literal array and `satisfies` typing so `PublicPath` remains useful. Do not maintain a separate sitemap list or hand-edit generated build output.
 

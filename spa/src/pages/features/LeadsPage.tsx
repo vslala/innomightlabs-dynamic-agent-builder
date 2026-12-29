@@ -100,7 +100,7 @@ function Captures() {
 }
 
 export function LeadsPage() {
-  return <StoryPage title="Leads — InnomightLabs" description="Turn visitors into leads. Without a single form."><div className={cx('page')}>
+  return <StoryPage><div className={cx('page')}>
     <LeadHero />
     <section id="vs"><div className={cx('wrap')}><div className={cx('head rv')}><span className={cx('chap eyebrow')}><b>1</b> Why it works</span><h2>Nobody likes forms.<br />Everybody likes being helped.</h2><p className={cx('lead')}>A long form asks everything up front and gets nothing back from the visitor. A conversation asks one easy thing at a time, and answers questions along the way.</p></div><FormComparison /></div></section>
     <LeadFields />

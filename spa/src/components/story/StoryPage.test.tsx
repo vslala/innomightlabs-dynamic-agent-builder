@@ -39,7 +39,7 @@ describe('public story integration', () => {
   it('registers every dropdown destination for routing and generated public HTML/sitemap', () => {
     const sitemap = buildSitemap(indexablePaths());
     for (const feature of FEATURES) {
-      expect(PUBLIC_PAGES).toContainEqual({ path: feature.path, indexed: true, title: feature.title, section: 'Product' });
+      expect(PUBLIC_PAGES).toContainEqual({ path: feature.path, indexed: true, title: feature.title, section: 'Product', description: feature.seoDescription });
       expect(sitemap).toContain(`https://innomightlabs.com${feature.path}`);
     }
   });

@@ -365,7 +365,7 @@ function BookDemo() {
 
 export function IlaPage() {
   const [replay, setReplay] = useState(0);
-  return <StoryPage title="Ila · Your solution builder | InnomightLabs" description="Tell Ila what you need. Review a plan, build your solution in one go, and change or undo it any time.">
+  return <StoryPage>
     <header className={cx('hero')}><div className={cx('wrap')}>
       <div className={cx('intro')}>
         <span className={cx('eyebrow')}>Ila · your solution builder</span>

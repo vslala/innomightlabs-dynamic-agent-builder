@@ -59,6 +59,12 @@ Green is new, orange changed.
 `src/entry-prerender.tsx` wraps the same `AppContent` in `StaticRouter`, so server and browser render one tree.
 `react-dom/static`'s `prerender` waits for the lazy page components.
 
+### Titles and descriptions
+
+`routes/publicPages.ts` is the one source. The build writes each indexed page's title, description, canonical link and
+social tags into its file, and `useDocumentHead` keeps the first three right as someone moves between pages. Other
+routes, such as the dashboard, show the home page's title and claim no canonical address.
+
 ### Stylesheets
 
 A lazy page's CSS is normally added by JavaScript, so prerendered content would show unstyled first.

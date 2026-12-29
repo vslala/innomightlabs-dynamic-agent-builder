@@ -11,6 +11,7 @@ This directory holds reusable React lifecycle/state logic; page-specific hooks c
 | `useArtifactHtml.ts` | Gated authenticated text fetch; loading/loaded/failed discriminated state |
 | `useChatSettings.ts` | The composer's per-chat settings from the backend form: saves changes in a conversation (await `settled()` before sending), holds them for a new one until `saveTo` |
 | `useCanManageSettings.ts` | Settings-control visibility through SettingsAccessService |
+| `useDocumentHead.ts` | Title, description and canonical link for the current route, from `PUBLIC_PAGES`; the one place that sets them |
 | `useConversationDocuments.ts` | The composer's documents: uploads not yet sent, upload, remove, `takeForSending()` (the message's references), and a 3 s poll only while one is still being read |
 
 ## Flow and extension

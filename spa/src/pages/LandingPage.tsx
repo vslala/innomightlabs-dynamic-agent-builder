@@ -17,7 +17,7 @@ const FEATURES = [
 ] as const;
 
 export function LandingPage() {
-  return <StoryPage title="Build your AI team by talking to it | InnomightLabs" description="Describe what your business needs. Ila plans it, you approve it, and agents, leads and automations start working for you.">
+  return <StoryPage>
     <header className={cx('hero')}><div className={cx('wrap')}><div className={cx('intro')}>
       <span className={cx('eyebrow')}>Meet Ila, your solution builder</span>
       <h1>Build your AI team<br /><span className={cx('grad')}>by talking to it.</span></h1>

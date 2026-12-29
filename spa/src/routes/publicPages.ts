@@ -47,7 +47,7 @@ export const PUBLIC_PAGES = [
   { path: "/whats-new", indexed: true, title: "What's New", section: "Product", description: "What is new in InnomightLabs: the latest AI agent platform features, skills, connectors and improvements." },
   { path: "/contact", indexed: true, title: "Contact", section: "Product", description: "Contact Innomight Labs about building AI agents, knowledge bases, automations and chat widgets for your team." },
   { path: "/docs/quick-start", indexed: true, title: "Quick Start", section: "Documentation", description: "InnomightLabs quick start: create your first AI agent, connect a knowledge base and embed a chat widget on your website." },
-  { path: "/docs/automations", indexed: true, title: "Automations", section: "Documentation", description: "InnomightLabs automations documentation: run AI agents on a schedule or trigger, with every run recorded and auditable." },
+  { path: "/docs/automations", indexed: true, title: "Automations Guide", section: "Documentation", description: "InnomightLabs automations documentation: run AI agents on a schedule or trigger, with every run recorded and auditable." },
   { path: "/docs/agent-to-agent", indexed: true, title: "Agent2Agent", section: "Documentation", description: "InnomightLabs Agent2Agent documentation: let AI agents collaborate and hand work to each other safely." },
   { path: "/docs/public-api", indexed: true, title: "Public API", section: "Documentation", description: "InnomightLabs public API documentation: call your AI agents from your own systems and embed them anywhere." },
   { path: "/docs/faq", indexed: true, title: "FAQ", section: "Documentation", description: "InnomightLabs frequently asked questions about AI agents, memory, knowledge bases, connectors, pricing and embedding." },
@@ -117,6 +117,18 @@ export function pageMeta(page: PublicPage, origin: string = SITE_ORIGIN): PageMe
     canonical: origin + page.path,
     image: `${origin}/icon-512.png`,
   };
+}
+
+/**
+ * What a route's document head says. An indexed page has its own; everything else (the dashboard, sign-in) carries
+ * the home page's title and description and claims no canonical address.
+ */
+export function headFor(pathname: string): { title: string; description: string; canonical: string | null } {
+  const path = pathname.replace(/(.)\/$/, "$1");
+  const pages = indexablePages();
+  const page = pages.find((candidate) => candidate.path === path);
+  const { title, description, canonical } = pageMeta(page ?? pages[0]);
+  return { title, description, canonical: page ? canonical : null };
 }
 
 /** JSON-LD structured data for an indexed public page (WebPage + publisher). */

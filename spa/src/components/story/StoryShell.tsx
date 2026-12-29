@@ -19,21 +19,9 @@ export function StoryIcon({ name }: { name: string }) {
   return <Icon aria-hidden="true" focusable="false" />;
 }
 
-export function StoryPage({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+export function StoryPage({ children }: { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   const progress = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const previousTitle = document.title;
-    document.title = title.includes('InnomightLabs') ? title : `${title} | InnomightLabs`;
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
-    const previousDescription = meta?.content;
-    if (meta && description) meta.content = description;
-    return () => {
-      document.title = previousTitle;
-      if (meta && previousDescription !== undefined) meta.content = previousDescription;
-    };
-  }, [title, description]);
 
   useEffect(() => {
     const elements = root.current?.querySelectorAll(`.${styles.rv}`) ?? [];

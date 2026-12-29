@@ -9,6 +9,7 @@ import { SiteConcierge } from './components/SiteConcierge';
 import { LoadingState } from './components/ui';
 import { PUBLIC_PAGES, type PublicPath } from './routes/publicPages';
 import { PUBLIC_PAGE_MODULES } from './routes/publicPageModules';
+import { useDocumentHead } from './hooks/useDocumentHead';
 import { captureInvitationToken } from './pages/invitations/continuation';
 
 const basename = import.meta.env.BASE_URL;
@@ -156,6 +157,8 @@ function PublicSiteConcierge() {
  * (entry-prerender.tsx) in a StaticRouter, so both draw the same tree.
  */
 export function AppContent() {
+  useDocumentHead();
+
   return (
     <>
       <ScrollToHash />

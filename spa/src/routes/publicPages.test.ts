@@ -1,6 +1,30 @@
 import { describe, expect, it } from "vitest";
 
-import { buildRobotsTxt, buildSitemap, indexablePages, indexablePaths, pageJsonLd, pageMeta, PUBLIC_PAGES } from "./publicPages";
+import {
+  buildRobotsTxt,
+  buildSitemap,
+  indexablePages,
+  indexablePaths,
+  pageJsonLd,
+  pageMeta,
+  PUBLIC_PAGES,
+  headFor,
+  SITE_ORIGIN,
+} from "./publicPages";
+
+describe("headFor", () => {
+  it("gives a public page its own head, with or without a trailing slash", () => {
+    for (const address of ["/docs/faq", "/docs/faq/"]) {
+      expect(headFor(address)).toMatchObject({ title: "FAQ | InnoMight Labs", canonical: `${SITE_ORIGIN}/docs/faq` });
+    }
+  });
+
+  it("gives any other route the home page's words and no canonical address", () => {
+    for (const address of ["/dashboard/agents", "/login", "/downloads/plugins/unknown"]) {
+      expect(headFor(address)).toEqual({ ...headFor("/"), canonical: null });
+    }
+  });
+});
 
 describe("public pages", () => {
   it("lists only indexable pages with a fixed path", () => {
@@ -41,6 +65,11 @@ describe("public pages", () => {
       `<loc>https://innomightlabs.com${path}</loc>`,
     );
     expect(indexablePaths()).not.toContain("/downloads/plugins/:pluginId");
+  });
+
+  it("gives every indexed page a title of its own", () => {
+    const titles = indexablePages().map((page) => pageMeta(page).title);
+    expect(new Set(titles).size).toBe(titles.length);
   });
 
   it("gives every indexed page a unique, substantive description", () => {
