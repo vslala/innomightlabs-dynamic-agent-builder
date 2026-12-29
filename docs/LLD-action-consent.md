@@ -55,6 +55,9 @@ Built in one pass, all four phases. Where the build departs from the design belo
   - `LoadedSkillRuntimeAction.of` replaces two hand-built copies.
   - `SkillRegistry.find_action` is shared by running and previewing an action.
   - `ChatService.streamTurn` is shared by sending a message and deciding a card.
+- **A paused exchange keeps its nudges (2026-12-29).** The loop no longer moves the continuation instruction from one
+  tool result to the next, so the exchange is exactly what the model saw, earlier instructions included. A turn's
+  context only grows, which prompt caches and reasoning replay both need.
 
 ## Decisions confirmed with the owner (2026-10-25)
 

@@ -316,6 +316,8 @@ async def test_a_model_silent_after_tools_is_asked_once_more_with_tools_off():
     # Without tools the model cannot answer with another call, typed or real, so it has to write.
     assert provider.tools[-1] == []
     assert _context_contains_text(provider.contexts[-1], FINAL_SUMMARY_PROMPT)
+    # The request for an answer takes over from the instruction to carry on
+    assert not _message_has_text(provider.contexts[-1][-1], POST_TOOL_CONTINUATION_PROMPT)
     assert events[-1] == TurnComplete(full_text="Customer found.", stop_reason="end_turn")
 
 
@@ -328,16 +330,16 @@ async def test_a_turn_silent_even_when_summarising_still_completes_with_its_stop
     assert events[-1] == TurnComplete(full_text="", stop_reason="max_tokens")
 
 
-async def test_a_long_run_keeps_one_continuation_nudge_on_the_latest_results():
+async def test_each_call_only_adds_to_what_the_one_before_it_was_sent():
     provider = ScriptedProvider(tool_call("t1"), tool_call("t2"), tool_call("t3"), text("All three done."))
 
     await _run(provider)
 
+    for earlier, later in zip(provider.contexts, provider.contexts[1:]):
+        assert later[: len(earlier)] == earlier
     final_context = provider.contexts[-1]
-    nudges = [
-        index for index, message in enumerate(final_context) if _message_has_text(message, POST_TOOL_CONTINUATION_PROMPT)
-    ]
-    assert nudges == [len(final_context) - 1]
+    nudged = [_message_has_text(message, POST_TOOL_CONTINUATION_PROMPT) for message in final_context]
+    assert nudged == [False, True, False, True, False, True]
     roles = [message.role for message in final_context]
     assert all(first != second for first, second in zip(roles, roles[1:]))
 
