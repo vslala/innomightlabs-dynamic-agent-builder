@@ -41,6 +41,13 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
             throw CompositionError.noUsableMedia
         }
 
+        // Where clips are joined, rounding can leave one a tick longer than the timeline, which the
+        // video instructions would not cover.
+        let end = timeline.timeMap.cmDuration
+        if composition.duration > end {
+            composition.removeTimeRange(CMTimeRange(start: end, end: composition.duration))
+        }
+
         let renderSize = PiPGeometry.renderSize(timeline.renderSize, maxDimension: maxRenderDimension)
         // The built-in compositor cannot draw a shape, border, or shadow, so anything beyond a
         // plain rectangle routes to the Core Image compositor. The cheap path is kept for the
