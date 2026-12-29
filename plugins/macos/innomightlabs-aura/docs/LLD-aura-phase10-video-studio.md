@@ -4,7 +4,7 @@
 | --- | --- |
 | **Status** | 📝 Proposed |
 | **Owner** | vslala |
-| **Last reviewed** | 2026-12-25 |
+| **Last reviewed** | 2026-12-27 |
 | **Depends on** | Phase 3/4 edit model, Phase 8 `SpeechSynthesizing`, Phase 9 browser demo recorder (branch `feature/aura-video-maker-playwright-recorder`, not merged) |
 
 > **Summary:** A person describes a video. An agent they choose (Cursor on their Mac over ACP, or an InnomightLabs
@@ -28,14 +28,15 @@ records and edits on its own. What that changes from the design below:
   recorder stays. The manual browser-demo window and demonstration capture are removed.
 - **A video is scenes.** Each is scripted, recorded and redone on its own, and kept as
   `project/scenes/scene_NN_name/{scripts,videos}`: `script.md` (narration and what happens on screen),
-  `script.json` (what the recorder replays) and one video per take. `VideoStitcher` joins the chosen takes and
-  their captions into `project/videos/`, without recording or rendering unchanged scenes again.
+  `script.json` (what the recorder replays) and one video per take (the take as it was recorded).
 - **Signing in per scene.** A scene that shows signing in starts signed out. One whose sign-in comes first keeps
   the project's session, signs in off camera only if it lapsed, and films from its start page.
 - **Editing.** The bottom panel embeds the existing editor on one scene, with a new **Speech** lane for rewriting
-  narration in place; "Whole video" plays every scene with an overview timeline. There is **one editor per
-  recording** (`TakeLibrary`), shared by the person and the agent: the edit file is written whole, so two editors
-  would overwrite each other. A take edited since its render is marked and rendered again when next needed.
+  narration in place; "Whole video" is the same editor on the whole video. There is **one editor per recording in
+  the app** (`TakeLibrary`), shared by review windows, the studio and the agent: the edit file is written whole, so
+  two editors would overwrite each other.
+- **The whole video is a recording** (see [The shared timeline](#the-shared-timeline)), so the person finishes it in
+  the same editor they use for their own recordings, and their own recordings can be scenes of it.
 - **Tools** (`Studio/Tools`), served over MCP: `browser_open`, `browser_look` (optionally with a screenshot),
   `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_sign_in`, `browser_sign_out`,
   `list_scenes`, `record_scene`, `get_script`, `reorder_scenes`, `delete_scene`, `video_timeline`, `video_edit`,
@@ -113,6 +114,42 @@ with generated stand-in takes. With the hidden recorder, the real agent then rec
 practice site and re-recorded one on request, and a scripted scene on innomightlabs.com's public pages scrolled,
 zoomed and clicked (9 s of video, 22 s to produce). **Not yet run on a real site with a real account**, or with the
 Voice Studio voice.
+
+### The shared timeline
+
+The person and the agent work on one video from two sides. The person edits the whole video in the editor; the agent
+edits and records scenes. `SharedTimeline` keeps the two saying the same thing.
+
+```mermaid
+flowchart LR
+    subgraph Scenes["Scenes: what is kept"]
+        S1["scene 1 recording<br/>edit.json"]
+        S2["scene 2 recording<br/>edit.json"]
+    end
+    W["Whole video recording<br/>segments are hard links<br/>edit.json, transcript.json, cursor.json"]
+    S1 -- join --> W
+    S2 -- join --> W
+    W -- "split what changed" --> S1
+    W -- "split what changed" --> S2
+    Person(["Person, in the editor"]) --> W
+    Agent(["Agent tools"]) --> S1
+    Agent --> S2
+```
+
+- **A real session folder** in `~/Movies/Aura` (`WholeRecording`): the scenes' files as segments (`screen.mov`,
+  `screen-1.mov`, ...), `track_start` events placing them, and a marker naming each scene. It opens from "Open in
+  Editor" in the studio, the link the agent's turn ends with, and the recorder's **Open Recording** list.
+- **Scenes are the record; the whole is derived.** `timeline.json` in the project remembers what both sides last
+  agreed. A sync first hands each scene the fields that changed on its stretch of the whole (`WholeTimeline.part`
+  and `apply`, pure), then rejoins if any scene changed. A cut across two scenes is split, and is one again when
+  rejoined. When clips are added, removed or re-recorded the folder is rewritten and the open editor reloads in place.
+- **Export** renders the whole recording, so every edit is in the file.
+- **Their recordings** (`RecordingImport`, "Add Recording") are copied in as scenes; the original is never edited.
+  The agent can rewrite what was said (`replace_speech`, in their voice), add narration, cut, and record scenes around
+  them.
+
+Limits: one screen crop and one camera style apply to the whole video, so a scene cropped differently from the rest
+shows its own crop only when edited as a scene. Takes from the hidden browser need no crop.
 
 ### Browser demo, sign-in and narration (built 2026-12-25)
 

@@ -20,13 +20,20 @@ final class ProjectSession: ObservableObject {
     @Published private(set) var attaching: [String] = []
     @Published private(set) var attachProblem: String?
     @Published private(set) var exporting = false
+    @Published private(set) var importing = false
 
     let toolbox: StudioToolbox
     let takes: TakeLibrary
     let store: ProjectStore
+    let timeline: SharedTimeline
+    /// The whole video's recording, once a scene has been recorded.
+    @Published private(set) var wholeRecording: String?
+    @Published private(set) var timelineProblem: String?
+    private var subscriptions: Set<AnyCancellable> = []
 
     private let backend: () -> (any AgentBackend)?
     private let changed: (StudioProject) -> Void
+    private let openRecording: (SessionFolder) -> Void
     private var agent: (any AgentSession)?
     private var server: MCPServer?
     private var turn: Task<Void, Never>?
@@ -41,7 +48,8 @@ final class ProjectSession: ObservableObject {
 
     init(
         project: StudioProject, store: ProjectStore, takes: TakeLibrary, backend: @escaping () -> (any AgentBackend)?,
-        makeToolbox: (@escaping () -> StudioProject, TakeLibrary) -> StudioToolbox,
+        makeToolbox: (@escaping () -> StudioProject, SharedTimeline) -> StudioToolbox,
+        openRecording: @escaping (SessionFolder) -> Void = { _ in },
         changed: @escaping (StudioProject) -> Void
     ) {
         self.project = project
@@ -50,10 +58,13 @@ final class ProjectSession: ObservableObject {
         self.backend = backend
         scenes = store.scenes(project.id)
         self.changed = changed
+        self.openRecording = openRecording
         items = store.messages(project.id)
         let latest = Latest(project)
         self.latest = latest
-        toolbox = makeToolbox({ latest.value }, takes)
+        timeline = SharedTimeline(store: store, takes: takes) { latest.value }
+        wholeRecording = timeline.recording
+        toolbox = makeToolbox({ latest.value }, timeline)
         toolbox.onProjectChange = { [weak self] change in self?.update(change) }
         toolbox.onScenesChanged = { [weak self] scene in self?.refreshScenes(show: scene) }
         toolbox.onExport = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
@@ -66,26 +77,72 @@ final class ProjectSession: ObservableObject {
         toolbox.hasAsked = { [weak self] in
             self?.items.contains { if case .questions = $0.content { true } else { false } } ?? false
         }
-        takes.onOpen = { [weak self] session, lines in self?.opened(session, lines) }
-        takes.onEdit = { [weak self] session, lines in self?.edited(session, lines) }
+        takes.claim(for: self) { [timeline] in timeline.sessions }
+        takes.opened.sink { [weak self] in self?.opened($0.session, $0.narration) }.store(in: &subscriptions)
+        takes.edited.sink { [weak self] in self?.edited($0.session, $0.narration) }.store(in: &subscriptions)
+        // Recordings a window opened before this project did.
+        for review in takes.loaded { opened(review.folder.id, review.document?.narration ?? []) }
         toolboxChanges = toolbox.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
     }
 
     // MARK: - Scenes
 
-    var video: ProjectVideo { ProjectVideo(store: store, project: project.id, takes: takes) }
-
     var shownScene: VideoScene? { scenes.first { $0.id == selectedScene } }
 
     /// The editor on screen, which keys and scrolling go to.
     var shownReview: ReviewViewModel? {
-        shownScene?.take.flatMap { take in takes.loaded.first { $0.folder.id == take.session } }
+        (shownScene?.take?.session ?? wholeRecording).flatMap(takes.existing)
+    }
+
+    /// Brings the whole video up to date with the scenes.
+    func syncTimeline() async {
+        do {
+            wholeRecording = try await timeline.sync()
+            timelineProblem = nil
+        } catch {
+            timelineProblem = error.localizedDescription
+        }
     }
 
     func refreshScenes(show: String? = nil) {
         scenes = store.scenes(project.id)
         if let show { selectedScene = show }
         if shownScene == nil { selectedScene = nil }
+        if wholeRecording != nil { timeline.schedule() }
+    }
+
+    /// The person's recordings that are not already part of this project, newest first.
+    var recordingsToAdd: [SessionFolder] {
+        let used = timeline.sessions.union(scenes.flatMap { $0.takes.map(\.session) })
+        return Array(SessionFolder.existingSessions(in: takes.directory).lazy.filter { !used.contains($0.id) }.prefix(15))
+    }
+
+    /// Makes one of their recordings the next scene.
+    func addRecording(_ source: SessionFolder) {
+        guard !importing, !toolbox.isBusy else { return }
+        importing = true
+        let entry = toolbox.log.start("Add your recording")
+        Task {
+            do {
+                let scene = try await RecordingImport(store: store, project: project.id, takes: takes)
+                    .add(source) { toolbox.log.update(entry, detail: $0) }
+                toolbox.log.finish(entry, failed: false, result: "Added as a scene.")
+                refreshScenes(show: scene)
+            } catch {
+                toolbox.log.finish(entry, failed: true, result: error.localizedDescription)
+            }
+            importing = false
+        }
+    }
+
+    /// Opens the editor window on a scene, or on the whole video.
+    func openInEditor(_ scene: VideoScene? = nil) {
+        Task {
+            if scene == nil { await syncTimeline() }
+            guard let recording = scene == nil ? wholeRecording : scene?.take?.session,
+                  let folder = try? SessionFolder.recorded(recording, in: takes.directory) else { return }
+            openRecording(folder)
+        }
     }
 
     /// Makes an earlier recording of a scene the one in the video.
@@ -103,7 +160,7 @@ final class ProjectSession: ObservableObject {
         let entry = toolbox.log.start("Export video")
         Task {
             do {
-                let output = try await video.export { toolbox.log.update(entry, detail: $0) }
+                let output = try await timeline.export { toolbox.log.update(entry, detail: $0) }
                 toolbox.log.finish(entry, failed: false, result: "Exported \(output.lastPathComponent).")
                 NSWorkspace.shared.activateFileViewerSelecting([output])
             } catch {
@@ -129,9 +186,9 @@ final class ProjectSession: ObservableObject {
     }
 
     private func edited(_ session: String, _ lines: [NarrationLine]) {
+        if timeline.sessions.contains(session) { timeline.schedule() }
         for var scene in scenes(showing: session) {
             guard let index = scene.chosen else { continue }
-            scene.takes[index].isOutdated = true
             if let slots = narrationSlots[session], let current = script(of: scene) {
                 let updated = current.updating(slots, from: lines)
                 if updated != current {
@@ -227,8 +284,14 @@ final class ProjectSession: ObservableObject {
         update { $0.updatedAt = Date() }
         isWorking = true
         turn = Task {
+            let before = scenes
             await run(prompt(for: text, attached: attached))
             await toolbox.turnEnded()
+            // The video changed: offer it in the editor, where the person can carry on.
+            if scenes != before, scenes.contains(where: { $0.take != nil }) {
+                await syncTimeline()
+                append(.editorLink)
+            }
             isWorking = false
             permission = nil
             save()
@@ -268,7 +331,8 @@ final class ProjectSession: ObservableObject {
         agent = nil
         server?.stop()
         server = nil
-        takes.close()
+        subscriptions = []
+        takes.unclaim(self)
     }
 
     private func run(_ text: String) async {

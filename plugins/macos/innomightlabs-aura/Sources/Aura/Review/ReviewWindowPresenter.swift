@@ -24,11 +24,12 @@ final class ReviewWindowPresenter {
     /// instead of building a second composition over the same files.
     private var presented: [String: Presented] = [:]
 
-    /// Shared by every review window: the loaded voice model is large, and one is enough.
-    let speech: SpeechEngineHub
+    /// The open recordings, which the studio and its agent edit too.
+    let takes: TakeLibrary
 
-    init(speech: SpeechEngineHub = SpeechEngineHub()) {
-        self.speech = speech
+    /// One speech hub for them all: the loaded voice model is large, and one is enough.
+    init(takes: TakeLibrary = TakeLibrary(speech: SpeechEngineHub())) {
+        self.takes = takes
     }
 
     func open(_ folder: SessionFolder) {
@@ -39,7 +40,7 @@ final class ReviewWindowPresenter {
             return
         }
 
-        let viewModel = ReviewViewModel(folder: folder, speech: speech)
+        let viewModel = takes.review(of: folder)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
             // `.fullSizeContentView` lets the content run under the titlebar so the studio's
@@ -86,6 +87,7 @@ final class ReviewWindowPresenter {
     /// folder, then removes the recording from disk to free the space immediately.
     private func discard(_ folder: SessionFolder) {
         let window = presented[folder.id]?.controller.window
+        takes.discard(folder.id)
         dismiss(folder.id)
         window?.close()
         try? FileManager.default.removeItem(at: folder.rootURL)
@@ -97,7 +99,9 @@ final class ReviewWindowPresenter {
         for monitor in [entry.keyMonitor, entry.scrollMonitor].compactMap({ $0 }) {
             NSEvent.removeMonitor(monitor)
         }
-        entry.viewModel.close()
+        entry.viewModel.pause()
+        entry.viewModel.onDiscard = nil
+        takes.release(id)
         entry.controller.window?.contentView = nil
     }
 

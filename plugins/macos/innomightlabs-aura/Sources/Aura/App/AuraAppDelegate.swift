@@ -5,7 +5,7 @@ import AppKit
 final class AuraAppDelegate: NSObject, NSApplicationDelegate {
     let reviewWindows = ReviewWindowPresenter()
     let settingsWindow = SettingsWindowPresenter()
-    private(set) lazy var studio = StudioWindowPresenter(speech: reviewWindows.speech, settings: settingsWindow)
+    private(set) lazy var studio = StudioWindowPresenter(recordings: reviewWindows, settings: settingsWindow)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A test run hosts the app; it must not open windows or start agents.
@@ -21,6 +21,7 @@ final class AuraAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Task {
             await studio.shutdown()
+            reviewWindows.takes.flush()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

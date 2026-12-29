@@ -113,6 +113,15 @@ final class EditDocumentStore: ObservableObject {
         }
     }
 
+    /// A whole new document, made elsewhere, as one undo step.
+    func replace(_ updated: SessionEdit) {
+        guard updated != document else { return }
+        undoStack.append(document)
+        redoStack.removeAll()
+        document = updated
+        scheduleSave()
+    }
+
     /// Corrects derived data in place, without an undo step.
     ///
     /// For repairs rather than edits: the user never asked for it, so it should not consume

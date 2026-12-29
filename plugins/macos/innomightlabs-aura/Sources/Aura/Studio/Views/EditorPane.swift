@@ -14,15 +14,29 @@ struct EditorPane: View {
                 placeholder("The video appears here as the agent records its scenes.")
             } else if let scene = session.shownScene {
                 if let take = scene.take, let review = session.takes.review(take.session) {
-                    SceneEditor(review: review).id(take.session)
+                    EmbeddedEditor(review: review).id(take.session)
                 } else {
                     placeholder(scene.take == nil ? "This scene has not been recorded yet." : "Its recording is missing.")
                 }
             } else {
-                WholeVideoView(session: session)
+                whole
             }
         }
         .background(AuraTheme.background)
+    }
+
+    /// The whole video in the editor: the same recording "Open in Editor" shows.
+    @ViewBuilder private var whole: some View {
+        Group {
+            if let recording = session.wholeRecording, let review = session.takes.review(recording) {
+                EmbeddedEditor(review: review).id(recording)
+            } else if let problem = session.timelineProblem {
+                placeholder(problem)
+            } else {
+                placeholder(session.scenes.contains { $0.take != nil } ? "Putting the scenes together…" : "No scene has been recorded yet.")
+            }
+        }
+        .task(id: session.scenes) { await session.syncTimeline() }
     }
 
     private var sceneStrip: some View {
@@ -37,7 +51,17 @@ struct EditorPane: View {
                     }
                 }
             }
-            if session.exporting { ProgressView().controlSize(.small) }
+            if session.exporting || session.importing { ProgressView().controlSize(.small) }
+            Menu("Add Recording") {
+                ForEach(session.recordingsToAdd, id: \.id) { recording in
+                    Button(ReviewViewModel.title(of: recording)) { session.addRecording(recording) }
+                }
+            }
+            .fixedSize()
+            .disabled(session.importing || session.isWorking || session.toolbox.isBusy)
+            .help("Add something you recorded as a scene")
+            Button("Open in Editor") { session.openInEditor(session.shownScene) }
+                .disabled(session.shownScene.map { $0.take == nil } ?? !session.scenes.contains { $0.take != nil })
             Button("Export Video") { session.export() }
                 .buttonStyle(.borderedProminent)
                 .disabled(session.exporting || session.toolbox.isBusy || !session.scenes.contains { $0.take != nil })
@@ -66,15 +90,15 @@ struct EditorPane: View {
     }
 }
 
-/// The editor's own preview, transport and timeline on one scene's recording.
-private struct SceneEditor: View {
+/// The editor's own preview, transport and timeline on one recording.
+private struct EmbeddedEditor: View {
     @ObservedObject var review: ReviewViewModel
 
     var body: some View {
         Group {
             switch review.state {
             case .loading:
-                ProgressView("Opening the scene…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView("Opening…").frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let message):
                 Text(message).frame(maxWidth: .infinity, maxHeight: .infinity)
             case .ready:

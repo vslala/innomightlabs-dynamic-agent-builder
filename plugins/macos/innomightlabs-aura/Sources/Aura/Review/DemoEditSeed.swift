@@ -157,7 +157,7 @@ extension EditDocumentStore {
 }
 
 extension ReviewViewModel {
-    static func loadCursorPath(from folder: SessionFolder) -> CursorPath? {
+    nonisolated static func loadCursorPath(from folder: SessionFolder) -> CursorPath? {
         // A joined timeline carries its takes' paths already placed.
         if let data = try? Data(contentsOf: folder.cursorURL), let joined = try? JSONDecoder().decode(CursorPath.self, from: data) {
             return joined

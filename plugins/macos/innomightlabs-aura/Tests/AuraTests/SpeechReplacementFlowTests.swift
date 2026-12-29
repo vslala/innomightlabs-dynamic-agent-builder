@@ -136,6 +136,19 @@ final class SpeechReplacementFlowTests: XCTestCase {
         viewModel.close()
     }
 
+    func testTheAgentsReplacementAsksNothingAndRemembersWhatWasSaid() async throws {
+        try await writeSession(withCamera: true)
+        let viewModel = try await openWindow()
+
+        let taken = try await viewModel.renderReplacement(
+            SpeechReplacement(span: TimeSpan(start: 0, end: 1), text: "Hello.", originalText: "", duration: 0))
+
+        XCTAssertTrue(taken)
+        XCTAssertNil(viewModel.pendingSpeech)
+        XCTAssertEqual(viewModel.store?.document.speechReplacements.map(\.originalText), ["word0 word1 word2"])
+        viewModel.close()
+    }
+
     func testSpeechThatRunsLongExtendsThePlayersItem() async throws {
         try await writeSession()
         let viewModel = try await openWindow()

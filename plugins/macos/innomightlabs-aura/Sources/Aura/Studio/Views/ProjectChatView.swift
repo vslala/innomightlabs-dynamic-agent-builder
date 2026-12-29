@@ -61,7 +61,7 @@ struct ProjectChatView: View {
                                     isWaiting: session.isWorking
                                 ) { session.answerQuestions(item.id, $0) }
                             } else {
-                                ChatRow(item: item)
+                                ChatRow(item: item) { session.openInEditor() }
                             }
                         }
                         .id(item.id)
@@ -206,6 +206,7 @@ private struct FileChip: View {
 
 private struct ChatRow: View {
     let item: ChatItem
+    let openInEditor: () -> Void
 
     var body: some View {
         switch item.content {
@@ -229,6 +230,11 @@ private struct ChatRow: View {
         // Drawn by the transcript, which can send the answers.
         case .questions:
             EmptyView()
+        case .editorLink:
+            Button(action: openInEditor) {
+                Label("Open the video in the editor", systemImage: "timeline.selection")
+            }
+            .buttonStyle(.link)
         case .notice(let text):
             Label(text, systemImage: "exclamationmark.circle")
                 .font(.system(size: 12))

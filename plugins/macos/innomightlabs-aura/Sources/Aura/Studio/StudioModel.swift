@@ -18,12 +18,17 @@ final class StudioModel: ObservableObject {
     private let recorder = RecordingController()
     private let vault = KeychainCredentialStore()
     private let agents: AgentSelection
-    private let speech: SpeechEngineHub
+    private let takes: TakeLibrary
+    private let openRecording: (SessionFolder) -> Void
     private var sessions: [UUID: ProjectSession] = [:]
     private var engineChanges: AnyCancellable?
 
-    init(speech: SpeechEngineHub, store: ProjectStore = ProjectStore(), agents: AgentSelection = AgentSelection()) {
-        self.speech = speech
+    init(
+        takes: TakeLibrary, openRecording: @escaping (SessionFolder) -> Void,
+        store: ProjectStore = ProjectStore(), agents: AgentSelection = AgentSelection()
+    ) {
+        self.takes = takes
+        self.openRecording = openRecording
         self.store = store
         self.agents = agents
         projects = store.list()
@@ -37,8 +42,8 @@ final class StudioModel: ObservableObject {
         guard let id = selectedID, let project = projects.first(where: { $0.id == id }) else { return nil }
         if let session = sessions[id] { return session }
         let session = ProjectSession(
-            project: project, store: store, takes: TakeLibrary(speech: speech), backend: { [agents] in agents.backend },
-            makeToolbox: { [store, engine, recorder, vault] current, takes in
+            project: project, store: store, takes: takes, backend: { [agents] in agents.backend },
+            makeToolbox: { [store, engine, recorder, vault] current, timeline in
                 let profile = store.browserProfile(project.id)
                 return StudioToolbox(
                     project: current, store: store,
@@ -46,9 +51,10 @@ final class StudioModel: ObservableObject {
                     explorer: BrowserExplorer(
                         profile: profile, pages: store.pagesFolder(project.id), preview: store.liveView(project.id)
                     ) { try engine.browser() },
-                    takes: takes
+                    timeline: timeline
                 )
             },
+            openRecording: openRecording,
             changed: { [weak self] changed in
                 guard let self, let index = projects.firstIndex(where: { $0.id == changed.id }) else { return }
                 projects[index] = changed
@@ -66,8 +72,11 @@ final class StudioModel: ObservableObject {
 
     func delete(_ id: UUID) {
         let session = sessions.removeValue(forKey: id)
-        Task { await session?.close() }
-        try? store.delete(id)
+        Task { [store] in
+            // Its recorder and browser stop writing into the folder first.
+            await session?.close()
+            try? store.delete(id)
+        }
         projects.removeAll { $0.id == id }
         if selectedID == id { selectedID = projects.first?.id }
     }

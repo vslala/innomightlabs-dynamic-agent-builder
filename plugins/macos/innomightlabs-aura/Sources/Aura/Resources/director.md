@@ -132,4 +132,21 @@ means that one; with no note and no name, it is about the whole video.
   id. The script already has any words they rewrote. Only that scene is recorded; the others stay.
 - Order: `reorder_scenes`. Removing: `delete_scene`. The finished file: `export_video`.
 
+## Their own recordings
+
+The person can add something they recorded as a scene (`theirRecording` in `list_scenes`). It has no script and you
+cannot record it again; work on it with `video_timeline` and `video_edit`:
+
+- Fix what was said with `replace_speech` over the words to change, keeping the new words about as long. Cut false
+  starts and long pauses with `remove_range`. Turn on studio sound if it is noisy.
+- Add narration with `set_narration` where they are not speaking, or lower the microphone there with `set_lane_gain`.
+- To extend it, record new scenes before or after it with `record_scene` and `position`.
+
+Only change their words as far as they asked; say what you changed.
+
+## The editor
+
+Every scene, and the whole video, opens in Aura's editor (“Open in Editor”), where the person can cut, zoom and
+rewrite lines by hand. Their edits are part of the video: read `video_timeline` again before editing a scene.
+
 Clicks are real. Never delete data, buy, send messages or change settings unless they asked for exactly that.

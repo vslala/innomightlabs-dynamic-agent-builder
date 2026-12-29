@@ -70,6 +70,11 @@ struct TakeEditor {
                 if try await !review.renderNarration(line) {
                     problems.append("A narration line was refused: it overlaps another.")
                 }
+            } else if case .replaceSpeech(let replacement) = suggestion.operation {
+                if try await !review.renderReplacement(replacement) {
+                    problems.append("The new speech was refused: "
+                                    + (review.store?.lastError?.localizedDescription ?? "it could not be placed."))
+                }
             } else if !review.apply(suggestion.operation) {
                 problems.append("Refused: \(suggestion.operation)")
             }
@@ -79,8 +84,8 @@ struct TakeEditor {
     }
 }
 
-/// The open recordings behind a project's scenes. There is exactly one editor per recording, shared
-/// by the timeline on screen and the agent: two would overwrite each other's edits.
+/// The recordings open anywhere in the app. There is exactly one editor per recording, shared by
+/// review windows, the studio and the agent: two would overwrite each other's edits.
 @MainActor
 final class TakeLibrary {
     private struct Open {
@@ -88,55 +93,106 @@ final class TakeLibrary {
         let loading: Task<Void, any Error>
     }
 
-    /// A recording was opened, or its edits changed: what is now said in it.
-    var onOpen: (String, [NarrationLine]) -> Void = { _, _ in }
-    var onEdit: (String, [NarrationLine]) -> Void = { _, _ in }
+    /// A recording's narration, as it was opened or has just been edited.
+    typealias Spoken = (session: String, narration: [NarrationLine])
+    let opened = PassthroughSubject<Spoken, Never>()
+    let edited = PassthroughSubject<Spoken, Never>()
 
+    let directory: URL
     private let speech: SpeechEngineHub
     private var open: [String: Open] = [:]
     private var watching: [String: AnyCancellable] = [:]
+    private var claims: [ObjectIdentifier: () -> Set<String>] = [:]
 
-    init(speech: SpeechEngineHub) {
+    init(speech: SpeechEngineHub, directory: URL = SessionFolder.defaultBaseDirectory) {
         self.speech = speech
+        self.directory = directory
     }
 
     /// The editor for a recording, loading in the background on first use.
     func review(_ session: String) -> ReviewViewModel? {
-        (try? entry(session))?.review
+        (try? entry(SessionFolder.recorded(session, in: directory)))?.review
     }
+
+    func review(of folder: SessionFolder) -> ReviewViewModel {
+        entry(folder).review
+    }
+
+    /// The editor for a recording, only if something already opened it.
+    func existing(_ session: String) -> ReviewViewModel? { open[session]?.review }
 
     var loaded: [ReviewViewModel] { open.values.map(\.review) }
 
     func editor(_ session: String) async throws -> TakeEditor {
-        let entry = try entry(session)
+        let entry = entry(try SessionFolder.recorded(session, in: directory))
         try await entry.loading.value
-        return TakeEditor(review: entry.review)
+        // It may have been unloaded to take new files since.
+        await entry.review.load()
+        return try await TakeEditor.opened(entry.review)
     }
 
-    /// Saves every edit and lets the players go.
-    func close() {
-        watching = [:]
-        for entry in open.values {
-            entry.loading.cancel()
-            entry.review.close()
+    /// An open project keeps its recordings open, whatever windows come and go.
+    func claim(for owner: AnyObject, _ sessions: @escaping () -> Set<String>) {
+        claims[ObjectIdentifier(owner)] = sessions
+    }
+
+    /// The owner is done with its recordings.
+    func unclaim(_ owner: AnyObject) {
+        let sessions = claims.removeValue(forKey: ObjectIdentifier(owner))?() ?? []
+        sessions.forEach(release)
+    }
+
+    /// Saves and lets go of a recording no open project needs.
+    func release(_ session: String) {
+        guard !claims.values.contains(where: { $0().contains(session) }) else {
+            open[session]?.review.pause()
+            open[session]?.review.store?.flush()
+            return
         }
-        open = [:]
+        discard(session)
     }
 
-    private func entry(_ session: String) throws -> Open {
+    /// Lets go of a recording, whoever has it: it is about to be deleted.
+    func discard(_ session: String) {
+        watching[session] = nil
+        guard let entry = open.removeValue(forKey: session) else { return }
+        entry.loading.cancel()
+        entry.review.close()
+    }
+
+    /// Saves every edit, as the app quits.
+    func flush() {
+        for entry in open.values { entry.review.store?.flush() }
+    }
+
+    private func entry(_ folder: SessionFolder) -> Open {
+        let session = folder.id
         if let existing = open[session] { return existing }
-        let review = ReviewViewModel(folder: try SessionFolder.recorded(session), speech: speech)
+        let review = ReviewViewModel(folder: folder, speech: speech)
+        // A reload brings a new store, so its document is followed through the model.
+        watching[session] = review.$store
+            .compactMap { $0 }
+            .map { $0.$document.dropFirst() }
+            .switchToLatest()
+            .removeDuplicates()
+            .sink { [weak self] in self?.edited.send((session, $0.narration)) }
         let loading = Task { [weak self] in
             await review.load()
             _ = try await TakeEditor.opened(review)
-            self?.onOpen(session, review.store?.document.narration ?? [])
-            self?.watching[session] = review.store?.$document
-                .dropFirst()
-                .removeDuplicates()
-                .sink { [weak self] in self?.onEdit(session, $0.narration) }
+            self?.opened.send((session, review.store?.document.narration ?? []))
         }
         let entry = Open(review: review, loading: loading)
         open[session] = entry
         return entry
+    }
+}
+
+extension SessionFolder {
+    /// A recording, by its folder name.
+    static func recorded(_ id: String, in directory: URL = defaultBaseDirectory) throws -> SessionFolder {
+        guard let folder = existingSessions(in: directory).first(where: { $0.id == id }) else {
+            throw TakeError.unreadable("the recording \(id) is no longer in Movies/Aura")
+        }
+        return folder
     }
 }

@@ -55,7 +55,7 @@ struct MenuBarContentView: View {
             if !recentSessions.isEmpty {
                 Menu("Open Recording") {
                     ForEach(recentSessions, id: \.id) { session in
-                        Button(session.id) { reviewWindows.open(session) }
+                        Button(ReviewViewModel.title(of: session)) { reviewWindows.open(session) }
                     }
                 }
             }
@@ -69,7 +69,7 @@ struct MenuBarContentView: View {
         .padding(12)
         .frame(width: 300)
         .task {
-            recentSessions = Array(SessionFolder.existingSessions().prefix(10))
+            recentSessions = Array(SessionFolder.existingSessions().prefix(15))
         }
     }
 

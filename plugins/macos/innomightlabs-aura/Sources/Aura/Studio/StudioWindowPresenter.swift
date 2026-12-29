@@ -5,12 +5,12 @@ import SwiftUI
 @MainActor
 final class StudioWindowPresenter {
     private var window: NSWindow?
-    private lazy var model = StudioModel(speech: speech)
-    private let speech: SpeechEngineHub
+    private lazy var model = StudioModel(takes: recordings.takes) { [recordings] in recordings.open($0) }
+    private let recordings: ReviewWindowPresenter
     private let settings: SettingsWindowPresenter
 
-    init(speech: SpeechEngineHub, settings: SettingsWindowPresenter) {
-        self.speech = speech
+    init(recordings: ReviewWindowPresenter, settings: SettingsWindowPresenter) {
+        self.recordings = recordings
         self.settings = settings
     }
 

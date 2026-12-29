@@ -8,9 +8,6 @@ struct SceneTake: Codable, Equatable, Sendable {
     var file: String
     var duration: TimeInterval
     var createdAt = Date()
-    /// Edited since it was rendered.
-    var isOutdated: Bool?
-    var renderedAt: Date?
     /// What this take was recorded from, with any speech rewritten since.
     var script: SceneScript?
 }

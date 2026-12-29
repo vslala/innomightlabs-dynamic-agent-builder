@@ -373,43 +373,6 @@ final class SceneStoreTests: XCTestCase {
     }
 }
 
-final class VideoStitcherTests: XCTestCase {
-    func testCaptionsMoveByTheLengthOfTheScenesBeforeThem() {
-        let first = "1\n00:00:00,500 --> 00:00:01,000\nHello.\n"
-        let second = "1\n00:00:01,000 --> 00:00:02,000\nBye.\n"
-
-        XCTAssertEqual(
-            VideoStitcher.mergedSubtitles([(first, 0), (second, 61)]),
-            "1\n00:00:00,500 --> 00:00:01,000\nHello.\n\n2\n00:01:02,000 --> 00:01:03,000\nBye.\n")
-    }
-
-    func testJoinsScenesEndToEnd() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("aura-stitch-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let files = [folder.appendingPathComponent("a.mp4"), folder.appendingPathComponent("b.mp4")]
-        try await TestMedia.writeVideo(to: files[0], seconds: 1)
-        // Recorded at another size, as scenes from before 4K are.
-        try await TestMedia.writeVideo(to: files[1], seconds: 2, size: CGSize(width: 320, height: 180))
-
-        try Data("1\n00:00:00,000 --> 00:00:00,500\nHi.\n".utf8)
-            .write(to: folder.appendingPathComponent("b.srt"))
-        let output = folder.appendingPathComponent("videos/video-1.mp4")
-
-        // Neither has sound.
-        try await VideoStitcher.export(files, to: output)
-
-        let result = AVURLAsset(url: output)
-        let total = try await result.load(.duration)
-        XCTAssertEqual(total.seconds, 3, accuracy: 0.2)
-        let picture = try await result.loadTracks(withMediaType: .video).first
-        let size = try await picture?.load(.naturalSize)
-        XCTAssertEqual(size, CGSize(width: 320, height: 180), "every scene fills the largest frame")
-        let captions = try String(contentsOf: output.deletingPathExtension().appendingPathExtension("srt"), encoding: .utf8)
-        XCTAssertEqual(captions, "1\n00:00:01,000 --> 00:00:01,500\nHi.\n")
-    }
-}
-
 final class ProjectStoreTests: XCTestCase {
     func testProjectsAndTheirConversationsSurviveARelaunch() throws {
         let store = ProjectStore(root: FileManager.default.temporaryDirectory
@@ -531,7 +494,7 @@ final class ProjectSessionTests: XCTestCase {
         let store = store!
         return ProjectSession(
             project: project, store: store, takes: TakeLibrary(speech: SpeechEngineHub()), backend: { agent },
-            makeToolbox: { current, takes in
+            makeToolbox: { current, timeline in
                 StudioToolbox(
                     project: current, store: store,
                     // Recording stops at the voice, before any real browser could open.
@@ -542,7 +505,7 @@ final class ProjectSessionTests: XCTestCase {
                     explorer: BrowserExplorer(profile: store.browserProfile(project.id), pages: store.pagesFolder(project.id)) {
                         throw BrowserHostError.unavailable
                     },
-                    takes: takes
+                    timeline: timeline
                 )
             },
             changed: { _ in }

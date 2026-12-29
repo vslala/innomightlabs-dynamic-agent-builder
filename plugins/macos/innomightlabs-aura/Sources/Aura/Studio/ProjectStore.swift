@@ -22,6 +22,8 @@ struct ChatItem: Identifiable, Codable, Equatable, Sendable {
         /// Files sent with a message.
         case attached([String])
         case notice(String)
+        /// A way into the editor, after the video changed.
+        case editorLink
     }
 
     var id = UUID()

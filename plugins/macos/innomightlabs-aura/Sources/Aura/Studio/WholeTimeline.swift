@@ -23,24 +23,22 @@ enum WholeTimeline {
 
     // MARK: - Joining
 
-    static func join(_ scenes: [Scene]) -> (edit: SessionEdit, transcript: Transcript?) {
+    static func join(_ scenes: [Scene]) -> (edit: SessionEdit, transcript: Transcript) {
         let total = scenes.map(\.end).max() ?? 0
         var whole = SessionEdit.initial(duration: total, cameraOverlay: [])
         for scene in scenes {
             let at = scene.offset, edit = scene.edit
             whole.cuts += edit.cuts.map { shifted($0, by: at, words: wordBase(of: scene, in: scenes)) }
             whole.splitPoints += edit.splitPoints.map { $0 + at }
-            whole.markers += edit.markers.map { marker in
-                var marker = marker
-                marker = EditMarker(id: marker.id, at: marker.at + at, label: marker.label)
-                return marker
-            }
+            whole.markers += edit.markers.map { EditMarker(id: $0.id, at: $0.at + at, label: $0.label) }
             whole.zooms += edit.zooms.map { var zoom = $0; zoom.span = zoom.span.moved(by: at); return zoom }
             whole.narration += edit.narration.map { var line = $0; line.at += at; return line }
             whole.speechReplacements += edit.speechReplacements.map { var new = $0; new.span = new.span.moved(by: at); return new }
             whole.cameraOverlay += overlay(of: scene)
         }
-        // A scene without picture of the screen fills the frame with its camera.
+        // A cut or zoom that was split between two scenes is one again.
+        whole.cuts = rejoined(whole.cuts, \.span)
+        whole.zooms = rejoined(whole.zooms, \.span)
         whole.audioLanes = AudioLane.allCases.map { lane in
             let settings = scenes.map { $0.edit.settings(for: lane) }
             var joined = AudioLaneSettings(lane: lane)
@@ -63,10 +61,18 @@ enum WholeTimeline {
         whole.hasSeededDemoEffects = true
 
         let transcript = join(transcripts: scenes)
-        whole.transcriptIdentity = transcript?.identity
+        whole.transcriptIdentity = transcript.identity
         return (whole, transcript)
     }
 
+    private static func rejoined<Item: Identifiable>(_ items: [Item], _ span: WritableKeyPath<Item, TimeSpan>) -> [Item] {
+        items.reduce(into: []) { result, item in
+            guard let index = result.firstIndex(where: { $0.id == item.id }) else { return result.append(item) }
+            result[index][keyPath: span].end = item[keyPath: span].end
+        }
+    }
+
+    /// A scene without picture of the screen fills the frame with its camera.
     private static func overlay(of scene: Scene) -> [OverlayKeyframe] {
         guard scene.hasCamera else {
             return [OverlayKeyframe(t: scene.offset, rect: .defaultCameraOverlay, visible: false)]
@@ -81,8 +87,8 @@ enum WholeTimeline {
             }
     }
 
-    private static func join(transcripts scenes: [Scene]) -> Transcript? {
-        guard scenes.contains(where: { $0.transcript != nil }) else { return nil }
+    /// Empty when nothing was said, so the editor does not go transcribing one clip's microphone.
+    private static func join(transcripts scenes: [Scene]) -> Transcript {
         var segments: [Transcript.Segment] = []
         for scene in scenes {
             guard let transcript = scene.transcript else { continue }

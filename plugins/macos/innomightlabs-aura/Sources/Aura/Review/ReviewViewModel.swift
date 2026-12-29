@@ -183,6 +183,13 @@ final class ReviewViewModel: ObservableObject {
         return "Recording · \(display.string(from: date))"
     }
 
+    /// What a recording is called, without opening it.
+    static func title(of folder: SessionFolder) -> String {
+        struct Named: Decodable { let name: String? }
+        let named = (try? Data(contentsOf: folder.editURL)).flatMap { try? JSONDecoder().decode(Named.self, from: $0) }
+        return named?.name.flatMap { $0.isEmpty ? nil : $0 } ?? derivedName(from: folder)
+    }
+
     func rename(to name: String) {
         apply(.rename(name))
     }
@@ -271,6 +278,7 @@ final class ReviewViewModel: ObservableObject {
     private var filmstripTask: Task<Void, Never>?
     private var transcriptTask: Task<Void, Never>?
     private var exportTask: Task<Void, Never>?
+    private var loading: Task<Void, Never>?
     /// Bumped whenever an export starts or is cancelled. A task whose generation no longer
     /// matches has been superseded and must not touch shared state — otherwise a cancelled
     /// export unwinding late overwrites the state, or clears the handle, of the one after it.
@@ -308,9 +316,45 @@ final class ReviewViewModel: ObservableObject {
 
     // MARK: - Loading
 
+    /// Safe to call from everyone who shows or edits the recording: it is read once.
     func load() async {
-        guard case .loading = state else { return }
+        if loading == nil { loading = Task { await read() } }
+        await loading?.value
+    }
 
+    /// Lets go of the recording so its files can be replaced; `load` reads the new ones, and
+    /// whoever is showing this model sees them.
+    func unload() {
+        close()
+        player.replaceCurrentItem(with: nil)
+        isPlaying = false
+        playhead = .zero
+        (loading, rebuildTask, exportTask, speechTask) = (nil, nil, nil, nil)
+        (store, timeline, lastBuiltDocument, transcript, cursorPath, heldSpeech) = (nil, nil, nil, nil, nil, nil)
+        (selection, selectedCutRegionID, activeWordID, activeCueID, editingCueID, pendingSpeech) = (nil, nil, nil, nil, nil, nil)
+        (probes, markers, demoSteps, suggestions, speechQueue) = ([], [], [], [], [])
+        (peaks, laneDetail, filmstrips) = ([:], [:], [:])
+        (laneDetailSpan, visibleDuration, speakingFraction) = (nil, nil, nil)
+        viewportStart = 0
+        speechRepairsAttempted = []
+        projection = .empty
+        transcriptState = .absent
+        exportState = .idle
+        state = .loading
+    }
+
+    /// Takes on what was changed outside this editor.
+    func adopt(_ document: SessionEdit, transcript new: Transcript?) {
+        if new != transcript {
+            new?.write(to: folder.transcriptURL)
+            transcript = new
+            transcriptState = new == nil ? .absent : .ready
+        }
+        store?.replace(document)
+        reproject()
+    }
+
+    private func read() async {
         probes = await SourceTrackProbe.probeAll(in: folder)
         guard !probes.isEmpty else {
             state = .failed("This session has no readable media.")

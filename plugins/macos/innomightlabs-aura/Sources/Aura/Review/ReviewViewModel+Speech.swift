@@ -147,9 +147,31 @@ extension ReviewViewModel {
         try commitSpeech(spoken, for: request)
     }
 
+    /// Speaks a replacement without asking anything, for the agent: the person asked it for the
+    /// change. In their recorded voice when that engine is on, otherwise in the narration voice.
+    /// - Returns: whether the document took it.
+    func renderReplacement(_ draft: SpeechReplacement) async throws -> Bool {
+        let request = SpeechRequest(
+            id: draft.id, span: draft.span, text: draft.text,
+            originalText: draft.originalText.isEmpty ? spokenText(in: draft.span) : draft.originalText)
+        let voice: VoiceSample
+        let synthesizer: any SpeechSynthesizing
+        if speech.isReady {
+            voice = try await prepareVoice(for: request)
+            synthesizer = try speech.synthesizer()
+        } else {
+            let narrator = try NarrationVoice.resolve()
+            (voice, synthesizer) = (narrator.sample, narrator.synthesizer)
+        }
+        let spoken = try await SpeechReplacementRenderer.speak(
+            text: request.text, selection: request.span.duration, voice: voice, using: synthesizer)
+        return try commitSpeech(spoken, for: request)
+    }
+
     /// Writes the clip and, only then, puts the edit in the document — so the document never
     /// describes speech that does not exist.
-    func commitSpeech(_ spoken: SpokenText, for request: SpeechRequest) throws {
+    @discardableResult
+    func commitSpeech(_ spoken: SpokenText, for request: SpeechRequest) throws -> Bool {
         let clipURL = folder.speechClipURL(for: request.id)
         let duration = try SpeechReplacementRenderer.write(spoken, to: clipURL)
 
@@ -159,7 +181,7 @@ extension ReviewViewModel {
         )))
         guard applied else {
             try? FileManager.default.removeItem(at: clipURL)
-            return
+            return false
         }
 
         if let suggestionID = request.suggestionID { dismissSuggestion(id: suggestionID) }
@@ -169,6 +191,7 @@ extension ReviewViewModel {
         case .stretch, .pad:
             lastNotice = "Replaced in your voice."
         }
+        return true
     }
 
     // MARK: - The voice to learn from
