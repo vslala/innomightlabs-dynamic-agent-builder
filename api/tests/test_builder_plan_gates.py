@@ -12,7 +12,6 @@ from src.builder.models import BuilderSession
 from src.builder.plan_gates import PLAN_GATES, AuthorIssues, AwaitApproval, Blocked, NeedsPerson, NothingToChange
 from src.builder.requirements import REQUIREMENTS, AccountConnection, SkillSettings, absorb_answers
 from src.builder.tools import BuilderTools
-from tests.mock_data import TEST_USER_EMAIL
 from tests.test_builder_ila import PARAMS, account, session, turn_state  # noqa: F401
 from tests.mock_data import test_owner as _test_owner
 

@@ -2,7 +2,6 @@
 Tests for ConversationRepository.
 """
 
-import pytest
 
 from src.conversations.models import AutomationConversation, Conversation
 from tests.mock_data import (

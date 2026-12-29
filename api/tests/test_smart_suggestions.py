@@ -8,7 +8,6 @@ from src.automations.triggers.schemas import build_schedule_trigger_form
 from src.smart_suggestions.models import SmartSuggestionRequest, SmartSuggestionResponse
 from src.smart_suggestions.repository import SmartSuggestionSettingsRepository
 from src.smart_suggestions.router import get_smart_suggestion_service
-from src.smart_suggestions.service import SmartSuggestionService
 from src.smart_suggestions.strategies import (
     AgentInstructionsSuggestionStrategy,
     AwsCliCommandPolicySuggestionStrategy,

@@ -1,7 +1,5 @@
 """Tests for Stripe invoice webhook handlers with new API structure."""
 import asyncio
-import pytest
-from unittest.mock import AsyncMock, Mock
 
 from src.payments.stripe.router import handle_invoice_payment_succeeded
 from src.payments.subscriptions import SubscriptionRepository

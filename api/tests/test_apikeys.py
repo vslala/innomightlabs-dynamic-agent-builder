@@ -4,7 +4,6 @@ Tests for API Keys module.
 
 from typing import cast
 
-import pytest
 from fastapi.testclient import TestClient
 
 from tests.mock_data import (

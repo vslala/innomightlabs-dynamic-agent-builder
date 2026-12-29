@@ -2,7 +2,6 @@
 Tests for AgentRepository.
 """
 
-import pytest
 
 from src.agents.models import Agent
 from tests.mock_data import (

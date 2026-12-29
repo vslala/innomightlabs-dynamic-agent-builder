@@ -10,7 +10,6 @@ from tests.mock_data import (
     TEST_USER_EMAIL,
     AGENT_CREATE_REQUEST,
     CONVERSATION_CREATE_REQUEST,
-    CONVERSATION_CREATE_REQUEST_2,
     conversation_fields,
     user_id_for,
 )

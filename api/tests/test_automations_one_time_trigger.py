@@ -22,7 +22,6 @@ from src.scheduler.dispatcher import SchedulerDispatcher
 from src.scheduler.models import ScheduleStatus, ScheduleTargetType
 from src.scheduler.repository import SchedulerRepository
 from src.scheduler.service import SchedulerService
-from tests.mock_data import TEST_USER_EMAIL
 from tests.test_scheduler import FakeSchedulerBackend, FakeScheduleTargetExecutor
 from tests.mock_data import test_owner as _test_owner
 
