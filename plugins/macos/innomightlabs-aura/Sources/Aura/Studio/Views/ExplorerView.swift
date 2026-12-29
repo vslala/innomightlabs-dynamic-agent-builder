@@ -37,7 +37,7 @@ struct ExplorerView: View {
             }
 
             Button(action: openSettings) {
-                Label("Settings and Voice", systemImage: "gearshape").frame(maxWidth: .infinity, alignment: .leading)
+                Label("Settings", systemImage: "gearshape").frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
             .padding(AuraTheme.Space.md)
@@ -46,13 +46,17 @@ struct ExplorerView: View {
         .confirmationDialog("Delete “\(deleting?.title ?? "")”?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         )) {
-            Button("Delete", role: .destructive) {
-                if let deleting { model.delete(deleting.id) }
-                deleting = nil
-            }
+            Button("Delete Project", role: .destructive) { delete(recordingsToo: false) }
+            Button("Delete Project and Recordings", role: .destructive) { delete(recordingsToo: true) }
         } message: {
-            Text("The conversation, its videos and browser sign-ins are removed. Recordings stay in Movies/Aura.")
+            Text("The conversation, its videos and browser sign-ins are removed. The recordings it was made from "
+                 + "stay in Movies/Aura unless you delete them too.")
         }
+    }
+
+    private func delete(recordingsToo: Bool) {
+        if let deleting { model.delete(deleting.id, recordingsToo: recordingsToo) }
+        deleting = nil
     }
 }
 
@@ -67,9 +71,6 @@ private struct ProjectFiles: View {
                     .foregroundStyle(AuraTheme.textTertiary)
                     .padding(.vertical, 4)
             } else {
-                ExplorerRow(name: "Whole video", symbol: "play.rectangle", isSelected: session.selectedScene == nil) {
-                    session.selectedScene = nil
-                }
                 ExplorerFolder(name: "scenes") {
                     ForEach(session.scenes) { scene in
                         SceneFolder(session: session, scene: scene)
@@ -121,7 +122,7 @@ private struct SceneFolder: View {
 
     var body: some View {
         ExplorerFolder(name: scene.folderName, isSelected: session.selectedScene == scene.id, select: {
-            session.selectedScene = scene.id
+            session.jump(to: scene)
         }) {
             ExplorerFolder(name: "scripts") {
                 ExplorerRow(name: "script.md", symbol: "doc.text", isSelected: false) {
@@ -132,7 +133,9 @@ private struct SceneFolder: View {
             }
             ExplorerFolder(name: "videos") {
                 ForEach(Array(scene.takes.enumerated()), id: \.offset) { _, take in
-                    ExplorerFile(file: session.store.video(of: take, scene: scene, in: session.project.id))
+                    if let file = session.store.video(of: take, scene: scene, in: session.project.id) {
+                        ExplorerFile(file: file)
+                    }
                 }
             }
         }

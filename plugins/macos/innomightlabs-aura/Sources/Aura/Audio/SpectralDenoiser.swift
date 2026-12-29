@@ -4,7 +4,7 @@ import Foundation
 /// Removes steady background noise (fans, hiss, room tone) from one channel of speech.
 ///
 /// Pure and streaming: samples go in, the same number come out, and nothing here knows about
-/// files, AVFoundation or the review window. The renderer feeds it from a file; a live monitor
+/// files, AVFoundation or the editor. The renderer feeds it from a file; a live monitor
 /// could feed it from a microphone tap.
 ///
 /// The method is spectral gating. Each frame is windowed and transformed, every frequency bin

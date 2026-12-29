@@ -2,20 +2,22 @@ import SwiftUI
 
 extension View {
     /// What the editor needs to tell or ask the person: errors, progress and voice setup.
-    func reviewFeedback(_ viewModel: ReviewViewModel, topInset: CGFloat = 8) -> some View {
-        modifier(ReviewFeedback(viewModel: viewModel, topInset: topInset))
+    func reviewFeedback(_ viewModel: ReviewViewModel, openVoiceSettings: @escaping () -> Void) -> some View {
+        modifier(ReviewFeedback(viewModel: viewModel, openVoiceSettings: openVoiceSettings))
     }
 }
 
 private struct ReviewFeedback: ViewModifier {
     @ObservedObject var viewModel: ReviewViewModel
-    let topInset: CGFloat
+    let openVoiceSettings: () -> Void
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $viewModel.speechSetupRequested) {
-                // Raised when a replacement is attempted before the feature is on.
-                SpeechSettingsView(installer: viewModel.speech.installer)
+            // Raised when a replacement is attempted before the feature is on.
+            .onChange(of: viewModel.speechSetupRequested) { _, requested in
+                guard requested else { return }
+                viewModel.speechSetupRequested = false
+                openVoiceSettings()
             }
             .sheet(item: $viewModel.pendingSpeech) { pending in
                 SpeechConfirmationView(
@@ -48,7 +50,7 @@ private struct ReviewFeedback: ViewModifier {
                 speakingBanner(fraction)
             }
         }
-        .padding(.top, topInset)
+        .padding(.top, AuraTheme.Space.sm)
         .padding(.horizontal, AuraTheme.Space.lg)
     }
 

@@ -186,7 +186,7 @@ enum CommandPalette {
         StudioCommand(
             id: "open-ai",
             title: "Ask Aura",
-            subtitle: "Open the AI copilot",
+            subtitle: "Open the chat",
             keywords: ["agent", "ai", "copilot", "chat"],
             action: .openAI
         ),

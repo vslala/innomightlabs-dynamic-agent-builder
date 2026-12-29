@@ -1,3 +1,4 @@
+import AgentKit
 import AVFoundation
 import XCTest
 @testable import Aura
@@ -132,9 +133,76 @@ final class SharedTimelineTests: XCTestCase {
         XCTAssertEqual(scene.order, 2)
         XCTAssertNotEqual(scene.take?.session, theirs.id, "their recording is left alone")
         XCTAssertFalse(FileManager.default.fileExists(atPath: theirs.editURL.path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: store.video(of: try XCTUnwrap(scene.take), scene: scene, in: project.id).path))
+        XCTAssertEqual(scene.take?.source, theirs.id)
+        XCTAssertNil(scene.take?.file, "it is rendered only as part of the whole video")
         let review = try await whole()
         XCTAssertEqual(review.duration.seconds, 4, accuracy: 0.05)
+    }
+
+    func testOnlyThePersonsOwnEditsAreRememberedAsTheirs() async throws {
+        try await addScene("intro")
+        try await addScene("tour")
+        let review = try await whole()
+
+        _ = try await shared.agentEdit { try await $0.apply([.removeRange(TimeSpan(start: 0.5, end: 1))]) }
+        XCTAssertEqual(store.scenes(project.id).map(\.take?.handEdited), [nil, nil])
+
+        XCTAssertTrue(review.apply(.removeRange(TimeSpan(start: 2.5, end: 3))))
+        try await shared.sync()
+        XCTAssertEqual(store.scenes(project.id).map(\.take?.handEdited), [nil, true])
+    }
+
+    func testInnomightLabsEditsTheVideoStraightAwayAsOneUndoStep() async throws {
+        try await addScene("intro")
+        let review = try await whole()
+        let agent = InnomightLabsAgent(suggester: FixedSuggester(operations: [
+            .removeRange(TimeSpan(start: 0.2, end: 0.4)), .removeRange(TimeSpan(start: 1, end: 1.5)),
+        ]))
+        var said = ""
+
+        for try await event in agent.openSession(editing: shared).send(AgentPrompt("Tighten it")) {
+            if case .text(let chunk) = event { said += chunk }
+        }
+
+        XCTAssertEqual(review.document?.cuts.count, 2)
+        XCTAssertTrue(said.hasPrefix("Done."), said)
+        XCTAssertTrue(said.contains("⌘Z"), said)
+        review.store?.undo()
+        XCTAssertEqual(review.document?.cuts.count, 0)
+    }
+
+    func testARecordingOpensAsAProjectAndItsOriginalSurvivesDeletingIt() async throws {
+        let theirs = SessionFolder.make(date: Date(), suffix: "mine", baseDirectory: root)
+        try FileManager.default.createDirectory(at: theirs.rootURL, withIntermediateDirectories: true)
+        try Data(#"{"ts":0,"type":"record_start"}"#.utf8).write(to: theirs.eventsURL)
+        try await TestMedia.writeVideo(to: theirs.screenURL, seconds: 2)
+        try store.delete(project.id)
+        let model = StudioModel(takes: takes, recorder: RecordingController(), store: store)
+
+        model.open(recording: theirs)
+        let opened = try XCTUnwrap(model.selectedID)
+        try await eventually { self.store.scenes(opened).first?.take != nil && model.selected?.importing == false }
+        model.open(recording: theirs)
+        XCTAssertEqual(model.projects.map(\.id), [opened], "opening it again shows the same project")
+        let copy = try XCTUnwrap(store.scenes(opened).first?.take?.session)
+        XCTAssertEqual(model.ownRecordings.map(\.id), [theirs.id], "copies are not listed as theirs")
+
+        model.delete(opened, recordingsToo: false)
+        try await eventually { !FileManager.default.fileExists(atPath: self.store.folder(opened).path) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: theirs.rootURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(copy).path))
+    }
+
+    private func eventually(_ condition: () -> Bool) async throws {
+        for _ in 0..<1000 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(condition())
+    }
+
+    private struct FixedSuggester: EditSuggesting {
+        let operations: [EditOperation]
+        func suggest(instruction: String, context: EditSuggestionContext) async throws -> EditSuggestionResult {
+            EditSuggestionResult(reply: "Done.", suggestions: operations.map { EditSuggestion(operation: $0) })
+        }
     }
 
     func testExportRendersTheWholeVideoAsEdited() async throws {

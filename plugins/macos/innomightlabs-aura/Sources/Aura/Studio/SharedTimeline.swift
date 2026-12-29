@@ -30,6 +30,8 @@ final class SharedTimeline {
     private let project: () -> StudioProject
     private var last: Task<String?, any Error>?
     private var scheduled: Task<Void, Never>?
+    /// What changes on the whole video now is the agent's doing, not the person's.
+    private var agentIsEditing = false
 
     init(store: ProjectStore, takes: TakeLibrary, project: @escaping () -> StudioProject) {
         self.store = store
@@ -39,6 +41,13 @@ final class SharedTimeline {
 
     /// The whole video's recording, once there is one.
     var recording: String? { state()?.recording }
+
+    /// Where each scene sits on the whole video, as last synced.
+    var places: [(scene: String, name: String, span: TimeSpan)] {
+        (state()?.parts ?? []).map {
+            ($0.scene, $0.name, TimeSpan(start: $0.offset, end: $0.offset + $0.duration))
+        }
+    }
 
     /// The recordings this keeps in step: the whole and the scenes'.
     var sessions: Set<String> {
@@ -57,6 +66,23 @@ final class SharedTimeline {
         }
         last = next
         return try await next.value
+    }
+
+    /// The editor on the whole video, up to date with the scenes.
+    func editor() async throws -> TakeEditor {
+        guard let recording = try await sync() else { throw TakeError.unreadable("there is no video yet") }
+        return try await takes.editor(recording)
+    }
+
+    /// Makes the agent's edits, which are kept apart from the person's own: re-recording a scene
+    /// loses those, so the agent has to ask first.
+    func agentEdit(_ edit: (TakeEditor) async throws -> [String]) async throws -> [String] {
+        let editor = try await editor()
+        agentIsEditing = true
+        defer { agentIsEditing = false }
+        let problems = try await edit(editor)
+        try await sync()
+        return problems
     }
 
     /// Syncs shortly, once edits stop arriving.
@@ -104,7 +130,8 @@ final class SharedTimeline {
             return part.edit != item.edit
         }
         if var agreed = saved, let edit = whole?.review.document, edit != agreed.edit, let folder = whole?.review.folder {
-            try await push(edit, into: &agreed, from: folder)
+            let changed = try await push(edit, into: &agreed, from: folder)
+            if !agentIsEditing { markHandEdited(changed) }
             agreed.edit = edit
             try write(agreed)
             saved = agreed
@@ -181,7 +208,8 @@ final class SharedTimeline {
     }
 
     /// Hands each scene what was changed on its stretch of the whole video.
-    private func push(_ edit: SessionEdit, into state: inout State, from folder: SessionFolder) async throws {
+    private func push(_ edit: SessionEdit, into state: inout State, from folder: SessionFolder) async throws -> Set<String> {
+        var changed: Set<String> = []
         var editors: [TakeEditor?] = []
         for part in state.parts { editors.append(try? await takes.editor(part.session)) }
         let scenes = zip(state.parts, editors).map { part, editor in
@@ -197,6 +225,16 @@ final class SharedTimeline {
             recordings.replace(updated)
             recordings.flush()
             state.parts[index].edit = updated
+            changed.insert(state.parts[index].scene)
+        }
+        return changed
+    }
+
+    private func markHandEdited(_ ids: Set<String>) {
+        for var scene in store.scenes(project().id) where ids.contains(scene.id) {
+            guard let index = scene.chosen else { continue }
+            scene.takes[index].handEdited = true
+            try? store.save(scene, in: project().id)
         }
     }
 

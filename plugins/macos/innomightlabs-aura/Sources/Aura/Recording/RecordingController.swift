@@ -15,7 +15,7 @@ final class RecordingController: ObservableObject, BrowserTakeRecording {
     /// `lastError` keeps the explanation afterwards.
     @Published private(set) var signalWarning: String?
 
-    /// Called once a session's files are finalized, so a review window can open over it.    /// A callback rather than a published property because `stop()` completes asynchronously
+    /// Called once a session's files are finalized, so the studio can show it.    /// A callback rather than a published property because `stop()` completes asynchronously
     /// after the menu that started it has already been dismissed — there is no view alive at
     /// that moment to observe a change.
     var onSessionCompleted: ((SessionFolder) -> Void)?
@@ -252,7 +252,7 @@ final class RecordingController: ObservableObject, BrowserTakeRecording {
         logEvent(.recordStop, at: hostTime)
 
         let failures = await retire(sources)
-        // Recorded into the log so the review window knows a track is expected-missing
+        // Recorded into the log so the editor knows a track is expected-missing
         // rather than having to guess why an asset won't load.
         failures.forEach { logEvent(.trackFailed, at: hostTime, label: $0) }
         if !failures.isEmpty {
@@ -295,7 +295,7 @@ final class RecordingController: ObservableObject, BrowserTakeRecording {
 
         applyTransition(.didStop)
 
-        // After the transition, so the recorder is idle by the time the review window appears.
+        // After the transition, so the recorder is idle by the time the recording is shown.
         if let completedSession {
             onSessionCompleted?(completedSession)
         }

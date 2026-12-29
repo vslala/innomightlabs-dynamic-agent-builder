@@ -22,21 +22,19 @@ records and edits on its own. What that changes from the design below:
 - **No approval gate.** The agent records without asking; the person asks for changes afterwards. `storyboard_propose`,
   approval digests and project allow-lists are not built. A take may visit only the sites the agent explored.
   Exploring may visit any https site.
-- **The studio window** (`Studio/Views`) opens maximized at launch, in the owner's layout: project explorer,
-  conversation and a tabbed panel (**Activity**, the agent's actions live; **Scripts**; **Segments**, each scene's
-  takes) across the top, and the video across the bottom, preview beside timeline, all resizable. The menu bar
-  recorder stays. The manual browser-demo window and demonstration capture are removed.
+- **One window** (`Studio/Views`) holds the studio and the editor, and opens maximized at launch: projects on the
+  left, the preview in the middle, tabs on the right (**Chat**, **Transcript**, **Activity**, **Live**,
+  **Scripts**, **Segments**) and the editor's timeline across the bottom, with a chip for each scene above it.
+  The top bar holds Record, Add Recording, undo, redo and Export. The separate editor window, the manual
+  browser-demo window and demonstration capture are removed. The menu bar recorder stays.
 - **A video is scenes.** Each is scripted, recorded and redone on its own, and kept as
   `project/scenes/scene_NN_name/{scripts,videos}`: `script.md` (narration and what happens on screen),
   `script.json` (what the recorder replays) and one video per take (the take as it was recorded).
 - **Signing in per scene.** A scene that shows signing in starts signed out. One whose sign-in comes first keeps
   the project's session, signs in off camera only if it lapsed, and films from its start page.
-- **Editing.** The bottom panel embeds the existing editor on one scene, with a new **Speech** lane for rewriting
-  narration in place; "Whole video" is the same editor on the whole video. There is **one editor per recording in
-  the app** (`TakeLibrary`), shared by review windows, the studio and the agent: the edit file is written whole, so
-  two editors would overwrite each other.
-- **The whole video is a recording** (see [The shared timeline](#the-shared-timeline)), so the person finishes it in
-  the same editor they use for their own recordings, and their own recordings can be scenes of it.
+- **Editing** is always on the whole video (see [The shared timeline](#the-shared-timeline)). There is **one editor
+  per recording in the app** (`TakeLibrary`): the edit file is written whole, so two editors would overwrite each
+  other.
 - **Tools** (`Studio/Tools`), served over MCP: `browser_open`, `browser_look` (optionally with a screenshot),
   `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_sign_in`, `browser_sign_out`,
   `list_scenes`, `record_scene`, `get_script`, `reorder_scenes`, `delete_scene`, `video_timeline`, `video_edit`,
@@ -117,39 +115,39 @@ Voice Studio voice.
 
 ### The shared timeline
 
-The person and the agent work on one video from two sides. The person edits the whole video in the editor; the agent
-edits and records scenes. `SharedTimeline` keeps the two saying the same thing.
+The person and the agent work on the same video, on the same timeline. What is kept is each scene's own recording and
+edit; `SharedTimeline` keeps the whole video and the scenes saying the same thing.
 
 ```mermaid
 flowchart LR
-    subgraph Scenes["Scenes: what is kept"]
-        S1["scene 1 recording<br/>edit.json"]
-        S2["scene 2 recording<br/>edit.json"]
-    end
+    Person(["Person: timeline and transcript"]) --> W
+    Agent(["Agent: video_timeline, video_edit"]) --> W
+    Record(["Agent: record_scene<br/>Person: Record, Add Recording"]) --> S
     W["Whole video recording<br/>segments are hard links<br/>edit.json, transcript.json, cursor.json"]
-    S1 -- join --> W
-    S2 -- join --> W
-    W -- "split what changed" --> S1
-    W -- "split what changed" --> S2
-    Person(["Person, in the editor"]) --> W
-    Agent(["Agent tools"]) --> S1
-    Agent --> S2
+    S["Scene recordings<br/>one edit.json each"]
+    W -- "split what changed" --> S
+    S -- join --> W
 ```
 
 - **A real session folder** in `~/Movies/Aura` (`WholeRecording`): the scenes' files as segments (`screen.mov`,
-  `screen-1.mov`, ...), `track_start` events placing them, and a marker naming each scene. It opens from "Open in
-  Editor" in the studio, the link the agent's turn ends with, and the recorder's **Open Recording** list.
+  `screen-1.mov`, ...), `track_start` events placing them, a marker naming each scene and the markers the person set
+  while recording.
 - **Scenes are the record; the whole is derived.** `timeline.json` in the project remembers what both sides last
   agreed. A sync first hands each scene the fields that changed on its stretch of the whole (`WholeTimeline.part`
   and `apply`, pure), then rejoins if any scene changed. A cut across two scenes is split, and is one again when
   rejoined. When clips are added, removed or re-recorded the folder is rewritten and the open editor reloads in place.
+- **The agent edits the same timeline** (`agentEdit`). Its changes apply at once, undo as one step, and are told
+  apart from the person's: a scene edited by hand is marked, and `record_scene` refuses to record over it until the
+  person has agreed.
+- **The agent knows where the person is.** Each message carries the playhead, the scene under it and any selection.
 - **Export** renders the whole recording, so every edit is in the file.
-- **Their recordings** (`RecordingImport`, "Add Recording") are copied in as scenes; the original is never edited.
-  The agent can rewrite what was said (`replace_speech`, in their voice), add narration, cut, and record scenes around
-  them.
+- **Recordings** are projects. A finished recording opens as a new one, or becomes a scene of the project whose
+  Record button started it; an older one opens from the menu bar, or joins a project with Add Recording. The project
+  gets a copy (`RecordingImport`, an APFS clone), so the original is never edited. Deleting a project removes its
+  copies and keeps the originals and takes unless the person asks for them to go too.
 
-Limits: one screen crop and one camera style apply to the whole video, so a scene cropped differently from the rest
-shows its own crop only when edited as a scene. Takes from the hidden browser need no crop.
+Limits: one screen crop and one camera style apply to the whole video. Recording a scene again starts it with a fresh
+edit: cuts and zooms made by hand on the old take stay with that take.
 
 ### Browser demo, sign-in and narration (built 2026-12-25)
 
@@ -346,14 +344,17 @@ public enum AgentEvent: Sendable {
 ```
 
 The UI renders `AgentEvent` and never sees ACP or SSE. This also replaces the A2A transport behind `EditSuggesting`,
-so the editor's AI panel works with either backend.
+so the chat works with either backend.
 
 ### Choosing an agent
 
-**Settings…** in the menu bar opens a settings window. Its Agent page lists every provider in `ACPProviders.all`
-with its readiness, and offers sign-in when needed. `AgentSelection` stores the choice and is the one place other
-features ask for it. The InnomightLabs backend is listed as not available until phase 9. The editor's AI panel does
-not use the choice yet, and the older settings sheet in the editor still holds the InnomightLabs connection.
+There is one settings window, opened from the studio or the menu bar. **Agent** lists what `AgentSelection` offers,
+with readiness and sign-in: every ACP provider, and **InnomightLabs**, whose keys are entered on the same card.
+**Voice** holds Voice Studio, pronunciations and Speech Replacement.
+
+The chat uses the agent chosen there. An ACP agent works with Aura's tools. InnomightLabs is an `EditingAgent`: it
+cannot call tools yet, so over A2A it is sent a digest of the whole video, answers with edit operations, and Aura
+makes them at once. It cannot record or browse until [client tools](#innomightlabs-backend) are built.
 
 ### ACP backend
 
@@ -843,7 +844,7 @@ Phase 0 is throwaway spikes. Every later phase ships tested and usable.
 |---|---|---|
 | 0. Spikes | The unverified questions in [What was verified](#what-was-verified); Developer ID signing with the Keychain entitlement; a downloaded Node and Python under the hardened runtime on a notarized build; Chatterbox listening test | Every unknown has an answer and this LLD is updated |
 | 1. Merge the recorder | Merge the Phase 9 branch, split `ReplayEngine.swift` and `aura-browser-host.mjs`, move the browser host onto `LineProcess`, fix the narration and cursor [defects](#existing-defects-to-fix-on-the-way) | `main` has the recorder, with tests passing |
-| 2. Agents over ACP | `AgentKit`, `AgentACP`, agent picker and panel, permission requests, the safety warning, the digest and `edit.json` defects | Cursor answers in the editor's AI panel |
+| 2. Agents over ACP | `AgentKit`, `AgentACP`, agent picker and panel, permission requests, the safety warning, the digest and `edit.json` defects | Cursor answers in the chat |
 | 3. Tool framework | `ToolKit`, jobs, journal, MCP shim, `session_read`, `edit_suggest` | Cursor suggests edits to a recording through tools |
 | 4. Storyboard rendering | `SessionRenderer`, `StoryboardKit`, `ProjectRenderer` | A hand-written storyboard renders to video, with no agent |
 | 5. Agent-made video | Browser tools, page inventory and target checks, allowed sites, propose and approve with the digest, `scene_record`, project dashboard | A prompt becomes a video, with system voice and manual sign-in |

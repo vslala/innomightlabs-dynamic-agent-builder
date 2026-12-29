@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The studio: project explorer, conversation and the agent's work across the top, and the video
-/// being made across the bottom.
+/// The studio: projects, the video, and the conversation and its panels across the top; the
+/// editor's timeline across the bottom. The agent and the person work on the same video here.
 struct StudioView: View {
     @ObservedObject var model: StudioModel
-    let openSettings: () -> Void
+    let openSettings: (SettingsPage) -> Void
 
     var body: some View {
         Group {
@@ -13,12 +13,12 @@ struct StudioView: View {
                     .id(session.project.id)
             } else {
                 HSplitView {
-                    ExplorerView(model: model, session: nil, openSettings: openSettings)
+                    ExplorerView(model: model, session: nil, openSettings: { openSettings(.agent) })
                         .frame(minWidth: 220, idealWidth: 260, maxWidth: 360)
                     ContentUnavailableView {
                         Label("Make a video", systemImage: "film.stack")
                     } description: {
-                        Text("Create a project, say what you want to show, and the agent explores, records and narrates it.")
+                        Text("Create a project, then record yourself or say what you want the agent to show.")
                     } actions: {
                         Button("New Project") { model.createProject() }.buttonStyle(.borderedProminent)
                     }
@@ -36,22 +36,28 @@ struct StudioView: View {
 private struct ProjectWorkspace: View {
     @ObservedObject var model: StudioModel
     @ObservedObject var session: ProjectSession
-    let openSettings: () -> Void
+    let openSettings: (SettingsPage) -> Void
 
     var body: some View {
-        VSplitView {
-            HSplitView {
-                ExplorerView(model: model, session: session, openSettings: openSettings)
-                    .frame(minWidth: 220, idealWidth: 270, maxWidth: 380)
-                ProjectChatView(studio: model, session: session)
-                    .frame(minWidth: 420, idealWidth: 1600, maxWidth: .infinity)
-                InspectorView(session: session, log: session.toolbox.log)
-                    .frame(minWidth: 320, idealWidth: 440, maxWidth: 640)
-            }
-            .frame(minHeight: 260, idealHeight: 760, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            StudioTopBar(model: model, recorder: model.recorder, session: session)
+            Divider()
+            VSplitView {
+                HSplitView {
+                    ExplorerView(model: model, session: session, openSettings: { openSettings(.agent) })
+                        .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
+                    PreviewPane(session: session, openSettings: openSettings)
+                        .frame(minWidth: 420, idealWidth: 1600, maxWidth: .infinity)
+                    InspectorView(studio: model, session: session, log: session.toolbox.log)
+                        .frame(minWidth: 400, idealWidth: 460, maxWidth: 680)
+                }
+                .frame(minHeight: 300, idealHeight: 760, maxHeight: .infinity)
 
-            EditorPane(session: session)
-                .frame(minHeight: 300, idealHeight: 520, maxHeight: .infinity)
+                TimelinePane(session: session)
+                    .frame(minHeight: 240, idealHeight: 300, maxHeight: .infinity)
+            }
         }
+        // Puts the whole video together as scenes are recorded, moved or removed.
+        .task(id: session.scenes) { await session.syncTimeline() }
     }
 }

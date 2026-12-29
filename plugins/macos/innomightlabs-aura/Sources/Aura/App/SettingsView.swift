@@ -23,10 +23,17 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 }
 
+/// Which page the settings window shows, so it can be sent to one while open.
+@MainActor
+final class SettingsRoute: ObservableObject {
+    @Published var page = SettingsPage.agent
+}
+
 struct SettingsView: View {
+    @ObservedObject var route: SettingsRoute
     let voice: VoiceStudioViewModel
+    let speech: SpeechEngineHub
     @StateObject private var agents = AgentPickerViewModel()
-    @State private var page = SettingsPage.agent
 
     var body: some View {
         HStack(spacing: 0) {
@@ -34,9 +41,14 @@ struct SettingsView: View {
             Divider()
             ScrollView {
                 Group {
-                    switch page {
+                    switch route.page {
                     case .agent: AgentSettingsPage(model: agents)
-                    case .voice: VoiceSettingsPage(model: voice, installer: voice.engine.installer)
+                    case .voice:
+                        VStack(alignment: .leading, spacing: AuraTheme.Space.lg) {
+                            VoiceSettingsPage(model: voice, installer: voice.engine.installer)
+                            Divider()
+                            SpeechSettingsView(installer: speech.installer)
+                        }
                     }
                 }
                 .padding(AuraTheme.Space.lg)
@@ -52,16 +64,16 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: AuraTheme.Space.xs) {
             ForEach(SettingsPage.allCases) { item in
                 Button {
-                    page = item
+                    route.page = item
                 } label: {
                     Label(item.title, systemImage: item.symbol)
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(item == page ? AuraTheme.textPrimary : AuraTheme.textSecondary)
+                        .foregroundStyle(item == route.page ? AuraTheme.textPrimary : AuraTheme.textSecondary)
                         .padding(.horizontal, AuraTheme.Space.sm)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(
-                            item == page ? AuraTheme.accentFill() : .clear,
+                            item == route.page ? AuraTheme.accentFill() : .clear,
                             in: RoundedRectangle(cornerRadius: AuraTheme.Radius.sm)
                         )
                         .contentShape(Rectangle())
@@ -85,10 +97,9 @@ struct AgentSettingsPage: View {
                 Text("Agent")
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(AuraTheme.textPrimary)
-                // Said outright, so picking an agent here is not mistaken for changing the editor.
                 Text("""
-                The agent that will make your videos. The editor's AI panel still uses your \
-                InnomightLabs connection.
+                Who answers the chat in the studio. Cursor records, narrates and edits. InnomightLabs \
+                edits the video you have; making videos with it is not available yet.
                 """)
                 .font(.system(size: 12))
                 .foregroundStyle(AuraTheme.textSecondary)
@@ -98,8 +109,6 @@ struct AgentSettingsPage: View {
             ForEach(model.agents) { agent in
                 card(agent)
             }
-            unavailableCloudAgent
-
             Text("""
             An agent on your Mac runs as you, with its own tools and file access. Aura does not \
             control what it can do outside Aura.
@@ -145,8 +154,12 @@ struct AgentSettingsPage: View {
                     }
                 }
             }
+            if case .needsSetup(let hint) = agent.readiness { detail(hint) }
             if case .failed(let message) = agent.readiness { detail(message) }
             if let failure = agent.signInFailure { detail(failure) }
+            if agent.id == InnomightLabsAgent().id {
+                InnomightLabsKeysForm { Task { await model.refresh() } }
+            }
         }
         .padding(AuraTheme.Space.md)
         .background(AuraTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: AuraTheme.Radius.md))
@@ -156,21 +169,6 @@ struct AgentSettingsPage: View {
         }
     }
 
-    /// Shown disabled with its reason, so it reads as "not yet" rather than missing.
-    private var unavailableCloudAgent: some View {
-        HStack(spacing: AuraTheme.Space.sm) {
-            Image(systemName: "circle")
-            Text("InnomightLabs (cloud)")
-                .font(.system(size: 14, weight: .semibold))
-            Spacer()
-            Text("Not available yet")
-                .font(.system(size: 12))
-        }
-        .foregroundStyle(AuraTheme.textTertiary)
-        .padding(AuraTheme.Space.md)
-        .background(AuraTheme.surface, in: RoundedRectangle(cornerRadius: AuraTheme.Radius.md))
-    }
-
     @ViewBuilder
     private func status(_ readiness: AgentReadiness?) -> some View {
         switch readiness {
@@ -178,6 +176,7 @@ struct AgentSettingsPage: View {
         case .ready: badge("Ready", "checkmark.circle.fill", .green)
         case .notInstalled: badge("Not installed", "xmark.circle", AuraTheme.textSecondary)
         case .needsSignIn: badge("Sign-in needed", "person.crop.circle.badge.exclamationmark", .orange)
+        case .needsSetup: badge("Keys needed", "key", .orange)
         case .failed: badge("Not working", "exclamationmark.triangle.fill", .orange)
         }
     }

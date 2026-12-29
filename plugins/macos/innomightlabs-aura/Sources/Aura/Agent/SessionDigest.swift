@@ -215,7 +215,9 @@ struct SessionDigest: Codable, Equatable, Sendable {
         transcriptOffset: TimeInterval? = nil,
         focus: TimeInterval? = nil,
         detailRange: TimeSpan? = nil,
-        demoSteps: [DemoStepSpan] = []
+        demoSteps: [DemoStepSpan] = [],
+        /// Bounded for the A2A message cap; unbounded for an agent that reads it as a tool result.
+        demoLimit: Int = maxDemoEntries
     ) -> SessionDigest {
         let offset = transcriptOffset ?? document.micTimeOffset
         let allWords = (transcript?.allWords ?? []).map {
@@ -313,13 +315,12 @@ struct SessionDigest: Codable, Equatable, Sendable {
                 SpeechRef(id: $0.id.uuidString, start: round2($0.span.start), end: round2($0.span.end), text: String($0.text.prefix(200)))
             },
             speechReplacementsOmitted: max(0, document.speechReplacements.count - maxSpeechReplacements),
-            demo: demo(steps: demoSteps, document: document)
+            demo: demo(steps: demoSteps, document: document, cap: demoLimit)
         )
     }
 
-    private static func demo(steps: [DemoStepSpan], document: SessionEdit) -> Demo? {
+    private static func demo(steps: [DemoStepSpan], document: SessionEdit, cap: Int) -> Demo? {
         guard !steps.isEmpty || !document.zooms.isEmpty || !document.narration.isEmpty else { return nil }
-        let cap = maxDemoEntries
         let omitted = max(0, steps.count - cap) + max(0, document.zooms.count - cap) + max(0, document.narration.count - cap)
         return Demo(
             steps: steps.prefix(cap).map {

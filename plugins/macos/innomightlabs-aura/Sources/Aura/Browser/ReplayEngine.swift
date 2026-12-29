@@ -470,7 +470,7 @@ final class ReplayEngine: ObservableObject {
         let startedAt: TimeInterval
     }
 
-    /// Notes that a line starts now and puts its clip beside the session, where the review window
+    /// Notes that a line starts now and puts its clip beside the session, where the editor
     /// looks for it. Nil when the take has no line for this slot.
     private func beginLine(_ slot: NarrationSlot, options: ReplayOptions, stepID: String?) throws -> PlayingLine? {
         guard let clip = options.narration?.clips[slot], ownsRecording, let folder = sessionFolder,

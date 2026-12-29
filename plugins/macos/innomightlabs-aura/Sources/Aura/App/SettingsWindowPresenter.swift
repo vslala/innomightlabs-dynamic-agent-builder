@@ -1,14 +1,21 @@
 import AppKit
 import SwiftUI
 
-/// Opens the one settings window. AppKit for the reason `ReviewWindowPresenter` is: the menu
-/// that asks for it is gone by the time the window is up.
+/// Opens the one settings window. AppKit because the menu that asks for it is gone by the time the
+/// window is up.
 @MainActor
 final class SettingsWindowPresenter: NSObject, NSWindowDelegate {
     private var window: NSWindow?
+    private let route = SettingsRoute()
+    private let speech: SpeechEngineHub
     private lazy var voice = VoiceStudioViewModel(engine: .voiceStudio)
 
-    func open() {
+    init(speech: SpeechEngineHub) {
+        self.speech = speech
+    }
+
+    func open(_ page: SettingsPage? = nil) {
+        if let page { route.page = page }
         // A closed window is rebuilt, so each opening shows the agents' current state.
         if window?.isVisible != true {
             let window = NSWindow(
@@ -19,7 +26,7 @@ final class SettingsWindowPresenter: NSObject, NSWindowDelegate {
             )
             window.title = "Aura Settings"
             window.appearance = NSAppearance(named: .darkAqua)
-            window.contentView = NSHostingView(rootView: SettingsView(voice: voice))
+            window.contentView = NSHostingView(rootView: SettingsView(route: route, voice: voice, speech: speech))
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.center()

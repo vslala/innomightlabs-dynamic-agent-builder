@@ -51,7 +51,7 @@ struct SessionFolder {
 
     /// A browser demo's narration, one clip per line. Derived data like `replacements/`: the text
     /// is in the edit document, so a clip lost from here can be spoken again.
-    /// The lines a take narrated, written when it ends so the review window can place them.
+    /// The lines a take narrated, written when it ends so the editor can place them.
     var narrationLinesURL: URL { rootURL.appendingPathComponent("narration.json") }
 
     var narrationURL: URL { rootURL.appendingPathComponent("narration", isDirectory: true) }

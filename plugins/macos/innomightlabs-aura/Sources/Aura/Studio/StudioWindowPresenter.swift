@@ -5,12 +5,14 @@ import SwiftUI
 @MainActor
 final class StudioWindowPresenter {
     private var window: NSWindow?
-    private lazy var model = StudioModel(takes: recordings.takes) { [recordings] in recordings.open($0) }
-    private let recordings: ReviewWindowPresenter
+    private(set) lazy var model = StudioModel(takes: takes, recorder: recorder)
+    private let takes: TakeLibrary
+    private let recorder: RecordingController
     private let settings: SettingsWindowPresenter
 
-    init(recordings: ReviewWindowPresenter, settings: SettingsWindowPresenter) {
-        self.recordings = recordings
+    init(takes: TakeLibrary, recorder: RecordingController, settings: SettingsWindowPresenter) {
+        self.takes = takes
+        self.recorder = recorder
         self.settings = settings
     }
 
@@ -25,23 +27,34 @@ final class StudioWindowPresenter {
             )
             window.title = "Aura Studio"
             window.appearance = NSAppearance(named: .darkAqua)
-            window.minSize = NSSize(width: 900, height: 600)
+            window.minSize = NSSize(width: 1100, height: 720)
             window.isReleasedWhenClosed = false
-            let content = NSHostingView(rootView: StudioView(model: model, openSettings: { [settings] in settings.open() }))
+            let content = NSHostingView(rootView: StudioView(model: model, openSettings: { [settings] in settings.open($0) }))
             // The window decides its size, not the SwiftUI content.
             content.sizingOptions = []
             window.contentView = content
             self.window = window
-            // The embedded timeline takes the same keys and scrolling as a review window's. Kept for
-            // the app's life, like the window.
-            _ = ReviewWindowPresenter.installKeyMonitor(window: window) { [model] in model.selected?.shownReview }
-            _ = ReviewWindowPresenter.installScrollMonitor(window: window) { [model] in model.selected?.shownReview }
+            // The editor's keys and scrolling. Kept for the app's life, like the window.
+            _ = EditorInput.installKeyMonitor(window: window) { [model] in model.selected?.review }
+            _ = EditorInput.installScrollMonitor(window: window) { [model] in model.selected?.review }
+            model.onRecordingStarted = { [weak window] in window?.miniaturize(nil) }
             window.setFrame(screen, display: true)
-            window.makeKeyAndOrderFront(nil)
-        } else {
-            window?.makeKeyAndOrderFront(nil)
         }
+        window?.deminiaturize(nil)
+        window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Shows a recording in the window, as its project.
+    func open(recording folder: SessionFolder) {
+        open()
+        model.open(recording: folder)
+    }
+
+    /// The person finished recording something.
+    func recorded(_ folder: SessionFolder) {
+        open()
+        model.recorded(folder)
     }
 
     /// Ends the agents and browsers before the app quits.

@@ -2,11 +2,6 @@ import SwiftUI
 
 struct MenuBarContentView: View {
     @ObservedObject var controller: RecordingController
-    @StateObject private var setup = RecordingSetupViewModel()
-    @StateObject private var screenPicker = ShareablePickerViewModel()
-    @StateObject private var cameraPicker = CameraPickerViewModel()
-    @StateObject private var microphonePicker = MicrophonePickerViewModel()
-    let reviewWindows: ReviewWindowPresenter
     let settingsWindow: SettingsWindowPresenter
     let studio: StudioWindowPresenter
 
@@ -32,7 +27,7 @@ struct MenuBarContentView: View {
 
             switch controller.state {
             case .idle:
-                idleContent
+                RecordingStartView { request in Task { await controller.start(request) } }
 
             case .starting:
                 HStack {
@@ -55,7 +50,7 @@ struct MenuBarContentView: View {
             if !recentSessions.isEmpty {
                 Menu("Open Recording") {
                     ForEach(recentSessions, id: \.id) { session in
-                        Button(ReviewViewModel.title(of: session)) { reviewWindows.open(session) }
+                        Button(ReviewViewModel.title(of: session)) { studio.open(recording: session) }
                     }
                 }
             }
@@ -69,58 +64,8 @@ struct MenuBarContentView: View {
         .padding(12)
         .frame(width: 300)
         .task {
-            recentSessions = Array(SessionFolder.existingSessions().prefix(15))
+            recentSessions = Array(studio.model.ownRecordings.prefix(15))
         }
-    }
-
-    // MARK: - Idle
-
-    private var idleContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            RecordingProfileView(
-                setup: setup,
-                screenPicker: screenPicker,
-                cameraPicker: cameraPicker,
-                microphonePicker: microphonePicker
-            )
-
-            if let reason = validationReason {
-                Text(reason)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Button("Start Recording") {
-                Task { await controller.start(currentRequest) }
-            }
-            .disabled(!currentRequest.isValid)
-        }
-        .task {
-            // The screen picker is refreshed here regardless of whether the Screen row is
-            // visible: a System Audio-only profile still needs `screenPicker.displays` for the
-            // fallback filter target in `currentRequest`.
-            await screenPicker.refresh()
-            cameraPicker.refresh()
-            microphonePicker.refresh()
-        }
-    }
-
-    /// System audio still needs an `SCContentFilter`, so when Screen is off but System Audio
-    /// is on, the primary display stands in for it — the stream attaches no `.screen` output,
-    /// so nothing about *what* is recorded changes.
-    private var currentRequest: RecordingRequest {
-        RecordingRequest(
-            profile: setup.profile,
-            screenTarget: screenPicker.selectedTarget ?? screenPicker.displays.first.map(CaptureTarget.display),
-            cameraDeviceID: cameraPicker.selectedDeviceID,
-            microphoneDeviceID: microphonePicker.selectedDeviceID
-        )
-    }
-
-    private var validationReason: String? {
-        guard !currentRequest.isValid else { return nil }
-        guard setup.profile.isRecordable else { return "Pick at least one thing to record." }
-        return "Choose a display or window."
     }
 
     // MARK: - Recording

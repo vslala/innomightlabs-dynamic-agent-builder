@@ -12,7 +12,7 @@ enum SpeechEngineError: Error, LocalizedError {
     }
 }
 
-/// What review windows ask for a voice: the installer, and the one engine built from what it
+/// What the editor asks for a voice: the installer, and the one engine built from what it
 /// installed.
 ///
 /// App-wide rather than per window, because the loaded model holds about 2.5 GB and two review

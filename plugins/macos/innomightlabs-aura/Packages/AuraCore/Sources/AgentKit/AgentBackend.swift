@@ -23,6 +23,8 @@ public enum AgentReadiness: Equatable, Sendable {
     case ready
     case notInstalled
     case needsSignIn(hint: String)
+    /// Something has to be filled in first, in settings.
+    case needsSetup(hint: String)
     case failed(String)
 }
 

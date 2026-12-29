@@ -8,3 +8,9 @@ extension View {
         onReceive(NotificationCenter.default.publisher(for: name)) { _ in action() }
     }
 }
+
+extension Notification.Name {
+    /// Lets the command palette open the same save panel the Export button does, without it having
+    /// to own the export flow.
+    static let auraExportRequested = Notification.Name("aura.exportRequested")
+}

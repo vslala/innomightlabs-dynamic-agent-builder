@@ -22,7 +22,7 @@ enum RecordingEventKind: String, Codable {
     /// `kind:device:format`.
     case inputFormat = "input_format"
     /// The moment a track's signal started looking corrupted (see `MicrophoneSignalMonitor`),
-    /// so the review window and anyone debugging can find where it went wrong. Label is
+    /// so the editor and anyone debugging can find where it went wrong. Label is
     /// `kind:device:problem`.
     case signalSuspect = "signal_suspect"
 }

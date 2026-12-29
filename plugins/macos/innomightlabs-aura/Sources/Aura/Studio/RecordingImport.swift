@@ -1,4 +1,3 @@
-import AVFoundation
 import Foundation
 
 /// Adds something the person recorded to a project, as a scene. The project gets a copy, so the
@@ -9,8 +8,10 @@ struct RecordingImport {
     let project: UUID
     let takes: TakeLibrary
 
+    /// - Parameter added: called once the scene is in the project, before its words are written down.
     /// - Returns: the new scene's id.
-    func add(_ source: SessionFolder, status: (String) -> Void) async throws -> String {
+    @discardableResult
+    func add(_ source: SessionFolder, added: (String) async -> Void = { _ in }, status: (String) -> Void) async throws -> String {
         status("Copying the recording")
         let folder = SessionFolder.make(date: Date(), suffix: SessionFolder.randomSuffix(), baseDirectory: takes.directory)
         try FileManager.default.copyItem(at: source.rootURL, to: folder.rootURL)
@@ -21,22 +22,18 @@ struct RecordingImport {
             $0.name = nil
             return true
         }
-        status("Writing down what was said")
-        try await transcribed(editor.review)
 
         let existing = store.scenes(project)
         var number = 1
         while existing.contains(where: { $0.id == "recording_\(number)" }) { number += 1 }
         var scene = VideoScene(id: "recording_\(number)", name: ReviewViewModel.title(of: source), order: existing.count + 1)
+        scene.add(SceneTake(
+            session: folder.id, source: source.id, duration: editor.review.recordingDuration))
         try store.save(scene, in: project)
+        await added(scene.id)
 
-        status("Rendering the video")
-        let file = scene.nextTakeFile
-        let output = store.folder(of: scene, in: project).appendingPathComponent(file)
-        try await editor.render(to: output)
-        let duration = try await AVURLAsset(url: output).load(.duration).seconds
-        scene.add(SceneTake(session: folder.id, file: file, duration: duration))
-        try store.save(scene, in: project)
+        status("Writing down what was said")
+        try await transcribed(editor.review)
         return scene.id
     }
 

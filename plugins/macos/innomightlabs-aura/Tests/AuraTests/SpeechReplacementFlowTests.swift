@@ -318,21 +318,6 @@ final class SpeechReplacementFlowTests: XCTestCase {
         viewModel.close()
     }
 
-    func testAcceptingAnAgentSuggestionSpeaksItAndRemovesIt() async throws {
-        try await writeSession()
-        let viewModel = try await openWindow()
-        let draft = SpeechReplacement(span: TimeSpan(start: 7, end: 12), text: "The agent's better sentence.")
-
-        viewModel.accept(EditSuggestion(operation: .replaceSpeech(draft), rationale: "garbled"))
-        try await finishSpeaking(viewModel)
-
-        let replacement = try XCTUnwrap(viewModel.store?.document.speechReplacements.first)
-        XCTAssertEqual(replacement.id, draft.id)
-        XCTAssertEqual(replacement.text, "The agent's better sentence.")
-        XCTAssertFalse(replacement.originalText.isEmpty, "what was said there is filled in from the transcript")
-        viewModel.close()
-    }
-
     func testAMissingClipIsSpokenAgainFromTheStoredText() async throws {
         try await writeSession()
         let viewModel = try await openWindow()

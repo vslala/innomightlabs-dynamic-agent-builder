@@ -1,16 +1,21 @@
 import AppKit
 
-/// Owns the windows, which outlive every view, and opens the studio when the app starts.
+/// Owns the window, the recorder and the open recordings, which outlive every view, and opens the
+/// studio when the app starts.
 @MainActor
 final class AuraAppDelegate: NSObject, NSApplicationDelegate {
-    let reviewWindows = ReviewWindowPresenter()
-    let settingsWindow = SettingsWindowPresenter()
-    private(set) lazy var studio = StudioWindowPresenter(recordings: reviewWindows, settings: settingsWindow)
+    var recorder = RecordingController()
+    /// One speech hub for every recording: the loaded voice model is large, and one is enough.
+    let takes = TakeLibrary(speech: SpeechEngineHub())
+    private(set) lazy var settingsWindow = SettingsWindowPresenter(speech: takes.speech)
+    private(set) lazy var studio = StudioWindowPresenter(takes: takes, recorder: recorder, settings: settingsWindow)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A test run hosts the app; it must not open windows or start agents.
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        recorder.onSessionCompleted = { [studio] folder in studio.recorded(folder) }
         studio.open()
+        openSessionFromEnvironment()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -21,9 +26,19 @@ final class AuraAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Task {
             await studio.shutdown()
-            reviewWindows.takes.flush()
+            takes.flush()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    /// `AURA_OPEN_SESSION` names a recording to show at launch, for development.
+    private func openSessionFromEnvironment() {
+        guard let value = ProcessInfo.processInfo.environment["AURA_OPEN_SESSION"], !value.isEmpty else { return }
+        let url = value.hasPrefix("/")
+            ? URL(fileURLWithPath: value)
+            : SessionFolder.defaultBaseDirectory.appendingPathComponent(value, isDirectory: true)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        studio.open(recording: SessionFolder.load(rootURL: url))
     }
 }

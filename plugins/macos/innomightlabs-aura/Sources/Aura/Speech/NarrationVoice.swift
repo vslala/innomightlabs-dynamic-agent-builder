@@ -1,7 +1,7 @@
 import Foundation
 
 /// Which voice narrates browser demos. One place, because the take, the script preview and the
-/// review window's rewrites must all use the same one or a demo would change voice mid-sentence.
+/// editor's rewrites must all use the same one or a demo would change voice mid-sentence.
 ///
 /// The person's own voice from Voice Studio when they have one, otherwise a macOS voice.
 @MainActor

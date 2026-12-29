@@ -6,14 +6,12 @@ struct ProjectChatView: View {
     @ObservedObject var session: ProjectSession
 
     @State private var draft = ""
-    @State private var title = ""
+    @StateObject private var voice = VoiceInstructionRecorder()
     @State private var choosingFiles = false
     @FocusState private var composing: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            Divider()
             SetupBanner(studio: studio, engine: studio.engine)
             transcript
             pending
@@ -26,25 +24,7 @@ struct ProjectChatView: View {
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let files) = result { session.attach(files) }
         }
-        .onAppear {
-            title = session.project.title
-            composing = true
-        }
-        .onChange(of: session.project.title) { _, new in title = new }
-    }
-
-    private var header: some View {
-        HStack {
-            TextField("Project name", text: $title)
-                .textFieldStyle(.plain)
-                .font(.system(size: 17, weight: .semibold))
-                .onSubmit { session.rename(title) }
-            Spacer()
-            Label(studio.agentName, systemImage: "sparkles")
-                .font(.system(size: 12))
-                .foregroundStyle(AuraTheme.textSecondary)
-        }
-        .padding(AuraTheme.Space.md)
+        .onAppear { composing = true }
     }
 
     private var transcript: some View {
@@ -61,7 +41,7 @@ struct ProjectChatView: View {
                                     isWaiting: session.isWorking
                                 ) { session.answerQuestions(item.id, $0) }
                             } else {
-                                ChatRow(item: item) { session.openInEditor() }
+                                ChatRow(item: item)
                             }
                         }
                         .id(item.id)
@@ -91,7 +71,8 @@ struct ProjectChatView: View {
             Text("""
             Name a website and what matters about it. For example: “Make a one minute tour of \
             innomightlabs.com. Sign in and show agents, automations and leads.” Attach PDFs or documents \
-            with the paperclip, or drag them here.
+            with the paperclip, or drag them here. You can also press Record to add your own take, \
+            then ask for changes to it.
             """)
             .foregroundStyle(AuraTheme.textSecondary)
         }
@@ -134,7 +115,15 @@ struct ProjectChatView: View {
             if let problem = session.attachProblem {
                 Text(problem).font(.system(size: 12)).foregroundStyle(.orange)
             }
+            if let review = session.review { QuickActions(session: session, review: review) }
             messageBar
+            HStack {
+                Label(studio.agentName, systemImage: "sparkles")
+                Spacer()
+                voiceStatus
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(AuraTheme.textTertiary)
         }
         .frame(maxWidth: 860)
         .padding(AuraTheme.Space.md)
@@ -157,6 +146,7 @@ struct ProjectChatView: View {
                 .onSubmit(send)
                 .padding(AuraTheme.Space.md)
                 .background(AuraTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: AuraTheme.Radius.lg))
+            dictate
             if session.isWorking {
                 Button { Task { await session.stop() } } label: {
                     Image(systemName: "stop.circle.fill").font(.system(size: 30))
@@ -175,10 +165,74 @@ struct ProjectChatView: View {
         }
     }
 
+    private var dictate: some View {
+        Button {
+            if voice.state == .listening {
+                Task {
+                    if let text = await voice.finish() { draft = draft.isEmpty ? text : draft + " " + text }
+                }
+            } else {
+                voice.start()
+            }
+        } label: {
+            Image(systemName: voice.state == .listening ? "mic.fill" : "mic")
+                .font(.system(size: 16))
+                .foregroundStyle(voice.state == .listening ? ReviewPalette.cut : AuraTheme.textSecondary)
+                .frame(width: 28, height: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(voice.state == .transcribing)
+        .help(voice.state == .listening ? "Stop dictating" : "Dictate a message")
+        .accessibilityLabel("Dictate")
+    }
+
+    @ViewBuilder private var voiceStatus: some View {
+        switch voice.state {
+        case .listening: Text("Listening… click the mic when you're done.")
+        case .transcribing: Text("Transcribing…")
+        case .failed(let reason): Text(reason).foregroundStyle(ReviewPalette.cut)
+        case .idle: EmptyView()
+        }
+    }
+
     private func send() {
         guard !session.isWorking else { return }
         session.send(draft)
         draft = ""
+    }
+}
+
+/// The one-click edits: the cleanups Aura does itself, and requests it passes to the agent.
+private struct QuickActions: View {
+    @ObservedObject var session: ProjectSession
+    @ObservedObject var review: ReviewViewModel
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(StudioAction.allCases) { action in
+                    Button { review.perform(action) } label: {
+                        Label(action.title, systemImage: action.symbol)
+                            .font(.system(size: 11))
+                            .padding(.horizontal, AuraTheme.Space.sm)
+                            .padding(.vertical, 5)
+                            .background(AuraTheme.surfaceElevated, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isDisabled(action))
+                    .help(action.subtitle)
+                }
+            }
+        }
+    }
+
+    private func isDisabled(_ action: StudioAction) -> Bool {
+        switch action.kind {
+        case .local: false
+        case .agent: session.isWorking
+        case .unavailable: true
+        }
     }
 }
 
@@ -206,7 +260,6 @@ private struct FileChip: View {
 
 private struct ChatRow: View {
     let item: ChatItem
-    let openInEditor: () -> Void
 
     var body: some View {
         switch item.content {
@@ -230,11 +283,6 @@ private struct ChatRow: View {
         // Drawn by the transcript, which can send the answers.
         case .questions:
             EmptyView()
-        case .editorLink:
-            Button(action: openInEditor) {
-                Label("Open the video in the editor", systemImage: "timeline.selection")
-            }
-            .buttonStyle(.link)
         case .notice(let text):
             Label(text, systemImage: "exclamationmark.circle")
                 .font(.system(size: 12))

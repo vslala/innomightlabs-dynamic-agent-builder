@@ -187,10 +187,9 @@ struct CommandPaletteView: View {
         case .export:
             NotificationCenter.default.post(name: .auraExportRequested, object: nil)
         case .openTranscript:
-            viewModel.rightPanel = .transcript
-            viewModel.activeSection = .transcript
+            viewModel.panelRequests.send(.transcript)
         case .openAI:
-            viewModel.rightPanel = .ai
+            viewModel.panelRequests.send(.chat)
         case .zoomIn:
             viewModel.zoomIn()
         case .zoomOut:

@@ -40,9 +40,13 @@ enum EditSuggestionPrompt {
     private static func render(digestJSON: String, request: String) -> String {
         """
         You are the editing assistant inside Aura, a screen recorder. You are given a digest of
-        one recording and asked to change it. Propose changes as JSON operations.
+        one recording and asked to change it. Give changes as JSON operations; Aura makes them at
+        once, and the person can undo them.
 
-        Reply with one or two sentences explaining what you propose, then a JSON array of
+        You can only edit this video. If asked to record, browse a site or make new scenes, say
+        that needs the Cursor agent, chosen in Settings.
+
+        Reply with one or two sentences explaining what you are changing, then a JSON array of
         operations in a ```json fenced block. Use an empty array when no edit is warranted, or
         when the request is unclear — ask rather than guess.
 

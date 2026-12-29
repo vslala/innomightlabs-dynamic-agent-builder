@@ -98,7 +98,7 @@ final class StudioToolbox: ObservableObject {
         "browser_type": "Type", "browser_press": "Press key", "browser_scroll": "Scroll",
         "browser_sign_in": "Sign in", "browser_hand_over": "Hand you the browser", "browser_sign_out": "Sign out", "list_scenes": "Read the scene list",
         "record_scene": "Record scene", "get_script": "Read a script", "reorder_scenes": "Reorder scenes",
-        "delete_scene": "Delete a scene", "video_timeline": "Read a timeline", "video_edit": "Edit scene",
+        "delete_scene": "Delete a scene", "video_timeline": "Read the timeline", "video_edit": "Edit video",
         "export_video": "Export video", "write_page": "Write a page", "read_page": "Read a page",
         "draw_diagram": "Draw a diagram", "draw_board": "Draw a whiteboard",
         "set_pronunciation": "Set a pronunciation", "list_pronunciations": "Read pronunciations",
@@ -471,13 +471,16 @@ final class StudioToolbox: ObservableObject {
     private var sceneTools: [AuraTool] {
         let sceneID: JSONValue = ["type": "string", "description": "A scene id from list_scenes."]
         return [
-            AuraTool("list_scenes", "The project's scenes in order, with length and what is said.") { [unowned self] _ in
-                .json(store.scenes(id).map(summary))
+            AuraTool("list_scenes", "The project's scenes in order, with length, place on the video and what is said.") { [unowned self] _ in
+                try await timeline.sync()
+                return .json(store.scenes(id).map(summary))
             },
             AuraTool("record_scene", "Rehearse and record one scene from its script, narrated and rendered. A scene "
                      + "with an existing id is re-recorded in its place. Returns a job.",
                      properties: ["scene": Self.sceneSchema,
-                                  "position": ["type": "integer", "description": "1-based place for a new scene."]],
+                                  "position": ["type": "integer", "description": "1-based place for a new scene."],
+                                  "replace_hand_edits": ["type": "boolean", "description":
+                                    "Set only after they agreed to lose their own edits to this scene."]],
                      required: ["scene"]) { [unowned self] arguments in
                 try refuseIfBusy()
                 if !remindedToAsk, !hasAsked(), store.scenes(id).isEmpty {
@@ -486,6 +489,13 @@ final class StudioToolbox: ObservableObject {
                                     + "not to ask, or you truly have nothing to ask, call record_scene again.")
                 }
                 let script = try SceneScript.parse(arguments["scene"] ?? .null)
+                // Picks up what they changed just now.
+                try await timeline.sync()
+                if arguments["replace_hand_edits"]?.bool != true,
+                   store.scenes(id).first(where: { $0.id == script.scene })?.take?.handEdited == true {
+                    return .failure("They edited this scene by hand, and recording it again loses those edits. Ask them "
+                                    + "with ask_user; if they agree, call record_scene again with replace_hand_edits true.")
+                }
                 return .json(try record(script, at: arguments["position"].flatMap(number).map(Int.init)))
             },
             AuraTool("get_script", "A scene's script.", properties: ["scene": sceneID], required: ["scene"]) { [unowned self] arguments in
@@ -505,19 +515,19 @@ final class StudioToolbox: ObservableObject {
                 onScenesChanged(nil)
                 return .text("Deleted.")
             },
-            AuraTool("video_timeline", "A scene's timeline: narration lines, zooms and captions, with ids and times.",
-                     properties: ["scene": sceneID], required: ["scene"]) { [unowned self] arguments in
-                .json(try await takes.editor(try recording(of: try find(arguments))).digest())
+            AuraTool("video_timeline", "The whole video as they see it: narration lines, captions, zooms and cuts, "
+                     + "with ids, and times in seconds on their timeline.") { [unowned self] _ in
+                .json(try await timeline.editor().digest())
             },
             AuraTool("video_edit", Self.editDescription,
-                     properties: ["scene": sceneID, "operations": ["type": "array", "items": ["type": "object"]]],
-                     required: ["scene", "operations"]) { [unowned self] arguments in
+                     properties: ["operations": ["type": "array", "items": ["type": "object"]]],
+                     required: ["operations"]) { [unowned self] arguments in
                 try refuseIfBusy()
                 guard let operations = arguments["operations"]?.array, !operations.isEmpty else {
                     return .failure("operations must be a non-empty array.")
                 }
                 let json = String(decoding: try JSONEncoder().encode(operations), as: UTF8.self)
-                return .json(try edit(try find(arguments), operations: json, count: operations.count))
+                return .json(edit(json, count: operations.count))
             },
             AuraTool("export_video", "Join every scene into the finished video. Returns a job.") { [unowned self] _ in
                 try refuseIfBusy()
@@ -535,11 +545,16 @@ final class StudioToolbox: ObservableObject {
         let number: Int
         let name: String
         let seconds: Double?
+        /// Where it sits on the whole video.
+        let start: Double?
+        let end: Double?
         let narration: [String]
         /// The person's own recording rather than a take of a script.
         let theirRecording: Bool
 
-        init(_ scene: VideoScene, narration: [String], theirRecording: Bool) {
+        init(_ scene: VideoScene, span: TimeSpan?, narration: [String], theirRecording: Bool) {
+            start = span.map { ($0.start * 100).rounded() / 100 }
+            end = span.map { ($0.end * 100).rounded() / 100 }
             self.scene = scene.id
             number = scene.order
             name = scene.name
@@ -550,12 +565,14 @@ final class StudioToolbox: ObservableObject {
     }
 
     private func summary(_ scene: VideoScene) -> SceneSummary {
-        guard let take = scene.take, take.script == nil, store.script(of: scene, in: id) == nil else {
-            return SceneSummary(scene, narration: store.script(of: scene, in: id)?.narration ?? [], theirRecording: false)
+        let script = store.script(of: scene, in: id)
+        let span = timeline.places.first { $0.scene == scene.id }?.span
+        guard let take = scene.take, take.source != nil else {
+            return SceneSummary(scene, span: span, narration: script?.narration ?? [], theirRecording: false)
         }
         let said = (try? SessionFolder.recorded(take.session, in: takes.directory))
             .flatMap { Transcript.load(from: $0.transcriptURL) }?.plainText
-        return SceneSummary(scene, narration: said.map { [$0] } ?? [], theirRecording: true)
+        return SceneSummary(scene, span: span, narration: said.map { [$0] } ?? [], theirRecording: true)
     }
 
     private func find(_ arguments: JSONValue) throws -> VideoScene {
@@ -568,11 +585,6 @@ final class StudioToolbox: ObservableObject {
             throw StoryboardError.invalid("There is no scene \(scene). Scenes: \(scenes.map(\.id).joined(separator: ", ")).")
         }
         return found
-    }
-
-    private func recording(of scene: VideoScene) throws -> String {
-        guard let take = scene.take else { throw StoryboardError.invalid("\(scene.id) has not been recorded yet.") }
-        return take.session
     }
 
     private func record(_ script: SceneScript, at position: Int?) throws -> ToolJobs.Snapshot {
@@ -615,27 +627,25 @@ final class StudioToolbox: ObservableObject {
         }
     }
 
-    private func edit(_ scene: VideoScene, operations: String, count: Int) throws -> ToolJobs.Snapshot {
-        let session = try recording(of: scene)
-        let sceneID = scene.id
-        let number = scene.order
-        return job("Editing scene: \(scene.name)") { [self] progress in
+    private func edit(_ operations: String, count: Int) -> ToolJobs.Snapshot {
+        job("Editing the video") { [self] progress in
             progress(.running, "Applying the edits")
-            let problems = try await takes.editor(session).apply(operations, count: count)
-            onScenesChanged(sceneID)
-            return (["Edited scene \(number)."] + problems).joined(separator: " ")
+            let problems = try await timeline.agentEdit { try await $0.apply(operations, count: count) }
+            onScenesChanged(nil)
+            return (["Edited the video."] + problems).joined(separator: " ")
         }
     }
 
     static let editDescription = """
-    Edit a scene without re-recording it. Returns a job. Times are seconds in \
-    that scene's recording; take them and ids from video_timeline. Operations:
+    Edit the video without re-recording it. Returns a job. Times are seconds on the whole video's \
+    timeline; take them and ids from video_timeline. Operations:
     {"op":"set_narration","id":"<narration id>","t":<s>,"text":"<new words>"}
     {"op":"remove_narration","ids":["<narration id>"]}
     {"op":"set_zoom","start":<s>,"end":<s>,"rect":{"x":0-1,"y":0-1,"width":0.25-1,"height":0.25-1}} (width = height; add "id" to change one)
     {"op":"remove_zooms","ids":["<zoom id>"]}
     {"op":"set_cursor_style","visible":true,"scale":0.5-3,"ripple":true}
     {"op":"remove_range","start":<s>,"end":<s>}
+    {"op":"exclude_words","words":[{"id":<i>,"start":<s>,"end":<e>,"text":"<t>"}]} (from video_timeline's words)
     {"op":"replace_speech","start":<s>,"end":<s>,"text":"<new words>"} (re-speaks what they said there, in their voice)
     {"op":"set_lane_gain","lane":"microphone"|"system_audio","t":<s>,"gain":0-1}
     {"op":"set_lane_studio_sound","lane":"microphone","enabled":true} (removes background noise)

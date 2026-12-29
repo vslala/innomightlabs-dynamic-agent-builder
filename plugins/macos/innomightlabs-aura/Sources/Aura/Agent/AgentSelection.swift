@@ -5,6 +5,8 @@ import Foundation
 /// Which agent the person chose. Anything that needs an agent asks here.
 struct AgentSelection {
     private static let key = "Aura.agentProvider"
+    /// Posted when the chosen agent, or what it needs to work, changes.
+    static let changed = Notification.Name("aura.agentChanged")
 
     /// Every agent Aura can drive. A new ACP provider appears here without a change.
     let backends: [any AgentBackend]
@@ -19,7 +21,8 @@ struct AgentSelection {
             readable: [Bundle.main.bundleURL])
     }
 
-    init(backends: [any AgentBackend] = ACPProviders.all.map { ACPBackend(provider: $0, confinement: Self.confinement) },
+    init(backends: [any AgentBackend] = ACPProviders.all.map { ACPBackend(provider: $0, confinement: Self.confinement) }
+            + [InnomightLabsAgent()],
          defaults: UserDefaults = .standard) {
         self.backends = backends
         self.defaults = defaults
@@ -33,5 +36,6 @@ struct AgentSelection {
 
     func select(_ id: String) {
         defaults.set(id, forKey: Self.key)
+        NotificationCenter.default.post(name: Self.changed, object: nil)
     }
 }

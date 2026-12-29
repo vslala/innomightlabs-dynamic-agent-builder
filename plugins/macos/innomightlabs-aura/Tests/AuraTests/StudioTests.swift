@@ -493,7 +493,7 @@ final class ProjectSessionTests: XCTestCase {
         let project = try store.create(title: StudioModel.untitled)
         let store = store!
         return ProjectSession(
-            project: project, store: store, takes: TakeLibrary(speech: SpeechEngineHub()), backend: { agent },
+            project: project, store: store, takes: TakeLibrary(speech: SpeechEngineHub(), directory: store.root), backend: { agent },
             makeToolbox: { current, timeline in
                 StudioToolbox(
                     project: current, store: store,
@@ -616,17 +616,55 @@ final class ProjectSessionTests: XCTestCase {
         await session.close()
     }
 
-    func testTheAgentIsToldWhichSceneIsOpen() async throws {
+    /// A scene with a real two second take, so there is a video on screen.
+    private func addRecordedScene(to session: ProjectSession, handEdited: Bool = false) async throws {
+        let folder = SessionFolder.make(date: Date(), suffix: "take", baseDirectory: store.root)
+        try FileManager.default.createDirectory(at: folder.rootURL, withIntermediateDirectories: true)
+        try Data(#"{"ts":0,"type":"record_start"}"#.utf8).write(to: folder.eventsURL)
+        try await TestMedia.writeVideo(to: folder.screenURL, seconds: 2)
+        var scene = VideoScene(id: "agents", name: "Agents", order: 1)
+        scene.add(SceneTake(session: folder.id, handEdited: handEdited, duration: 2))
+        try store.save(scene, in: session.project.id)
+        session.refreshScenes()
+        await session.syncTimeline()
+    }
+
+    func testTheAgentIsToldWhereThePersonIsOnTheVideo() async throws {
         let agent = FakeAgent()
         let session = try session(agent)
-        try store.save(VideoScene(id: "agents", name: "Agents", order: 1), in: session.project.id)
-        session.refreshScenes(show: "agents")
+        try await addRecordedScene(to: session)
+        let review = try XCTUnwrap(session.review)
+        await review.load()
+        review.selection = StampSpan(start: 0.5, end: 1)
 
-        session.send("Record this again")
-        for _ in 0..<200 where session.isWorking { try await Task.sleep(for: .milliseconds(10)) }
+        session.send("Cut this")
+        for _ in 0..<500 where session.isWorking { try await Task.sleep(for: .milliseconds(10)) }
 
-        XCTAssertEqual(agent.prompts, ["Record this again\n\n[Aura: the person has scene 1, “Agents” (id agents), open.]"])
-        XCTAssertEqual(session.items.first?.content, .user("Record this again"), "the note is not shown")
+        XCTAssertEqual(agent.prompts, [
+            "Cut this\n\n[Aura: their playhead is at 0.0 s in scene “Agents” (id agents); they have selected 0.5 to 1.0 s.]"
+        ])
+        XCTAssertEqual(session.items.first?.content, .user("Cut this"), "the note is not shown")
+        await session.close()
+    }
+
+    func testRecordingOverASceneTheyEditedNeedsTheirAgreement() async throws {
+        let session = try session(FakeAgent())
+        try await addRecordedScene(to: session, handEdited: true)
+        let record = try XCTUnwrap(session.toolbox.tools.first { $0.name == "record_scene" })
+        session.toolbox.hasAsked = { true }
+        var arguments: [String: JSONValue] = ["scene": [
+            "scene": "agents", "name": "Agents", "start_url": "https://example.com/",
+            "steps": [["action": "wait", "seconds": 1, "say": "Hello."]],
+        ]]
+
+        let refused = try await record.run(.object(arguments))
+        XCTAssertTrue(refused.isError)
+        XCTAssertFalse(session.toolbox.isBusy, "nothing was recorded")
+
+        arguments["replace_hand_edits"] = true
+        let agreed = try await record.run(.object(arguments))
+        XCTAssertFalse(agreed.isError)
+        for _ in 0..<500 where session.toolbox.isBusy { try await Task.sleep(for: .milliseconds(10)) }
         await session.close()
     }
 

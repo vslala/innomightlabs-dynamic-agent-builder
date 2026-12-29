@@ -78,7 +78,7 @@ struct ExportButton: View {
     private func chooseDestination() {
         let suggested = viewModel.suggestedExportURL
         let panel = NSSavePanel()
-        panel.title = "Export Recording"
+        panel.title = "Export Video"
         panel.nameFieldStringValue = suggested.lastPathComponent
         panel.directoryURL = suggested.deletingLastPathComponent()
         panel.allowedContentTypes = [viewModel.exportFormat.contentType]

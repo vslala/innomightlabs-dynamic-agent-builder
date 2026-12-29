@@ -1,35 +1,77 @@
 import AppKit
+import Combine
 import SwiftUI
 
 enum InspectorTab: String, CaseIterable {
+    case chat = "Chat"
+    case transcript = "Transcript"
     case activity = "Activity"
     case live = "Live"
     case scripts = "Scripts"
     case segments = "Segments"
 }
 
-/// The right panel: what the agent is doing, what it wrote, and what it recorded.
+/// The right panel: the conversation, the video's words, and what the agent is doing.
 struct InspectorView: View {
+    @ObservedObject var studio: StudioModel
     @ObservedObject var session: ProjectSession
     @ObservedObject var log: ActivityLog
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Panel", selection: $session.tab) {
-                ForEach(InspectorTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(AuraTheme.Space.sm)
+            tabs
             Divider()
-            switch session.tab {
-            case .activity: ActivityList(entries: log.entries)
-            case .live: LiveBrowserView(session: session)
-            case .scripts: ScriptList(session: session)
-            case .segments: SegmentList(session: session)
-            }
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(AuraTheme.surface)
+        // Something that waits for the person is in the chat.
+        .onChange(of: session.toolbox.request == nil) { _, none in if !none { session.tab = .chat } }
+        .onChange(of: session.permission == nil) { _, none in if !none { session.tab = .chat } }
+        .onReceive(session.review?.panelRequests.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { panel in
+            session.tab = panel == .chat ? .chat : .transcript
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch session.tab {
+        case .chat: ProjectChatView(studio: studio, session: session)
+        case .transcript:
+            if let review = session.review {
+                WhenReady(review: review) { TranscriptPanelView(viewModel: review) }
+                    .id(ObjectIdentifier(review))
+            } else {
+                Text("What is said in the video appears here.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(AuraTheme.textTertiary)
+            }
+        case .activity: ActivityList(entries: log.entries)
+        case .live: LiveBrowserView(session: session)
+        case .scripts: ScriptList(session: session)
+        case .segments: SegmentList(session: session)
+        }
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 0) {
+            ForEach(InspectorTab.allCases, id: \.self) { tab in
+                let isActive = session.tab == tab
+                Button { session.tab = tab } label: {
+                    VStack(spacing: 6) {
+                        Text(tab.rawValue)
+                            .font(.system(size: 12, weight: isActive ? .semibold : .regular))
+                            .foregroundStyle(isActive ? AuraTheme.textPrimary : AuraTheme.textSecondary)
+                        Rectangle().fill(isActive ? AuraTheme.accent : .clear).frame(height: 2)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isActive ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, AuraTheme.Space.xs)
+        .padding(.top, AuraTheme.Space.sm)
     }
 }
 
@@ -166,7 +208,7 @@ private struct ScriptList: View {
                             number: scene.order, script: script,
                             file: session.store.scriptURL(of: scene, in: session.project.id),
                             isSelected: scene.id == session.selectedScene
-                        ) { session.selectedScene = scene.id }
+                        ) { session.jump(to: scene) }
                         .id(scene.id)
                     }
                 }
@@ -250,11 +292,13 @@ private struct SegmentList: View {
                     .foregroundStyle(AuraTheme.textTertiary)
             }
             Spacer(minLength: 0)
-            Button { NSWorkspace.shared.open(file) } label: { Image(systemName: "play.fill") }
-                .buttonStyle(.plain)
-                .help("Play")
-                .accessibilityLabel("Play take \(index + 1)")
+            if let file {
+                Button { NSWorkspace.shared.open(file) } label: { Image(systemName: "play.fill") }
+                    .buttonStyle(.plain)
+                    .help("Play")
+                    .accessibilityLabel("Play take \(index + 1)")
+            }
         }
-        .contextMenu { RevealButton(file: file) }
+        .contextMenu { if let file { RevealButton(file: file) } }
     }
 }

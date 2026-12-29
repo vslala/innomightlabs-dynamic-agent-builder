@@ -1,6 +1,6 @@
 import Foundation
 
-/// The suggested actions in the AI panel.
+/// The suggested actions in the chat.
 ///
 /// Each one maps to something that actually changes the editor. That mapping is the point of
 /// the panel: an action that produced prose describing an edit, rather than performing it,

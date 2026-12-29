@@ -51,7 +51,7 @@ final class AgentSelectionTests: XCTestCase {
     }
 
     func testCursorIsOfferedByDefault() {
-        XCTAssertEqual(AgentSelection(defaults: defaults).backends.map(\.id), ["cursor"])
+        XCTAssertEqual(AgentSelection(defaults: defaults).backends.map(\.id), ["cursor", "innomightlabs"])
     }
 
     @MainActor

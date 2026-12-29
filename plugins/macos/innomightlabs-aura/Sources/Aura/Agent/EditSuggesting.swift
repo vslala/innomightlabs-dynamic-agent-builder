@@ -2,9 +2,8 @@ import Foundation
 
 /// One proposed change, with the agent's reason for it.
 ///
-/// Suggestions are never applied automatically. They land in a pending list and, when
-/// accepted, go through the same `EditDocumentStore.apply` a mouse drag does — so the agent
-/// has exactly the same powers as the user and no more, and every agent edit is undoable.
+/// It goes through the same `EditDocumentStore.apply` a mouse drag does, so the agent has exactly
+/// the same powers as the person and no more, and every agent edit is undoable.
 struct EditSuggestion: Identifiable, Equatable, Sendable {
     let id: UUID
     let operation: EditOperation
@@ -32,7 +31,7 @@ struct EditSuggestionResult: Equatable, Sendable {
     }
 }
 
-/// The seam the review window talks to. `InnomightLabsEditSuggester` is the real
+/// The seam `InnomightLabsAgent` talks through. `InnomightLabsEditSuggester` is the real
 /// implementation; tests substitute their own.
 protocol EditSuggesting: Sendable {
     func suggest(instruction: String, context: EditSuggestionContext) async throws -> EditSuggestionResult
@@ -77,7 +76,7 @@ enum EditSuggestionError: Error, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notConfigured:
-            return "Connect your InnomightLabs agent first (Agent Settings) to use AI edits."
+            return "Add your InnomightLabs agent's keys in Settings first."
         case .emptyInstruction:
             return "Type or dictate what you'd like changed."
         case .transport(let reason):

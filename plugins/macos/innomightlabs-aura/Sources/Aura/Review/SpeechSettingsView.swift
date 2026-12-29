@@ -31,10 +31,8 @@ struct SpeechSettingsView: View {
             case .failed(let message): failed(message)
             }
 
-            Spacer(minLength: 0)
         }
-        .padding(16)
-        .frame(width: 440, height: 380, alignment: .topLeading)
+        .frame(maxWidth: 520, alignment: .leading)
         .confirmationDialog("Remove the speech model?", isPresented: $isConfirmingRemoval) {
             Button("Remove", role: .destructive) { installer.uninstall() }
             Button("Cancel", role: .cancel) {}
@@ -111,7 +109,7 @@ struct SpeechSettingsView: View {
             Label("Speech Replacement is on", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
 
-            Text("In a recording's transcript, right-click a line and choose “Re-speak This Line…”. You can also ask the AI panel to replace part of a recording.")
+            Text("In a recording's transcript, right-click a line and choose “Re-speak This Line…”. You can also ask for it in the chat.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -140,21 +138,6 @@ struct SpeechSettingsView: View {
                 Button("Cancel") { installer.declineLicence(); installer.uninstall() }
             }
         }
-    }
-}
-
-/// Everything the Settings item opens: the agent's connection, and Speech Replacement.
-struct StudioSettingsView: View {
-    @ObservedObject var speech: SpeechEngineHub
-
-    var body: some View {
-        TabView {
-            AgentSettingsView()
-                .tabItem { Label("Agent", systemImage: "sparkles") }
-            SpeechSettingsView(installer: speech.installer)
-                .tabItem { Label("Speech", systemImage: "waveform") }
-        }
-        .padding(8)
     }
 }
 

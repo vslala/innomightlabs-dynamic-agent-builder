@@ -4,8 +4,13 @@ import Foundation
 struct SceneTake: Codable, Equatable, Sendable {
     /// The recording it came from, in Movies/Aura, which edits change.
     var session: String
-    /// The rendered video, relative to the scene's folder.
-    var file: String
+    /// The rendered video, relative to the scene's folder. Nil for the person's own recording,
+    /// which is only rendered as part of the whole video.
+    var file: String?
+    /// The person's recording this is a copy of.
+    var source: String?
+    /// Changed by hand in the editor, which re-recording would lose.
+    var handEdited: Bool?
     var duration: TimeInterval
     var createdAt = Date()
     /// What this take was recorded from, with any speech rewritten since.
@@ -49,8 +54,8 @@ extension ProjectStore {
         scenesFolder(project).appendingPathComponent(scene.folderName, isDirectory: true)
     }
 
-    func video(of take: SceneTake, scene: VideoScene, in project: UUID) -> URL {
-        folder(of: scene, in: project).appendingPathComponent(take.file)
+    func video(of take: SceneTake, scene: VideoScene, in project: UUID) -> URL? {
+        take.file.map { folder(of: scene, in: project).appendingPathComponent($0) }
     }
 
     func scriptURL(of scene: VideoScene, in project: UUID) -> URL {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Owns the `SessionEdit` for one review window and is the only thing that mutates it.
+/// Owns the `SessionEdit` for one recording and is the only thing that mutates it.
 ///
 /// Every change goes through `apply`, whether it came from a drag in the UI, the agent, or a
 /// voice command — so undo, persistence, and validation are written once and every source of
@@ -120,6 +120,15 @@ final class EditDocumentStore: ObservableObject {
         redoStack.removeAll()
         document = updated
         scheduleSave()
+    }
+
+    /// How many steps can be undone, to hand back to `joinUndoSteps`.
+    var undoDepth: Int { undoStack.count }
+
+    /// Makes everything done since `depth` one step, so a change of many parts undoes at once.
+    func joinUndoSteps(since depth: Int) {
+        guard undoStack.count > depth + 1 else { return }
+        undoStack.removeSubrange((depth + 1)...)
     }
 
     /// Corrects derived data in place, without an undo step.

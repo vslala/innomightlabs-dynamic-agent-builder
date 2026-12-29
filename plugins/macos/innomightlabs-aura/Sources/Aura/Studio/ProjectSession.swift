@@ -11,16 +11,16 @@ final class ProjectSession: ObservableObject {
     /// Something outside Aura's tools the agent wants to do.
     @Published private(set) var permission: PermissionRequest?
     @Published private(set) var scenes: [VideoScene]
-    /// The scene in the editor; nil shows the whole video.
+    /// The scene last jumped to, highlighted in the panels.
     @Published var selectedScene: String?
-    @Published var tab = InspectorTab.activity
+    @Published var tab = InspectorTab.chat
     /// Choices made on a question card and not yet sent.
     @Published var drafts: [UUID: [String: QuestionSet.Answer]] = [:]
     /// Files chosen and not yet sent.
     @Published private(set) var attaching: [String] = []
     @Published private(set) var attachProblem: String?
-    @Published private(set) var exporting = false
-    @Published private(set) var importing = false
+    /// Recordings being added as scenes.
+    @Published private(set) var imports = 0
 
     let toolbox: StudioToolbox
     let takes: TakeLibrary
@@ -33,8 +33,8 @@ final class ProjectSession: ObservableObject {
 
     private let backend: () -> (any AgentBackend)?
     private let changed: (StudioProject) -> Void
-    private let openRecording: (SessionFolder) -> Void
     private var agent: (any AgentSession)?
+    private var agentID: String?
     private var server: MCPServer?
     private var turn: Task<Void, Never>?
     /// Something happened since the agent last spoke.
@@ -49,7 +49,6 @@ final class ProjectSession: ObservableObject {
     init(
         project: StudioProject, store: ProjectStore, takes: TakeLibrary, backend: @escaping () -> (any AgentBackend)?,
         makeToolbox: (@escaping () -> StudioProject, SharedTimeline) -> StudioToolbox,
-        openRecording: @escaping (SessionFolder) -> Void = { _ in },
         changed: @escaping (StudioProject) -> Void
     ) {
         self.project = project
@@ -58,7 +57,6 @@ final class ProjectSession: ObservableObject {
         self.backend = backend
         scenes = store.scenes(project.id)
         self.changed = changed
-        self.openRecording = openRecording
         items = store.messages(project.id)
         let latest = Latest(project)
         self.latest = latest
@@ -87,12 +85,10 @@ final class ProjectSession: ObservableObject {
 
     // MARK: - Scenes
 
-    var shownScene: VideoScene? { scenes.first { $0.id == selectedScene } }
+    var importing: Bool { imports > 0 }
 
-    /// The editor on screen, which keys and scrolling go to.
-    var shownReview: ReviewViewModel? {
-        (shownScene?.take?.session ?? wholeRecording).flatMap(takes.existing)
-    }
+    /// The editor on the whole video, which is what is on screen and what keys and scrolling go to.
+    var review: ReviewViewModel? { wholeRecording.flatMap(takes.review) }
 
     /// Brings the whole video up to date with the scenes.
     func syncTimeline() async {
@@ -102,46 +98,44 @@ final class ProjectSession: ObservableObject {
         } catch {
             timelineProblem = error.localizedDescription
         }
+        guard let review else { return }
+        review.onAgentPrompt = { [weak self] in self?.send($0) }
+        let folder = store.exports(project.id)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        review.exportDestination = folder.appendingPathComponent(project.title.replacingOccurrences(of: "/", with: "-"))
     }
 
     func refreshScenes(show: String? = nil) {
         scenes = store.scenes(project.id)
         if let show { selectedScene = show }
-        if shownScene == nil { selectedScene = nil }
         if wholeRecording != nil { timeline.schedule() }
     }
 
-    /// The person's recordings that are not already part of this project, newest first.
-    var recordingsToAdd: [SessionFolder] {
-        let used = timeline.sessions.union(scenes.flatMap { $0.takes.map(\.session) })
-        return Array(SessionFolder.existingSessions(in: takes.directory).lazy.filter { !used.contains($0.id) }.prefix(15))
+    /// Where each scene begins on the video, for the strip above the timeline.
+    func jump(to scene: VideoScene) {
+        selectedScene = scene.id
+        guard let review, let place = timeline.places.first(where: { $0.scene == scene.id }),
+              let time = review.projection.nearestCompositionTime(forSource: Stamp(place.span.start)) else { return }
+        Task { await review.seek(to: Timeline.time(seconds: time.seconds), exact: true) }
     }
 
     /// Makes one of their recordings the next scene.
     func addRecording(_ source: SessionFolder) {
-        guard !importing, !toolbox.isBusy else { return }
-        importing = true
+        imports += 1
         let entry = toolbox.log.start("Add your recording")
         Task {
             do {
-                let scene = try await RecordingImport(store: store, project: project.id, takes: takes)
-                    .add(source) { toolbox.log.update(entry, detail: $0) }
+                try await RecordingImport(store: store, project: project.id, takes: takes).add(source, added: { scene in
+                    refreshScenes(show: scene)
+                    await syncTimeline()
+                }, status: { toolbox.log.update(entry, detail: $0) })
                 toolbox.log.finish(entry, failed: false, result: "Added as a scene.")
-                refreshScenes(show: scene)
             } catch {
                 toolbox.log.finish(entry, failed: true, result: error.localizedDescription)
             }
-            importing = false
-        }
-    }
-
-    /// Opens the editor window on a scene, or on the whole video.
-    func openInEditor(_ scene: VideoScene? = nil) {
-        Task {
-            if scene == nil { await syncTimeline() }
-            guard let recording = scene == nil ? wholeRecording : scene?.take?.session,
-                  let folder = try? SessionFolder.recorded(recording, in: takes.directory) else { return }
-            openRecording(folder)
+            // Again, now that what was said is written down.
+            await syncTimeline()
+            imports -= 1
         }
     }
 
@@ -152,23 +146,6 @@ final class ProjectSession: ObservableObject {
         try? store.save(scene, in: project.id)
         if let script = scene.take?.script { try? store.saveScript(script, of: scene, in: project.id) }
         refreshScenes()
-    }
-
-    func export() {
-        guard !exporting, !toolbox.isBusy else { return }
-        exporting = true
-        let entry = toolbox.log.start("Export video")
-        Task {
-            do {
-                let output = try await timeline.export { toolbox.log.update(entry, detail: $0) }
-                toolbox.log.finish(entry, failed: false, result: "Exported \(output.lastPathComponent).")
-                NSWorkspace.shared.activateFileViewerSelecting([output])
-            } catch {
-                toolbox.log.finish(entry, failed: true, result: error.localizedDescription)
-            }
-            exporting = false
-            refreshScenes()
-        }
     }
 
     /// The scenes whose video is made from this recording.
@@ -284,32 +261,40 @@ final class ProjectSession: ObservableObject {
         update { $0.updatedAt = Date() }
         isWorking = true
         turn = Task {
-            let before = scenes
+            // What the person changed by hand is picked up first, as theirs.
+            await syncTimeline()
             await run(prompt(for: text, attached: attached))
             await toolbox.turnEnded()
-            // The video changed: offer it in the editor, where the person can carry on.
-            if scenes != before, scenes.contains(where: { $0.take != nil }) {
-                await syncTimeline()
-                append(.editorLink)
-            }
+            await syncTimeline()
             isWorking = false
             permission = nil
             save()
         }
     }
 
-    /// What the agent is told: the message, files sent with it, and the scene on screen, which is what
-    /// "this scene" means.
+    /// What the agent is told: the message, files sent with it, and where the person is on the video,
+    /// which is what "this" means.
     private func prompt(for text: String, attached: [String]) -> String {
         var notes: [String] = []
         if !attached.isEmpty {
             let files = attached.map { "“\($0)” at \(store.attachmentPath($0, in: project.id))" }.joined(separator: ", ")
             notes.append("[Aura: the person attached \(files). Read them before you ask or plan.]")
         }
-        if let scene = shownScene {
-            notes.append("[Aura: the person has scene \(scene.order), “\(scene.name)” (id \(scene.id)), open.]")
-        }
+        if let place = viewNote() { notes.append(place) }
         return ([text] + notes).joined(separator: "\n\n")
+    }
+
+    private func viewNote() -> String? {
+        guard let review else { return nil }
+        let playhead = review.playheadSourceTime
+        var note = String(format: "their playhead is at %.1f s", playhead)
+        if let place = timeline.places.first(where: { $0.span.contains(playhead) }) {
+            note += " in scene “\(place.name)” (id \(place.scene))"
+        }
+        if let selection = review.selection {
+            note += String(format: "; they have selected %.1f to %.1f s", selection.start.seconds, selection.end.seconds)
+        }
+        return "[Aura: \(note).]"
     }
 
     func stop() async {
@@ -351,9 +336,26 @@ final class ProjectSession: ObservableObject {
         }
     }
 
+    /// The session with the agent chosen in settings, which may have changed since the last message.
     private func openAgent() async throws -> any AgentSession {
-        if let agent { return agent }
         guard let backend = backend() else { throw AgentError.notInstalled }
+        if let agent, agentID == backend.id { return agent }
+        await agent?.close()
+        agent = nil
+        let opened: any AgentSession
+        if let editing = backend as? any EditingAgent {
+            opened = editing.openSession(editing: timeline)
+        } else {
+            opened = try await openToolAgent(backend)
+        }
+        agent = opened
+        agentID = backend.id
+        if let token = opened.resumeToken { update { $0.agentSession = token } }
+        return opened
+    }
+
+    /// An agent that works with Aura's tools, served to it over MCP.
+    private func openToolAgent(_ backend: any AgentBackend) async throws -> any AgentSession {
         if server == nil {
             let mcp = MCPProtocol(tools: toolbox.tools, instructions: Self.instructions) { [toolbox] in
                 toolbox.observe($0, $1)
@@ -365,17 +367,13 @@ final class ProjectSession: ObservableObject {
             instructions: Self.instructions, resuming: project.agentSession
         )
         try FileManager.default.createDirectory(at: request.workspace, withIntermediateDirectories: true)
-        let opened: any AgentSession
         do {
-            opened = try await backend.openSession(request)
+            return try await backend.openSession(request)
         } catch where request.resuming != nil {
             // The agent no longer has that conversation; a new one can still use the project.
             request.resuming = nil
-            opened = try await backend.openSession(request)
+            return try await backend.openSession(request)
         }
-        agent = opened
-        update { $0.agentSession = opened.resumeToken }
-        return opened
     }
 
     private func handle(_ event: AgentEvent) async {

@@ -23,6 +23,11 @@ enum WholeRecording {
         var segments: [TrackKind: Int] = [:]
         for part in parts {
             events.append(RecordingEvent(ts: part.offset, type: .userMarker, mediaTs: part.offset, label: part.title))
+            // What the person flagged while recording stays flagged.
+            events += EventTimeline.load(eventsURL: part.folder.eventsURL).entries
+                .filter { $0.event.type == .userMarker }
+                .map { RecordingEvent(ts: part.offset + $0.mediaTs, type: .userMarker,
+                                      mediaTs: part.offset + $0.mediaTs, label: $0.event.label) }
             for probe in part.probes {
                 let segment = segments[probe.kind, default: 0]
                 segments[probe.kind] = segment + 1

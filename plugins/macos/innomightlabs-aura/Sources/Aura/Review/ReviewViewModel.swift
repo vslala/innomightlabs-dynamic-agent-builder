@@ -4,7 +4,7 @@ import Combine
 import CoreMedia
 import Foundation
 
-/// Drives one review window: owns the player, the resolved timeline, and the playhead.
+/// Drives the editor on one recording: owns the player, the resolved timeline, and the playhead.
 ///
 /// `@MainActor` is forced rather than stylistic — `AVPlayer` and `AVPlayerItem` are
 /// main-actor types.
@@ -21,20 +21,6 @@ final class ReviewViewModel: ObservableObject {
         case transcribing
         case ready
         case failed(String)
-    }
-
-    enum AgentState: Equatable {
-        case idle
-        case thinking
-        case failed(String)
-    }
-
-    struct AgentTurn: Identifiable, Equatable {
-        enum Speaker { case user, agent }
-
-        let id = UUID()
-        let speaker: Speaker
-        let text: String
     }
 
     enum ExportState: Equatable {
@@ -106,13 +92,6 @@ final class ReviewViewModel: ObservableObject {
     @Published var isPointerOverTimeline = false
     /// Width of the timeline's content column, for mapping a scroll delta to seconds.
     private var timelineViewWidth: CGFloat = 0
-    @Published private(set) var agentState: AgentState = .idle
-    /// Proposed edits, never applied until accepted.
-    @Published private(set) var suggestions: [EditSuggestion] = []
-    /// The conversation for this recording. One conversation per video, so the user can keep
-    /// talking as they edit instead of restating context every time.
-    @Published private(set) var conversation: [AgentTurn] = []
-
     let folder: SessionFolder
     /// One long-lived player for the window's whole life. Never replaced: a periodic time
     /// observer's token can only be removed from the player that produced it, and passing it
@@ -123,10 +102,12 @@ final class ReviewViewModel: ObservableObject {
 
     // MARK: - Studio shell
 
-    /// Which left-nav item reads as active. Purely presentational — the recording is the object
-    /// being edited regardless of what is highlighted.
-    @Published var activeSection: StudioSection = .sessions
-    @Published var rightPanel: RightPanel = .ai
+    /// A panel the command palette or the transcript wants shown.
+    let panelRequests = PassthroughSubject<Panel, Never>()
+    /// Where Export suggests saving, without an extension, when not beside the recording.
+    var exportDestination: URL?
+    /// Hands a request made here (a suggested action, a question about a line) to the chat.
+    var onAgentPrompt: ((String) -> Void)?
     @Published var isCommandPaletteOpen = false
     /// Armed by `B`: the next timeline click splits there instead of seeking.
     @Published var isBladeArmed = false
@@ -136,33 +117,10 @@ final class ReviewViewModel: ObservableObject {
     /// Thumbnails per video lane, arriving after the window is already playable.
     @Published private(set) var filmstrips: [VideoLane: FilmstripFrames] = [:]
 
-    enum RightPanel: String, CaseIterable, Sendable {
-        case ai
+    enum Panel: Sendable {
+        case chat
         case transcript
-
-        var title: String {
-            switch self {
-            case .ai: return "AI Copilot"
-            case .transcript: return "Transcript"
-            }
-        }
-
-        var symbol: String {
-            switch self {
-            case .ai: return "sparkles"
-            case .transcript: return "text.alignleft"
-            }
-        }
     }
-
-    /// What the header shows. Falls back to the capture date rather than the folder id, which
-    /// is a timestamp with a random suffix and reads as a machine name.
-    var sessionName: String {
-        if let name = store?.document.name, !name.isEmpty { return name }
-        return Self.derivedName(from: folder)
-    }
-
-    var hasCustomName: Bool { store?.document.name?.isEmpty == false }
 
     /// `20260911-223036-664b` -> `Recording · 11 Sep, 22:30`.
     static func derivedName(from folder: SessionFolder) -> String {
@@ -188,23 +146,6 @@ final class ReviewViewModel: ObservableObject {
         struct Named: Decodable { let name: String? }
         let named = (try? Data(contentsOf: folder.editURL)).flatMap { try? JSONDecoder().decode(Named.self, from: $0) }
         return named?.name.flatMap { $0.isEmpty ? nil : $0 } ?? derivedName(from: folder)
-    }
-
-    func rename(to name: String) {
-        apply(.rename(name))
-    }
-
-    func revealInFinder() {
-        NSWorkspace.shared.activateFileViewerSelecting([folder.rootURL])
-    }
-
-    /// Set by the window presenter, which owns the window and so must close it before the
-    /// files go — closing flushes `edit.json`, which would recreate a deleted folder.
-    var onDiscard: (() -> Void)?
-
-    /// Deletes the whole recording from disk, for rehearsals the user doesn't want to keep.
-    func discardRecording() {
-        onDiscard?()
     }
 
     func toggleCommandPalette() {
@@ -239,8 +180,6 @@ final class ReviewViewModel: ObservableObject {
     }
     private let builder: any CompositionBuilding
     private let exporter: any ExportEngine
-    private let suggester: any EditSuggesting
-    private var suggestTask: Task<Void, Never>?
 
     // Speech replacement (see `ReviewViewModel+Speech`). Stored here because extensions cannot.
     let speech: SpeechEngineHub
@@ -304,13 +243,11 @@ final class ReviewViewModel: ObservableObject {
         folder: SessionFolder,
         builder: any CompositionBuilding = LayerInstructionCompositionBuilder(),
         exporter: any ExportEngine = AVAssetExportEngine(),
-        suggester: any EditSuggesting = InnomightLabsEditSuggester(),
         speech: SpeechEngineHub = SpeechEngineHub()
     ) {
         self.folder = folder
         self.builder = builder
         self.exporter = exporter
-        self.suggester = suggester
         self.speech = speech
     }
 
@@ -332,7 +269,7 @@ final class ReviewViewModel: ObservableObject {
         (loading, rebuildTask, exportTask, speechTask) = (nil, nil, nil, nil)
         (store, timeline, lastBuiltDocument, transcript, cursorPath, heldSpeech) = (nil, nil, nil, nil, nil, nil)
         (selection, selectedCutRegionID, activeWordID, activeCueID, editingCueID, pendingSpeech) = (nil, nil, nil, nil, nil, nil)
-        (probes, markers, demoSteps, suggestions, speechQueue) = ([], [], [], [], [])
+        (probes, markers, demoSteps, speechQueue) = ([], [], [], [])
         (peaks, laneDetail, filmstrips) = ([:], [:], [:])
         (laneDetailSpan, visibleDuration, speakingFraction) = (nil, nil, nil)
         viewportStart = 0
@@ -699,7 +636,6 @@ final class ReviewViewModel: ObservableObject {
         transcriptTask?.cancel()
         exportTask?.cancel()
         rebuildTask?.cancel()
-        suggestTask?.cancel()
         detailTask?.cancel()
         speechTask?.cancel()
         cancellables.removeAll()
@@ -1362,16 +1298,14 @@ final class ReviewViewModel: ObservableObject {
         Task { await seek(to: start.cm, exact: true) }
     }
 
-    /// Hands one transcript line to the agent, pre-quoted, and switches to the AI panel.
+    /// Hands one transcript line to the agent, pre-quoted, and switches to the chat.
     ///
     /// Saves the user retyping something the app already knows exactly — and quoting the line
     /// with its time gives the agent an unambiguous anchor instead of a paraphrase.
     func askAboutCue(_ cue: ProjectedCue) {
-        rightPanel = .ai
         let timecode = TimeFormatting.timecode(cue.source.start.seconds)
-        requestSuggestions(
-            instruction: "About the line at \(timecode): \"\(cue.text)\". What would you do with it?"
-        )
+        panelRequests.send(.chat)
+        onAgentPrompt?("About the line at \(timecode): \"\(cue.text)\". What would you do with it?")
     }
 
     func seek(to marker: ProjectedMarker) {
@@ -1662,13 +1596,13 @@ final class ReviewViewModel: ObservableObject {
 
     // MARK: - Agent
 
-    var isAgentConfigured: Bool { AgentSettings.isConfigured }
+    // MARK: - Digest
 
     /// The compact description the agent reasons from, rebuilt at request time so it reflects
     /// the edit as it currently stands, and written to `digest.json` so what the agent was
     /// told is always inspectable.
     @discardableResult
-    func buildDigest(detailRange: TimeSpan? = nil) -> SessionDigest? {
+    func buildDigest(detailRange: TimeSpan? = nil, demoLimit: Int = SessionDigest.maxDemoEntries) -> SessionDigest? {
         guard let document = store?.document else { return nil }
 
         let digest = SessionDigest.make(
@@ -1683,17 +1617,16 @@ final class ReviewViewModel: ObservableObject {
             // is the part of the recording the user is actually looking at.
             focus: playheadSourceTime,
             detailRange: detailRange,
-            demoSteps: demoSteps
+            demoSteps: demoSteps,
+            demoLimit: demoLimit
         )
         digest.write(to: folder.digestURL)
         return digest
     }
 
-    /// Asks the agent what to change. Nothing is applied here — suggestions are staged for
-    /// the user to accept, and accepting routes through the same `apply` a drag does.
     // MARK: - Studio actions
 
-    /// Runs one of the AI panel's suggested actions.
+    /// Runs one of the chat's suggested actions.
     ///
     /// The local ones each produce exactly one operation, so a single Cmd+Z reverses the whole
     /// sweep — which is what "remove silences" has to mean.
@@ -1702,7 +1635,8 @@ final class ReviewViewModel: ObservableObject {
         case .local:
             performLocally(action)
         case .agent(let prompt):
-            requestSuggestions(instruction: prompt)
+            panelRequests.send(.chat)
+            onAgentPrompt?(prompt)
         case .unavailable(let reason):
             lastNotice = reason
         }
@@ -1727,6 +1661,10 @@ final class ReviewViewModel: ObservableObject {
 
     /// Cuts the long pauses out of the voice track, in one operation.
     func removeSilences(options: SilenceDetector.Options = .default) {
+        guard probes.contains(where: { $0.kind == .microphone }) else {
+            lastNotice = "This video has no microphone recording to look for pauses in."
+            return
+        }
         guard let peaks = peaks[.microphone] else {
             lastNotice = "The voice waveform is still loading — try again in a moment."
             return
@@ -1804,190 +1742,6 @@ final class ReviewViewModel: ObservableObject {
         lastNotice = "Captions are on. They export as a subtitle file alongside the video."
     }
 
-    func requestSuggestions(instruction: String) {
-        guard let document = store?.document, suggestTask == nil else { return }
-
-        let context = EditSuggestionContext(
-            sessionID: folder.id,
-            duration: Timeline.seconds(duration),
-            transcript: transcript,
-            document: document,
-            markers: markers.map { (time: $0.mediaTs, label: $0.event.label ?? "Marker") },
-            digest: buildDigest()
-        )
-
-        conversation.append(AgentTurn(speaker: .user, text: instruction))
-        agentState = .thinking
-        suggestTask = Task { [weak self] in
-            guard let self else { return }
-            defer { self.suggestTask = nil }
-            await self.converse(instruction: instruction, context: context, hopsRemaining: Self.maximumFetchHops)
-        }
-    }
-
-    /// At most this many automatic follow-ups per request, so an agent that keeps asking for
-    /// transcript can't loop indefinitely at the user's expense.
-    private static let maximumFetchHops = 3
-
-    /// One exchange, plus any follow-ups the agent asks for.
-    private func converse(
-        instruction: String,
-        context: EditSuggestionContext,
-        hopsRemaining: Int
-    ) async {
-        do {
-            let result = try await suggester.suggest(instruction: instruction, context: context)
-            guard !Task.isCancelled else { return }
-
-            if !result.reply.isEmpty {
-                conversation.append(AgentTurn(speaker: .agent, text: result.reply))
-            }
-
-            // Filler sweeps are resolved here rather than by the agent: Aura has the whole
-            // word list, so it finds every instance instead of the handful the agent could
-            // see in a trimmed digest.
-            var resolved = result.suggestions
-            let excluded = Set(store?.document.excludedWords.map(\.id) ?? [])
-            for request in result.requests {
-                if case .fillerSweep(let words, let span, let why) = request,
-                   let suggestion = AgentRequestResolver.resolveFillerSweep(
-                       words: words,
-                       span: span,
-                       why: why,
-                       transcript: transcript,
-                       micTimeOffset: transcriptOffset,
-                       alreadyExcluded: excluded
-                   ) {
-                    resolved.append(suggestion)
-                }
-            }
-
-            // Replaces rather than accumulates: a new answer supersedes the previous
-            // proposal, and leaving stale operations pending invites applying edits the user
-            // has already moved past.
-            suggestions = resolved
-
-            // If it asked for more transcript, answer it and let it continue.
-            if
-                hopsRemaining > 0,
-                resolved.isEmpty,
-                let wanted = result.requests.compactMap({ request -> TimeSpan? in
-                    if case .transcript(let span) = request { return span }
-                    return nil
-                }).first,
-                let document = store?.document
-            {
-                conversation.append(AgentTurn(
-                    speaker: .user,
-                    text: String(format: "(sending word detail for %.1f–%.1fs)", wanted.start, wanted.end)
-                ))
-
-                var next = context
-                next = EditSuggestionContext(
-                    sessionID: context.sessionID,
-                    duration: context.duration,
-                    transcript: context.transcript,
-                    document: document,
-                    markers: context.markers,
-                    digest: buildDigest(detailRange: wanted),
-                    fulfilling: wanted
-                )
-                await converse(
-                    instruction: "Here is the word detail you asked for. Continue with the original request.",
-                    context: next,
-                    hopsRemaining: hopsRemaining - 1
-                )
-                return
-            }
-
-            agentState = .idle
-        } catch {
-            guard !Task.isCancelled else { return }
-            agentState = .failed(error.localizedDescription)
-        }
-    }
-
-    var isAwaitingAgent: Bool { agentState == .thinking }
-
-    func accept(_ suggestion: EditSuggestion) {
-        // Speech has to be made before it can be applied, so accepting it starts the work and
-        // the suggestion leaves the list when it lands.
-        if case .replaceSpeech(let draft) = suggestion.operation, draft.isDraft {
-            replaceSpeech(
-                span: draft.span, text: draft.text, originalText: spokenText(in: draft.span),
-                id: draft.id, suggestionID: suggestion.id
-            )
-            return
-        }
-        if case .setNarration(let draft) = suggestion.operation, draft.isDraft {
-            speakNarration(draft, suggestionID: suggestion.id)
-            return
-        }
-        guard apply(suggestion.operation) else { return }
-        suggestions.removeAll { $0.id == suggestion.id }
-    }
-
-    func acceptAllSuggestions() {
-        guard let store else { return }
-        let drafts = suggestions.compactMap { suggestion -> (EditSuggestion, SpeechReplacement)? in
-            if case .replaceSpeech(let draft) = suggestion.operation, draft.isDraft { return (suggestion, draft) }
-            return nil
-        }
-        let narrationDrafts = suggestions.compactMap { suggestion -> (EditSuggestion, NarrationLine)? in
-            if case .setNarration(let draft) = suggestion.operation, draft.isDraft { return (suggestion, draft) }
-            return nil
-        }
-        let operations = suggestions.map(\.operation).filter { operation in
-            if case .replaceSpeech(let draft) = operation, draft.isDraft { return false }
-            if case .setNarration(let draft) = operation, draft.isDraft { return false }
-            return true
-        }
-        guard !operations.isEmpty || !drafts.isEmpty || !narrationDrafts.isEmpty else { return }
-
-        // All-or-nothing, and one undo step: a half-applied set of suggestions is worse
-        // than none. Speech is the exception, since it has to be made first: it is queued and
-        // lands one replacement at a time.
-        if !operations.isEmpty {
-            guard store.apply(operations) else {
-                lastError = store.lastError?.localizedDescription
-                return
-            }
-        }
-        suggestions.removeAll { suggestion in
-            if case .replaceSpeech(let draft) = suggestion.operation, draft.isDraft { return false }
-            if case .setNarration(let draft) = suggestion.operation, draft.isDraft { return false }
-            return true
-        }
-        // Narration is spoken one line at a time, so two rewrites cannot both claim the same gap.
-        for (suggestion, draft) in narrationDrafts { speakNarration(draft, suggestionID: suggestion.id) }
-        enqueueSpeech(drafts.map { suggestion, draft in
-            SpeechRequest(
-                id: draft.id, span: draft.span, text: draft.text,
-                originalText: spokenText(in: draft.span), suggestionID: suggestion.id
-            )
-        })
-    }
-
-    func dismissSuggestion(id: UUID) {
-        suggestions.removeAll { $0.id == id }
-    }
-
-    func reject(_ suggestion: EditSuggestion) {
-        suggestions.removeAll { $0.id == suggestion.id }
-    }
-
-    func dismissSuggestions() {
-        suggestions = []
-    }
-
-    /// Clears the visible transcript of the chat. The server-side conversation is untouched —
-    /// the agent still remembers, which is the point of one conversation per recording.
-    func clearConversationView() {
-        conversation = []
-        suggestions = []
-        agentState = .idle
-    }
-
     // MARK: - Export
 
     /// Where an export defaults to: beside the recording, named after the session.
@@ -1999,7 +1753,8 @@ final class ReviewViewModel: ObservableObject {
     }
 
     var suggestedExportURL: URL {
-        folder.rootURL.appendingPathComponent("\(folder.id).\(exportFormat.fileExtension)")
+        (exportDestination ?? folder.rootURL.appendingPathComponent(folder.id))
+            .appendingPathExtension(exportFormat.fileExtension)
     }
 
     /// Exports at full render size from the same timeline the preview uses, so the file

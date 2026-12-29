@@ -50,42 +50,51 @@ struct TakeEditor {
         }
     }
 
-    /// The recording as the editor's agent sees it: timing, narration lines, zooms and their ids.
+    /// The recording as an agent reads it: timing, narration lines, zooms and their ids.
     func digest() throws -> SessionDigest {
-        guard let digest = review.buildDigest() else { throw TakeError.unreadable("it has no timeline") }
+        guard let digest = review.buildDigest(demoLimit: .max) else { throw TakeError.unreadable("it has no timeline") }
         return digest
     }
 
     /// - Parameter operations: a JSON array of edit operations.
     /// - Returns: what was not applied, and why.
     func apply(_ operations: String, count: Int) async throws -> [String] {
-        let suggestions = EditSuggestionParser.parse(operations).suggestions
-        guard !suggestions.isEmpty else { throw TakeError.noEdits }
-        var problems: [String] = []
-        if suggestions.count < count {
-            problems.append("\(count - suggestions.count) operation(s) had an unknown shape and were skipped.")
+        let parsed = EditSuggestionParser.parse(operations).suggestions.map(\.operation)
+        guard !parsed.isEmpty else { throw TakeError.noEdits }
+        var problems = try await apply(parsed)
+        if parsed.count < count {
+            problems.insert("\(count - parsed.count) operation(s) had an unknown shape and were skipped.", at: 0)
         }
-        for suggestion in suggestions {
-            if case .setNarration(let line) = suggestion.operation {
+        return problems
+    }
+
+    /// Makes the edits, speaking any new words first. They undo as one step.
+    /// - Returns: what was not applied, and why.
+    func apply(_ operations: [EditOperation]) async throws -> [String] {
+        let depth = review.store?.undoDepth ?? 0
+        var problems: [String] = []
+        for operation in operations {
+            if case .setNarration(let line) = operation {
                 if try await !review.renderNarration(line) {
                     problems.append("A narration line was refused: it overlaps another.")
                 }
-            } else if case .replaceSpeech(let replacement) = suggestion.operation {
+            } else if case .replaceSpeech(let replacement) = operation {
                 if try await !review.renderReplacement(replacement) {
                     problems.append("The new speech was refused: "
                                     + (review.store?.lastError?.localizedDescription ?? "it could not be placed."))
                 }
-            } else if !review.apply(suggestion.operation) {
-                problems.append("Refused: \(suggestion.operation)")
+            } else if !review.apply(operation) {
+                problems.append("Refused: \(EditOperationDescription.summary(operation))")
             }
         }
+        review.store?.joinUndoSteps(since: depth)
         review.store?.flush()
         return problems
     }
 }
 
 /// The recordings open anywhere in the app. There is exactly one editor per recording, shared by
-/// review windows, the studio and the agent: two would overwrite each other's edits.
+/// the studio and the agent: two would overwrite each other's edits.
 @MainActor
 final class TakeLibrary {
     private struct Open {
@@ -99,7 +108,7 @@ final class TakeLibrary {
     let edited = PassthroughSubject<Spoken, Never>()
 
     let directory: URL
-    private let speech: SpeechEngineHub
+    let speech: SpeechEngineHub
     private var open: [String: Open] = [:]
     private var watching: [String: AnyCancellable] = [:]
     private var claims: [ObjectIdentifier: () -> Set<String>] = [:]

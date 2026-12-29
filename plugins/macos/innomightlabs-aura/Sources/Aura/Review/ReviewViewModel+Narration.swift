@@ -28,12 +28,12 @@ extension ReviewViewModel {
         return true
     }
 
-    func speakNarration(_ draft: NarrationLine, suggestionID: UUID? = nil) {
+    /// Speaks a line the person rewrote on the timeline.
+    func speakNarration(_ draft: NarrationLine) {
         Task { [weak self] in
             guard let self else { return }
             do {
                 guard try await renderNarration(draft) else { return }
-                if let suggestionID { dismissSuggestion(id: suggestionID) }
                 lastNotice = "Narration updated."
             } catch is CancellationError {
                 return

@@ -133,7 +133,7 @@ enum DemoEditSeed {
 }
 
 extension EditDocumentStore {
-    /// Called when a browser take's review window opens, once. The marker is bookkeeping, not an
+    /// Called when a browser take is first opened. The marker is bookkeeping, not an
     /// effect, so it precedes the undo snapshot: undoing the seed removes the zooms and narration
     /// as one step without making the next open seed them again.
     @MainActor

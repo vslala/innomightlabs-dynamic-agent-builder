@@ -22,8 +22,6 @@ struct ChatItem: Identifiable, Codable, Equatable, Sendable {
         /// Files sent with a message.
         case attached([String])
         case notice(String)
-        /// A way into the editor, after the video changed.
-        case editorLink
     }
 
     var id = UUID()
@@ -70,6 +68,20 @@ struct ProjectStore: Sendable {
     func save(_ project: StudioProject) throws {
         try FileManager.default.createDirectory(at: folder(project.id), withIntermediateDirectories: true)
         try JSONEncoder().encode(project).write(to: record(project.id), options: .atomic)
+    }
+
+    /// The recordings a project made or copied, which are its own to delete, and the person's
+    /// recordings it was made from.
+    func recordings(of project: UUID) -> (copies: Set<String>, takes: Set<String>, sources: Set<String>) {
+        struct Timeline: Decodable { let recording: String }
+        let joined = (try? Data(contentsOf: folder(project).appendingPathComponent("timeline.json")))
+            .flatMap { try? JSONDecoder().decode(Timeline.self, from: $0) }?.recording
+        let all = scenes(project).flatMap(\.takes)
+        return (
+            Set(all.filter { $0.source != nil }.map(\.session) + (joined.map { [$0] } ?? [])),
+            Set(all.filter { $0.source == nil }.map(\.session)),
+            Set(all.compactMap(\.source))
+        )
     }
 
     func delete(_ id: UUID) throws {

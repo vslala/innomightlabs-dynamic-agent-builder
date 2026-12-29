@@ -7,8 +7,6 @@ struct SpeechRequest: Equatable, Identifiable, Sendable {
     let span: TimeSpan
     let text: String
     let originalText: String
-    /// The agent suggestion this came from, which leaves the list once it lands.
-    var suggestionID: UUID? = nil
 }
 
 /// A decision the user has to make before speaking goes on.
@@ -44,8 +42,8 @@ extension ReviewViewModel {
     // MARK: - Starting
 
     /// Re-speaks `span` as `text`, in the user's voice, and puts it where the old speech was.
-    func replaceSpeech(span: TimeSpan, text: String, originalText: String, id: UUID = UUID(), suggestionID: UUID? = nil) {
-        enqueueSpeech([SpeechRequest(id: id, span: span, text: text, originalText: originalText, suggestionID: suggestionID)])
+    func replaceSpeech(span: TimeSpan, text: String, originalText: String, id: UUID = UUID()) {
+        enqueueSpeech([SpeechRequest(id: id, span: span, text: text, originalText: originalText)])
     }
 
     func enqueueSpeech(_ requests: [SpeechRequest]) {
@@ -184,7 +182,6 @@ extension ReviewViewModel {
             return false
         }
 
-        if let suggestionID = request.suggestionID { dismissSuggestion(id: suggestionID) }
         switch spoken.fit.action {
         case .hold:
             lastNotice = String(format: "Replaced in your voice. The picture holds for %.1fs while the new speech finishes.", spoken.fit.hold)

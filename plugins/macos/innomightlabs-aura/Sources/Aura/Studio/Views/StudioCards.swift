@@ -91,6 +91,8 @@ struct SetupBanner: View {
                 }
                 .disabled(studio.isSigningIn)
             }
+        case .needsSetup(let hint):
+            CardFrame { Text("\(hint) Open Settings, at the bottom left.") }
         case .notInstalled:
             CardFrame { Text("\(studio.agentName) is not installed. Install its CLI, then reopen Aura.") }
         case .failed(let message):
