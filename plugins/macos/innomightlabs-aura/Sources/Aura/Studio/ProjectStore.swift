@@ -16,6 +16,11 @@ struct ChatItem: Identifiable, Codable, Equatable, Sendable {
     enum Content: Codable, Equatable, Sendable {
         case user(String)
         case agent(String)
+        /// The agent's reasoning, when it shares it.
+        case thought(String)
+        case questions(QuestionSet)
+        /// Files sent with a message.
+        case attached([String])
         case notice(String)
     }
 

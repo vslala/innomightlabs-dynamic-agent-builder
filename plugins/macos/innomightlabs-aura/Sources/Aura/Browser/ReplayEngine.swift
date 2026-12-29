@@ -1,65 +1,16 @@
 import Combine
-import CoreVideo
 import Foundation
-import ScreenCaptureKit
 
-/// The real capture boundary: tests need neither Chrome windows nor Screen Recording permission.
+/// How a take's picture reaches the recorder. Tests need neither Chrome nor video.
 @MainActor
 protocol ReplayCapturePreparing {
-    func prepare(browser: any BrowserDriving, session: BrowserSession, window: WindowSize) async throws -> ReplayCapture
+    /// Starts the browser's picture flowing and says how to record it.
+    func prepare(browser: any BrowserDriving, window: WindowSize) async throws -> ReplayCapture
 }
 
 struct ReplayCapture {
     var request: RecordingRequest
     var viewport: BrowserViewportMetadata
-}
-
-/// A one-shot screenshot, never mutated or reused by a capture stream. Only the calibration
-/// worker reads its pixels, under CVPixelBuffer's read lock; no mutable buffer escapes it.
-private struct CalibrationFrame: @unchecked Sendable {
-    let buffer: CVPixelBuffer
-}
-
-@MainActor
-struct ChromeReplayCapture: ReplayCapturePreparing {
-    func prepare(browser: any BrowserDriving, session: BrowserSession, window: WindowSize) async throws -> ReplayCapture {
-        let locator = ChromeWindowLocator()
-        let chromeWindow = try await locator.locate(processID: session.chromeProcessID, requestedSize: window)
-        let target = CaptureTarget.window(chromeWindow)
-        let calibration = try await browser.showCalibrationPage()
-        let viewport = try await Self.calibrateWhenPainted {
-            let frame = CalibrationFrame(buffer: try await locator.captureFrame(window: chromeWindow, pixelSize: target.pixelSize))
-            return try await Task.detached(priority: .userInitiated) {
-                try ViewportCalibrator.calibrate(frame.buffer, calibration: calibration)
-            }.value
-        }
-        try Task.checkCancellation()
-        return ReplayCapture(
-            request: RecordingRequest(profile: RecordingProfile(tracks: [.screen]), screenTarget: target,
-                                      hidesSystemCursor: true),
-            viewport: viewport
-        )
-    }
-
-    /// Chrome can acknowledge navigation before the marker page reaches the captured window.
-    /// Retry fresh native-size frames, not navigation, and only for the transient paint failure.
-    static func calibrateWhenPainted(
-        timeout: Duration = .seconds(2), retryDelay: Duration = .milliseconds(100),
-        now: () -> ContinuousClock.Instant = { ContinuousClock.now },
-        sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        attempt: () async throws -> BrowserViewportMetadata
-    ) async throws -> BrowserViewportMetadata {
-        let deadline = now().advanced(by: timeout)
-        while true {
-            try Task.checkCancellation()
-            do { return try await attempt() }
-            catch ViewportCalibrator.CalibrationError.markersNotFound {
-                guard now() < deadline else { throw ViewportCalibrator.CalibrationError.markersNotFound }
-                try await sleep(min(retryDelay, now().duration(to: deadline)))
-                guard now() < deadline else { throw ViewportCalibrator.CalibrationError.markersNotFound }
-            }
-        }
-    }
 }
 
 /// Capture hardware and its session clock are the only recording dependencies of replay.
@@ -77,17 +28,15 @@ protocol BrowserTakeRecording: AnyObject {
 }
 
 struct ReplayOptions: Equatable, Sendable {
-    /// Bypass the already-signed-in shortcut, not the handover itself. Aura never signs in.
-    var forceLoginHandover = false
-    /// Rehearsal has real side effects. Let the user reset server-side state before a take.
-    var manualResetBeforeTake = false
     var pacing = ActionPacing()
     /// Lines spoken before the take. When present the take is paced to them: each step waits for
     /// its own line to finish, so voice and picture cannot drift apart.
     var narration: NarrationTrack? = nil
+    var pagesDirectory: URL? = nil
+    var preview: URL? = nil
 }
 
-enum ReplayPhase: String, Equatable, Sendable { case rehearsal, take, reset }
+enum ReplayPhase: String, Equatable, Sendable { case rehearsal, take }
 
 /// A login form with nothing saved for its host: the person is asked, and what they give is
 /// saved only if it signs in.
@@ -97,18 +46,10 @@ struct SignInRequest: Equatable, Sendable {
     var host: String
 }
 
-struct ReplayHandover: Equatable, Sendable {
-    var phase: ReplayPhase
-    var stepID: String?
-    var reason: HandoverReason
-    var expectationNotMet = false
-}
-
 enum ReplayState: Equatable, Sendable {
-    case idle, launching, calibrating
+    case idle, launching
     case rehearsing(stepID: String)
     case preparingTake
-    case userControl(ReplayHandover)
     case needsCredential(SignInRequest)
     case recording(stepID: String?)
     case stopping, finished, stopped
@@ -117,6 +58,8 @@ enum ReplayState: Equatable, Sendable {
 
 enum ReplayError: Error, LocalizedError {
     case busy, recorderBusy, expectationFailed, recordingInterrupted, invalidProfile, persistenceFailed
+    case signInFailed(forgotten: Bool)
+    case signInNeedsPerson
     var errorDescription: String? {
         switch self {
         case .busy: "A browser replay is already running."
@@ -125,6 +68,12 @@ enum ReplayError: Error, LocalizedError {
         case .recordingInterrupted: "The browser recording was interrupted. Any partial session has been retained."
         case .invalidProfile: "Choose a local browser profile directory. Sign-ins are saved in the Keychain, never in a spec."
         case .persistenceFailed: "The browser take's session data could not be saved. Any partial session has been retained."
+        case .signInNeedsPerson:
+            "The password was accepted but the site wants more, such as a one-time code. Open the sign-in page with "
+                + "browser_open, use browser_hand_over so the person can finish, then record again."
+        case .signInFailed(let forgotten):
+            "The sign-in did not work\(forgotten ? ", so the saved one was forgotten" : ""). Ask the person to check it, "
+                + "then sign in with browser_open and browser_sign_in before recording again."
         }
     }
 }
@@ -133,10 +82,6 @@ enum ReplayError: Error, LocalizedError {
 /// Associated strings and arbitrary underlying errors can contain page content or credentials.
 func replayFailureDescription(_ error: any Error) -> String {
     switch error {
-    case let error as ViewportCalibrator.CalibrationError:
-        return error.localizedDescription
-    case let error as ChromeWindowLocator.LocatorError:
-        return error.localizedDescription
     case ReplayError.recordingInterrupted:
         return "The browser recording was interrupted."
     case ReplayError.persistenceFailed:
@@ -149,12 +94,16 @@ func replayFailureDescription(_ error: any Error) -> String {
         switch code {
         case "elementNotFound":
             return "The target element was not found (elementNotFound). Check the step's locator and that the page is ready."
+        case "drawingNotFound":
+            return "A part named in the scene is not on the page (drawingNotFound). Use the ids draw_diagram or draw_board returned."
+        case "scrollPositionNotReached":
+            return "The page has nothing to scroll (scrollPositionNotReached). Remove the scroll, or scroll the element that scrolls."
         case "ambiguousLocator":
             return "More than one element matches the locator (ambiguousLocator). Make the step's locator more specific."
         case "sensitiveInput":
-            return "Aura refused a sensitive input (sensitiveInput). Use a manual handover to enter credentials in the browser."
+            return "Aura refused a sensitive input (sensitiveInput). Credentials are entered only by a sign_in step."
         case "originRefused":
-            return "Navigation was refused (originRefused). Check the spec's allowed origins; use a handover for sign-in."
+            return "Navigation was refused (originRefused). The take may only visit sites explored beforehand."
         case "invalidLocator":
             return "The locator is invalid (invalidLocator). Repair the step's locator before trying again."
         case "signInFormNotFound":
@@ -163,12 +112,10 @@ func replayFailureDescription(_ error: any Error) -> String {
             return "The sign-in page moved to another site before Aura could fill it (signInHostChanged). Nothing was typed there."
         case "framesUnsupported":
             return "Frame targets are unsupported (framesUnsupported). Choose an element in the main page."
-        case "notReady":
-            return "The browser is not ready for automation (notReady). Finish the manual handover on an approved origin."
-        case "userControl", "userControlRequired":
-            return "The command requires a different browser control mode. Check the spec's manual handovers."
         default:
-            return "The browser refused the command. Check the spec and try again."
+            // Only the host's own codes, which are words; anything else could carry page content.
+            let isCode = !code.isEmpty && code.count <= 64 && code.allSatisfy { $0.isASCII && $0.isLetter }
+            return "The browser refused the command\(isCode ? " (\(code))" : ""). Check the step and try again."
         }
     case let error as BrowserHostError:
         return error.localizedDescription
@@ -192,8 +139,6 @@ final class ReplayEngine: ObservableObject {
     private let capture: any ReplayCapturePreparing
     private let vault: any CredentialStoring
     private var providedCredential: Credential?
-    /// Why the person has been handed the browser after a sign-in attempt.
-    @Published private(set) var signInNote: String?
     private var runTask: Task<Void, Never>?
     private var eventTask: Task<Void, Never>?
     private var recorderMonitor: Task<Void, Never>?
@@ -202,16 +147,14 @@ final class ReplayEngine: ObservableObject {
     private var log: ActionLogWriter?
     private var currentStepID: String?
     private var takeStarted = false
-    private var resumeRequested = false
     private var failureReason: String?
-    private var calibratedViewport: BrowserViewportMetrics?
     private var narrationLines: [NarrationLine] = []
 
     init(browser: any BrowserDriving, recordingController: RecordingController,
          vault: any CredentialStoring = KeychainCredentialStore()) {
         self.browser = browser
         recorder = recordingController
-        capture = ChromeReplayCapture()
+        capture = FrameReplayCapture()
         self.vault = vault
     }
 
@@ -238,22 +181,14 @@ final class ReplayEngine: ObservableObject {
             throw DemoSpecError.invalid("Invalid replay pacing")
         }
         sessionFolder = nil; lastError = nil; failedStepID = nil; failureReason = nil
-        takeStarted = false; currentStepID = nil; resumeRequested = false; calibratedViewport = nil
+        takeStarted = false; currentStepID = nil
         narrationLines = []
         providedCredential = nil
-        signInNote = nil
         state = .launching
         runTask = Task { await self.run(spec: spec, profileDirectory: profileDirectory, options: options) }
     }
 
-    /// The only way out of manual control. A failed doneWhen keeps control with the user;
-    /// nothing types credentials or polls page content while the user is signing in.
-    func resume() {
-        guard case .userControl = state else { return }
-        resumeRequested = true
-    }
-
-    /// Safe in every state, including launch, calibration, rehearsal, handover and start-up.
+    /// Safe in every state, including launch, rehearsal, sign-in and start-up.
     /// Closing the host also interrupts a command that is waiting on the page.
     func stop() async {
         guard let task = runTask else { return }
@@ -291,14 +226,11 @@ final class ReplayEngine: ObservableObject {
         var terminal: ReplayState = .finished
         do {
             try Task.checkCancellation()
-            let session = try await browser.launch(BrowserLaunch(profileDirectory: profileDirectory,
-                startURL: spec.startURL, window: spec.window, allowedOrigins: spec.allowedOrigins))
+            _ = try await browser.launch(BrowserLaunch(profileDirectory: profileDirectory,
+                startURL: spec.startURL, window: spec.window, allowedOrigins: spec.allowedOrigins,
+                scale: FrameReplayCapture.scale, pagesDirectory: options.pagesDirectory, preview: options.preview))
             try Task.checkCancellation()
-            state = .calibrating
-            let prepared = try await capture.prepare(browser: browser, session: session, window: spec.window)
-            try Task.checkCancellation()
-            calibratedViewport = prepared.viewport.viewport
-            let firstRecordedStep = spec.steps.prefix { $0.action.isOffCamera }.count
+            let firstRecordedStep = spec.steps.prefix { $0.action.isSignIn }.count
             try await signOut(for: spec)
             try await prepareStart(spec: spec, phase: .rehearsal, options: options, leadingCount: firstRecordedStep)
             for step in spec.steps.dropFirst(firstRecordedStep) {
@@ -308,21 +240,11 @@ final class ReplayEngine: ObservableObject {
             }
 
             state = .preparingTake
-            if options.manualResetBeforeTake {
-                try await handover(reason: .manual, doneWhen: nil, stepID: nil, phase: .reset,
-                                   force: true, navigation: spec.startURL)
-            }
-            // A declared leading handover grants user control before the first site request,
-            // including redirects to external identity providers. Never navigate there first.
             try await signOut(for: spec)
             try await prepareStart(spec: spec, phase: .take, options: options, leadingCount: firstRecordedStep)
             try Task.checkCancellation()
             state = .preparingTake
-            let metrics = try await browser.viewportMetrics()
-            guard metrics == calibratedViewport else {
-                failureReason = "viewportResized"
-                throw ReplayError.recordingInterrupted
-            }
+            let prepared = try await capture.prepare(browser: browser, window: spec.window)
             var request = prepared.request
             request.hidesSystemCursor = true
             request.browserTake = BrowserTakeMetadata(specID: spec.id, revision: spec.revision)
@@ -334,6 +256,7 @@ final class ReplayEngine: ObservableObject {
             startRecorderMonitor()
             log = try ActionLogWriter(folder: sessionFolder)
             state = .recording(stepID: nil)
+            try await browser.play()
             try await speakEdge(.intro, options: options)
             for step in spec.steps.dropFirst(firstRecordedStep) {
                 try Task.checkCancellation()
@@ -350,7 +273,6 @@ final class ReplayEngine: ObservableObject {
                 switch state {
                 case .rehearsing(let id): failedStepID = id
                 case .recording(let id): failedStepID = id
-                case .userControl(let handover): failedStepID = handover.stepID
                 case .needsCredential(let request): failedStepID = request.stepID
                 default: failedStepID = currentStepID
                 }
@@ -423,28 +345,27 @@ final class ReplayEngine: ObservableObject {
     /// rehearsed is what gets filmed. One that only needs to be signed in, its sign-in first and
     /// off camera, keeps the session and signs in only if it has lapsed.
     private func signOut(for spec: DemoSpec) async throws {
-        let shown = spec.steps.drop { $0.action.isOffCamera }.contains { $0.action.isSignIn }
+        let shown = spec.steps.drop { $0.action.isSignIn }.contains { $0.action.isSignIn }
         if shown { try await browser.clearSession() }
     }
 
+    /// Opens the start page. Sign-ins that come first are made there (or wherever it redirects),
+    /// and the take then begins from the start page.
     private func prepareStart(spec: DemoSpec, phase: ReplayPhase, options: ReplayOptions, leadingCount: Int) async throws {
         try Task.checkCancellation()
-        let leading = spec.steps.prefix(leadingCount)
-        // A leading sign-in is made on the start page (or wherever it redirects), and the take then
-        // begins from the start page. A leading handover navigates there itself, under the person's control.
-        let signsInFirst = leading.contains { $0.action.isSignIn }
-        if leadingCount == 0 || signsInFirst {
+        _ = try await browser.perform(.goto(spec.startURL), pacing: .rehearsal)
+        if leadingCount > 0 {
+            for step in spec.steps.prefix(leadingCount) {
+                try Task.checkCancellation()
+                state = phase == .rehearsal ? .rehearsing(stepID: step.id) : .preparingTake
+                try await perform(step, spec: spec, phase: phase, options: options)
+            }
             _ = try await browser.perform(.goto(spec.startURL), pacing: .rehearsal)
         }
-        for (index, step) in leading.enumerated() {
-            try Task.checkCancellation()
-            state = phase == .rehearsal ? .rehearsing(stepID: step.id) : .preparingTake
-            try await perform(step, spec: spec, phase: phase, options: options,
-                              handoverNavigation: index == 0 && !signsInFirst ? spec.startURL : nil)
+        let drawn = spec.steps.flatMap { step -> [String] in
+            if case .draw(let ids, _) = step.action { ids } else { [] }
         }
-        if signsInFirst {
-            _ = try await browser.perform(.goto(spec.startURL), pacing: .rehearsal)
-        }
+        if !drawn.isEmpty { try await browser.stage(shown: spec.shown ?? [], drawn: drawn) }
     }
 
     private func startRecorderMonitor() {
@@ -461,47 +382,35 @@ final class ReplayEngine: ObservableObject {
         }
     }
 
-    private func perform(_ step: DemoStep, spec: DemoSpec, phase: ReplayPhase, options: ReplayOptions,
-                         handoverNavigation: URL? = nil) async throws {
+    private func perform(_ step: DemoStep, spec: DemoSpec, phase: ReplayPhase, options: ReplayOptions) async throws {
         if case .signIn(let doneWhen) = step.action {
             try await signIn(doneWhen: doneWhen, stepID: step.id, phase: phase)
             return
         }
-        if case .handover(let reason, let doneWhen) = step.action {
-            try await handover(reason: reason, doneWhen: doneWhen, stepID: step.id, phase: phase,
-                               force: reason == .login && options.forceLoginHandover, navigation: handoverNavigation)
-            if let expect = step.expect, !(try await browser.check(expect, timeout: 10)) {
-                throw ReplayError.expectationFailed
-            }
-        } else {
-            var line: PlayingLine?
-            if phase == .take {
-                currentStepID = step.id
-                recorder.browserStep(label: step.intent)
-                try append(.stepStart)
-                line = try beginLine(.step(step.id), options: options, stepID: step.id)
-                // The viewer hears what is about to happen, then sees it.
-                if line != nil { try await wait(NarrationTiming.actionLead) }
-            }
-            let outcome = try await browser.perform(try step.action.resolved(parameters: spec.parameters),
-                                                    pacing: phase == .rehearsal ? .rehearsal : options.pacing)
-            try Task.checkCancellation()
-            if phase == .take {
-                if outcome.viewport != calibratedViewport {
-                    failureReason = "viewportResized"
-                    throw ReplayError.recordingInterrupted
-                }
-                if case .fill = step.action { try append(.typed) }
-                if let expect = step.expect, !(try await browser.check(expect, timeout: 10)) {
-                    throw ReplayError.expectationFailed
-                }
-                let rect = outcome.rect.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
-                try append(.stepEnd, rect: rect)
-                try await finish(line, options: options)
-                currentStepID = nil
-            } else if let expect = step.expect, !(try await browser.check(expect, timeout: 10)) {
-                throw ReplayError.expectationFailed
-            }
+        var line: PlayingLine?
+        if phase == .take {
+            currentStepID = step.id
+            recorder.browserStep(label: step.intent)
+            try append(.stepStart)
+            line = try beginLine(.step(step.id), options: options, stepID: step.id)
+            // The viewer hears what is about to happen, then sees it.
+            if line != nil { try await wait(NarrationTiming.actionLead) }
+        }
+        var action = try step.action.resolved(parameters: spec.parameters)
+        // A drawing lasts as long as what is said over it, so the two finish together.
+        let spoken = line.map { $0.clip.duration - NarrationTiming.actionLead } ?? 1.4
+        action = action.lasting(phase == .rehearsal ? 0 : min(20, max(0.8, spoken)))
+        let outcome = try await browser.perform(action, pacing: phase == .rehearsal ? .rehearsal : options.pacing)
+        try Task.checkCancellation()
+        if phase == .take, case .fill = step.action { try append(.typed) }
+        if let expect = step.expect, !(try await browser.check(expect, timeout: 10)) {
+            throw ReplayError.expectationFailed
+        }
+        if phase == .take {
+            let rect = outcome.rect.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+            try append(.stepEnd, rect: rect)
+            try await finish(line, options: options)
+            currentStepID = nil
         }
         try Task.checkCancellation()
     }
@@ -518,7 +427,6 @@ final class ReplayEngine: ObservableObject {
             recorder.pause()
         }
         currentStepID = nil
-        signInNote = nil
 
         let host = try await browser.signInHost()
         var credential = try vault.credential(for: host)
@@ -538,13 +446,12 @@ final class ReplayEngine: ObservableObject {
         if try await browser.check(doneWhen, timeout: 20) {
             if isNew { try vault.save(credential, for: host) }
         } else {
+            // The form gone means the password was taken and something more is wanted, such as a
+            // one-time code; only a form still asking means it was refused.
+            guard (try? await browser.signInHost()) != nil else { throw ReplayError.signInNeedsPerson }
             // Tried once, never in a loop that could lock the account.
             if !isNew { try vault.forget(host: host) }
-            signInNote = isNew
-                ? "That did not sign in, so nothing was saved. Finish signing in yourself, then Resume."
-                : "The saved sign-in did not work and has been forgotten. Finish signing in yourself, then Resume."
-            try await handover(reason: .login, doneWhen: doneWhen, stepID: stepID, phase: phase, force: true)
-            signInNote = nil
+            throw ReplayError.signInFailed(forgotten: !isNew)
         }
         try Task.checkCancellation()
         if wasRecording {
@@ -600,64 +507,6 @@ final class ReplayEngine: ObservableObject {
         try await Task.sleep(for: .seconds(seconds))
     }
 
-    private func handover(reason: HandoverReason, doneWhen: Expectation?, stepID: String?, phase: ReplayPhase,
-                          force: Bool, navigation: URL? = nil) async throws {
-        if navigation == nil, !force, let doneWhen, try await browser.check(doneWhen, timeout: 0) { return }
-        let wasRecording = takeStarted && ownsRecording && recorder.state == .recording
-        if wasRecording {
-            expectedRecorderState = .paused
-            recorder.pause()
-        }
-        currentStepID = nil
-        resumeRequested = false
-        state = .userControl(ReplayHandover(phase: phase, stepID: stepID, reason: reason))
-        try await browser.setUserControl(true)
-        try Task.checkCancellation()
-        var controlReturned = false
-        if let navigation {
-            try await browser.navigateForHandover(to: navigation)
-            try Task.checkCancellation()
-            // Starting on a blank page means doneWhen cannot be checked before navigation.
-            // Try the authenticated shortcut only after granting control and loading the site.
-            if !force, let doneWhen {
-                controlReturned = try await returnControl(doneWhen: doneWhen, timeout: 0)
-            }
-        }
-        while !controlReturned {
-            while !resumeRequested { try await Task.sleep(for: .milliseconds(50)) }
-            try Task.checkCancellation()
-            resumeRequested = false
-            controlReturned = try await returnControl(doneWhen: doneWhen, timeout: 10)
-            if controlReturned { break }
-            state = .userControl(ReplayHandover(phase: phase, stepID: stepID, reason: reason, expectationNotMet: true))
-        }
-        try Task.checkCancellation()
-        if wasRecording {
-            guard ownsRecording, recorder.state == .paused else { throw ReplayError.recordingInterrupted }
-            expectedRecorderState = .recording
-            recorder.resume()
-        }
-        switch phase {
-        case .rehearsal: state = .rehearsing(stepID: stepID ?? "")
-        case .take: state = takeStarted ? .recording(stepID: stepID) : .preparingTake
-        case .reset: state = .preparingTake
-        }
-    }
-
-    /// notReady means the user is still on an external login origin. The host keeps its
-    /// privacy/routing handover active; only another explicit Resume may try to leave it.
-    private func returnControl(doneWhen: Expectation?, timeout: TimeInterval) async throws -> Bool {
-        do { try await browser.setUserControl(false) }
-        catch BrowserHostError.refused("notReady") { return false }
-        try Task.checkCancellation()
-        if let doneWhen, !(try await browser.check(doneWhen, timeout: timeout)) {
-            try await browser.setUserControl(true)
-            try Task.checkCancellation()
-            return false
-        }
-        return true
-    }
-
     private func append(_ kind: ActionLog.Entry.Kind, point: CGPoint? = nil, rect: CGRect? = nil) throws {
         guard ownsRecording, let stepID = currentStepID, let t = recorder.currentSessionTime(), recorder.state == .recording else { return }
         try log?.append(ActionLog.Entry(t: t, stepID: stepID, kind: kind, point: point, rect: rect))
@@ -669,7 +518,6 @@ final class ReplayEngine: ObservableObject {
         // must not cancel the next launch on the same host.
         if state == .launching, case .closed = event { return }
         switch event {
-        case .viewportResized where takeStarted: fail("viewportResized")
         case .navigationRefused: fail("navigationRefused")
         case .closed: fail("browserClosed")
         default: break
@@ -695,10 +543,8 @@ final class ReplayEngine: ObservableObject {
     private var failurePhase: String {
         switch state {
         case .launching: "Launching the browser"
-        case .calibrating: "Viewport calibration"
         case .rehearsing: "Rehearsal"
         case .preparingTake: "Preparing take"
-        case .userControl(let handover): "User control (\(handover.phase.rawValue))"
         case .needsCredential: "Sign-in"
         case .recording: "Recording take"
         case .stopping: "Finalizing recording"
@@ -713,7 +559,6 @@ final class ReplayEngine: ObservableObject {
     private func message(for reason: String) -> String {
         let description: String
         switch reason {
-        case "viewportResized": description = "The browser viewport changed size. Start a new take."
         case "navigationRefused": description = "The browser refused navigation outside the approved origins."
         case "browserClosed": description = "The browser closed before replay finished."
         case "recordingInterrupted": description = replayFailureDescription(ReplayError.recordingInterrupted)

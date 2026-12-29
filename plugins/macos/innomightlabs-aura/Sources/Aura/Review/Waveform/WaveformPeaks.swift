@@ -21,6 +21,24 @@ struct WaveformPeaks: Equatable, Sendable {
     let rms: [Float]
     let coverage: [Bool]
 
+    /// Several files' peaks on one lane's timeline, each at its offset; silent between them.
+    static func placed(_ parts: [(peaks: WaveformPeaks, offset: TimeInterval)], duration: TimeInterval) -> WaveformPeaks {
+        let rate = parts.first?.peaks.bucketsPerSecond ?? defaultBucketsPerSecond
+        let count = max(0, Int((duration * Double(rate)).rounded(.up)))
+        var minima = [Float](repeating: 0, count: count), maxima = minima, rms = minima
+        var coverage = [Bool](repeating: false, count: count)
+        for part in parts where part.peaks.bucketsPerSecond == rate {
+            let start = Int((part.offset * Double(rate)).rounded())
+            for index in 0..<part.peaks.bucketCount where (0..<count).contains(start + index) {
+                minima[start + index] = part.peaks.minima[index]
+                maxima[start + index] = part.peaks.maxima[index]
+                rms[start + index] = part.peaks.rms[index]
+                coverage[start + index] = part.peaks.coverage[index]
+            }
+        }
+        return WaveformPeaks(bucketsPerSecond: rate, minima: minima, maxima: maxima, rms: rms, coverage: coverage)
+    }
+
     var bucketCount: Int { maxima.count }
     var duration: TimeInterval {
         bucketsPerSecond > 0 ? Double(bucketCount) / Double(bucketsPerSecond) : 0

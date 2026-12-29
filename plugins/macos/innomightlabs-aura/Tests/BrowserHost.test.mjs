@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once, EventEmitter } from 'node:events';
-import { BrowserHost, CALIBRATION_URL, navigationAllowed, origin, resolveTarget,
+import { BrowserHost, navigationAllowed, origin, resolveTarget,
   inputIdentity, installDocumentGuard, sensitiveInput, quietPreferences, secureForSignIn, validateCandidate, validateLaunch, whenSettled, validatePacing } from '../Sources/Aura/Resources/aura-browser-host.mjs';
 
 const allowed = new Set(['https://example.com']);
@@ -20,13 +20,11 @@ test('HTTP(S) URLs, canonical origins, credentials and launch bounds', () => {
     { ...launch(), window: { width: 1000000, height: 900 } } ]) assert.throws(() => validateLaunch(bad));
 });
 
-test('handover lifts origins only for HTTP(S); data exception is exact and opt-in', () => {
-  assert.equal(navigationAllowed('https://evil.com', allowed, false), false);
-  assert.equal(navigationAllowed('https://login.example.org', allowed, true), true);
+test('a page keeps to the allowed sites; only what it frames may come from elsewhere on the web', () => {
+  assert.equal(navigationAllowed('https://evil.com', allowed), false);
+  assert.equal(navigationAllowed('https://evil.com', allowed, true), true);
   assert.equal(navigationAllowed('file:///etc/passwd', allowed, true), false);
-  assert.equal(navigationAllowed(CALIBRATION_URL, allowed, false), false);
-  assert.equal(navigationAllowed(CALIBRATION_URL, allowed, false, CALIBRATION_URL), true);
-  assert.equal(navigationAllowed('data:text/html,other', allowed, false, CALIBRATION_URL), false);
+  assert.equal(navigationAllowed('data:text/html,other', allowed), false);
 });
 
 test('credential entry is denied across input types, autocomplete and accessible identity', () => {
@@ -69,56 +67,6 @@ test('ambiguity fails immediately despite hintRect and unique fallback', async (
   await assert.rejects(resolveTarget(fakePage({ Frame: 1 }, true), { candidates: [{ text: 'Frame' }] }), { code: 'framesUnsupported' });
 });
 
-test('premature Resume preserves user control, popups and host and can be retried', async () => {
-  const events = [], host = new BrowserHost(e => events.push(e));
-  let currentURL = 'https://login.example.org', popupClosed = false;
-  const popup = { close: async () => { popupClosed = true; } };
-  host.context = { pages: () => [host.page, popup] };
-  host.page = { isClosed: () => false, url: () => currentURL };
-  host.allowed = allowed;
-  await host.setUserControl(true);
-  host.event({ event: 'navigated', url: 'secret' });
-  assert.deepEqual(events, []);
-  await assert.rejects(host.perform({ action: 'wait', seconds: 0 }, { moveSeconds: 0, steps: 1, typeDelayMs: 0 }), { code: 'userControl' });
-  await assert.rejects(host.snapshot(), { code: 'userControl' });
-  host.calibrating = true; // Calibration's data-URL exception must not bypass resume's origin guard.
-  await assert.rejects(host.setUserControl(false), { code: 'notReady' });
-  assert.equal(host.userControl, true); assert.equal(popupClosed, false);
-  currentURL = 'https://example.com';
-  await host.setUserControl(false);
-  assert.equal(host.userControl, false); assert.equal(popupClosed, true);
-});
-
-test('handover navigation is narrowly granted, validates the initial URL, and retains user control', async () => {
-  const events = [], visits = [], host = new BrowserHost(event => events.push(event));
-  host.allowed = allowed; host.calibrating = true;
-  host.page = { isClosed: () => false, goto: async (url, options) => {
-    visits.push(url); assert.equal(options.waitUntil, 'domcontentloaded');
-    host.event({ event: 'navigated', url: 'https://idp.example/redirect' });
-  } };
-  await assert.rejects(host.command({ cmd: 'navigateForHandover', url: 'https://example.com/start' }), { code: 'userControlRequired' });
-  host.userControl = true;
-  for (const url of ['file:///tmp/fixture', 'data:text/html,fixture', 'https://user:credential@example.com']) {
-    await assert.rejects(host.navigateForHandover(url), { code: 'invalidURL' });
-  }
-  await assert.rejects(host.navigateForHandover('https://idp.example/start'), { code: 'originRefused' });
-  assert.deepEqual(visits, []); assert.equal(host.calibrating, true);
-  await host.command({ cmd: 'navigateForHandover', url: 'https://example.com/start' });
-  assert.deepEqual(visits, ['https://example.com/start']);
-  assert.equal(host.calibrating, false); assert.equal(host.userControl, true); assert.deepEqual(events, []);
-  for (const action of ['goto', 'click', 'fill', 'press', 'scroll', 'wait']) {
-    await assert.rejects(host.perform({ action }, { moveSeconds: 0, steps: 1, typeDelayMs: 0 }), { code: 'userControl' });
-  }
-});
-
-test('handover is not an action; goto cannot use calibration exception', async () => {
-  const host = new BrowserHost(); host.allowed = allowed;
-  host.page = { isClosed: () => false, url: () => 'https://example.com' };
-  const pacing = { moveSeconds: 0, steps: 1, typeDelayMs: 0 };
-  await assert.rejects(host.perform({ action: 'handover', reason: 'login' }, pacing), { code: 'explicitUserControlRequired' });
-  await assert.rejects(host.perform({ action: 'goto', url: CALIBRATION_URL }, pacing), { code: 'originRefused' });
-});
-
 test('sensitive fill is rejected before any click or value entry', async () => {
   const host = new BrowserHost(); host.allowed = allowed;
   const field = { count: async () => 1, evaluate: async fn => fn.toString().includes('tagName') ? false : { type: 'password' } };
@@ -126,32 +74,6 @@ test('sensitive fill is rejected before any click or value entry', async () => {
   host.moveClick = async () => assert.fail('must not click');
   await assert.rejects(host.perform({ action: 'fill', target: { candidates: [{ text: 'Secret' }] }, value: { literal: 'do-not-log-me' } },
     { moveSeconds: 0, steps: 1, typeDelayMs: 0 }), { code: 'sensitiveInput' });
-});
-
-test('calibration exposes CSS metrics and ordered 32px inset markers matching its HTML', async () => {
-  const host = new BrowserHost(); host.allowed = allowed;
-  let visited, painted = false;
-  host.page = { isClosed: () => false, url: () => 'about:blank', goto: async url => { visited = url; },
-    evaluate: async fn => {
-      const previous = globalThis.requestAnimationFrame;
-      let frames = 0;
-      globalThis.requestAnimationFrame = callback => setTimeout(() => { frames++; callback(); }, 0);
-      try { await fn(); painted = frames >= 2; } finally { globalThis.requestAnimationFrame = previous; }
-    } };
-  host.metrics = async () => ({ width: 800, height: 600, devicePixelRatio: 2 });
-  const result = await host.calibration();
-  assert.equal(visited, CALIBRATION_URL); assert.equal(painted, true);
-  assert.equal(result.viewport.devicePixelRatio, 2);
-  assert.deepEqual(result.markers.map(m => m.rect), [
-    { x: 32, y: 32, width: 16, height: 16 }, { x: 752, y: 32, width: 16, height: 16 },
-    { x: 32, y: 552, width: 16, height: 16 }, { x: 752, y: 552, width: 16, height: 16 },
-  ]);
-  const html = decodeURIComponent(CALIBRATION_URL.split(',')[1]);
-  assert.ok(html.includes('width:16px;height:16px'));
-  for (const [i, marker] of result.markers.entries()) {
-    assert.ok(html.includes(`${i % 2 ? 'right' : 'left'}:32px;${i < 2 ? 'top' : 'bottom'}:32px;background:rgb(${marker.color})`));
-  }
-  assert.equal(new Set(result.markers.map(m => m.color.join(','))).size, 4);
 });
 
 test('successful actions report geometry, pointer events and paced non-sensitive typing', async () => {
@@ -176,7 +98,6 @@ test('successful actions report geometry, pointer events and paced non-sensitive
     keyboard: { press: async key => operations.push(key) },
     goto: async url => operations.push(url), evaluate: async (_, arg) => operations.push(arg),
   };
-  host.metrics = async () => ({ width: 800, height: 600, devicePixelRatio: 2 });
   const pacing = { moveSeconds: 0, steps: 3, typeDelayMs: 0 };
   const target = { candidates: [{ text: 'Website' }] };
   const outcome = await host.perform({ action: 'click', target }, pacing);
@@ -189,7 +110,8 @@ test('successful actions report geometry, pointer events and paced non-sensitive
   await host.perform({ action: 'scroll', to: { x: 0, y: 600 } }, pacing);
   await host.perform({ action: 'goto', url: 'https://example.com/next' }, pacing);
   await host.perform({ action: 'wait', seconds: 0 }, pacing);
-  assert.deepEqual(operations.slice(-3), ['Enter', { x: 0, y: 600 }, 'https://example.com/next']);
+  assert.deepEqual(operations.slice(-3),
+    ['Enter', { to: { x: 0, y: 600 }, ownScroller: false, duration: 0 }, 'https://example.com/next']);
   await assert.rejects(host.perform({ action: 'press', key: 'ControlOrMeta+V' }, pacing), { code: 'invalidKey' });
 });
 

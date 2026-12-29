@@ -175,7 +175,8 @@ extension ReviewViewModel {
 
     /// Finds a clear stretch of the user's own speech and cuts it out for the model.
     private func prepareVoice(for request: SpeechRequest) async throws -> VoiceSample {
-        guard let transcript, let microphone = probes.first(where: { $0.kind == .microphone }),
+        let microphones = probes.filter { $0.kind == .microphone }
+        guard let transcript, !microphones.isEmpty,
               let document = store?.document
         else { throw SpeechPreparationError.noTranscript }
 
@@ -184,9 +185,19 @@ extension ReviewViewModel {
         let unusable = (document.cuts.map(\.span) + document.speechReplacements.map(\.span) + [request.span])
             .map { TimeSpan(start: $0.start - offset, end: $0.end - offset) }
 
-        guard let reference = VoiceReferencePicker.pick(words: transcript.allWords, avoiding: unusable) else {
-            throw SpeechPreparationError.noUsableVoice
-        }
+        // A recording made of several clips has several microphone files; the words of each are
+        // looked for in its own, on its own clock.
+        let picked = microphones.lazy.compactMap { microphone -> (SourceTrackProbe, VoiceReference)? in
+            let start = Timeline.seconds(microphone.alignmentCorrection)
+            let end = start + Timeline.seconds(microphone.duration)
+            let shift = offset - start
+            let words = transcript.allWords
+                .filter { $0.start + offset >= start && $0.end + offset <= end }
+                .map { Transcript.Word(id: $0.id, start: $0.start + shift, end: $0.end + shift, text: $0.text) }
+            let taken = unusable.map { TimeSpan(start: $0.start + shift, end: $0.end + shift) }
+            return VoiceReferencePicker.pick(words: words, avoiding: taken).map { (microphone, $0) }
+        }.first
+        guard let (microphone, reference) = picked else { throw SpeechPreparationError.noUsableVoice }
 
         // The cleaned copy when Studio Sound is on, since the model copies the noise it hears.
         let source = microphone.playing(studioSound: document.settings(for: .microphone).studioSound).url

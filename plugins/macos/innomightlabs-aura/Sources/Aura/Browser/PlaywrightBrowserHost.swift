@@ -18,7 +18,6 @@ actor PlaywrightBrowserHost: BrowserExploring {
     private var buffer = Data()
     private var nextID = 0
     private var pending: (id: Int, continuation: CheckedContinuation<Data, Error>)?
-    private var userControl = false
     private var generation = UUID()
 
     init(nodeURL: URL, scriptURL: URL, workingDirectory: URL, browserURL: URL) {
@@ -48,6 +47,9 @@ actor PlaywrightBrowserHost: BrowserExploring {
         request.profileDir = configuration.profileDirectory.path
         request.startURL = configuration.startURL; request.window = configuration.window
         request.allowedOrigins = configuration.allowedOrigins; request.openWeb = configuration.openWeb
+        request.scale = configuration.scale
+        request.pagesDir = configuration.pagesDirectory?.path
+        request.preview = configuration.preview?.path
         do {
             let response: LaunchResponse = try await send(request, timeout: 40)
             guard response.chromePid > 0 else { throw BrowserHostError.invalidResponse }
@@ -56,8 +58,6 @@ actor PlaywrightBrowserHost: BrowserExploring {
     }
 
     func perform(_ action: DemoAction, pacing: ActionPacing) async throws -> ActionOutcome {
-        guard !userControl else { throw BrowserHostError.refused("userControl") }
-        if case .handover = action { throw BrowserHostError.refused("explicitUserControlRequired") }
         var request = Request(cmd: "perform"); request.action = action; request.pacing = pacing
         return try await send(request, timeout: 140)
     }
@@ -69,19 +69,25 @@ actor PlaywrightBrowserHost: BrowserExploring {
         return response.satisfied
     }
 
-    func setUserControl(_ enabled: Bool) async throws {
-        // Suppress late queued content events immediately on entry, not only after the response.
-        if enabled { userControl = true }
-        var request = Request(cmd: "setUserControl"); request.enabled = enabled
-        do {
-            let _: EmptyResponse = try await send(request, timeout: 15)
-            userControl = enabled
-        } catch {
-            // ReplayEngine stays in UserControl and offers Resume again after login completes.
-            if !enabled, error as? BrowserHostError == .refused("notReady") { throw error }
-            stop(error: error)
-            throw error
-        }
+    func startFrames(into directory: URL) async throws {
+        var request = Request(cmd: "startFrames")
+        request.dir = directory.path
+        let _: EmptyResponse = try await send(request, timeout: 20)
+    }
+
+    func play() async throws {
+        let _: EmptyResponse = try await send(Request(cmd: "play"), timeout: 15)
+    }
+
+    func stage(shown: [String], drawn: [String]) async throws {
+        var request = Request(cmd: "stage")
+        request.shown = shown
+        request.drawn = drawn
+        let _: EmptyResponse = try await send(request, timeout: 30)
+    }
+
+    func drawing() async throws -> PageDrawing {
+        try await send(Request(cmd: "drawing"), timeout: 30)
     }
 
     func signInHost() async throws -> String {
@@ -99,27 +105,6 @@ actor PlaywrightBrowserHost: BrowserExploring {
 
     func clearSession() async throws {
         let _: EmptyResponse = try await send(Request(cmd: "clearSession"), timeout: 20)
-    }
-
-    func navigateForHandover(to url: URL) async throws {
-        guard userControl else { throw BrowserHostError.refused("userControlRequired") }
-        _ = try DemoSpec.origin(of: url)
-        var request = Request(cmd: "navigateForHandover"); request.url = url
-        let _: EmptyResponse = try await send(request, timeout: 30)
-    }
-
-    func viewportMetrics() async throws -> BrowserViewportMetrics {
-        try await send(Request(cmd: "viewportMetrics"), timeout: 15)
-    }
-
-    func showCalibrationPage() async throws -> BrowserCalibration {
-        try await send(Request(cmd: "showCalibrationPage"), timeout: 30)
-    }
-
-    func snapshot() async throws -> String {
-        guard !userControl else { throw BrowserHostError.refused("userControl") }
-        let response: SnapshotResponse = try await send(Request(cmd: "snapshot"), timeout: 15)
-        return response.snapshot
     }
 
     func inspect() async throws -> PageInspection {
@@ -218,8 +203,8 @@ actor PlaywrightBrowserHost: BrowserExploring {
             guard line.count <= DemoSpec.maximumBytes else { stop(error: BrowserHostError.invalidResponse); return }
             do {
                 let message = try JSONDecoder().decode(Message.self, from: line)
-                if let event = message.event {
-                    if !userControl || event == "closed" { try publish(message) }
+                if message.event != nil {
+                    try publish(message)
                 } else {
                     guard let pending, message.id == pending.id, let ok = message.ok else { throw BrowserHostError.invalidResponse }
                     self.pending = nil; timeoutTask?.cancel(); timeoutTask = nil
@@ -248,9 +233,6 @@ actor PlaywrightBrowserHost: BrowserExploring {
         case "navigated", "navigationRefused":
             guard let raw = message.url, let url = URL(string: raw) else { throw BrowserHostError.invalidResponse }
             event = message.event == "navigated" ? .navigated(url, clean: message.clean ?? false) : .navigationRefused(url)
-        case "viewportResized":
-            guard let width = message.width, let height = message.height, width > 0, height > 0 else { throw BrowserHostError.invalidResponse }
-            event = .viewportResized(CGSize(width: width, height: height))
         case "closed": event = .closed(reason: "Browser closed")
         default: throw BrowserHostError.invalidResponse
         }
@@ -265,7 +247,7 @@ actor PlaywrightBrowserHost: BrowserExploring {
         output?.readabilityHandler = nil
         try? input?.close(); input = nil
         try? output?.close(); output = nil
-        buffer.removeAll(); userControl = false
+        buffer.removeAll()
         let waiting = pending; pending = nil
         waiting?.continuation.resume(throwing: error)
         if let child, child.isRunning { Self.terminate(child) }
@@ -313,20 +295,24 @@ actor PlaywrightBrowserHost: BrowserExploring {
         var window: WindowSize? = nil
         var allowedOrigins: [String]? = nil
         var openWeb: Bool? = nil
+        var scale: Double? = nil
+        var dir: String? = nil
+        var pagesDir: String? = nil
+        var preview: String? = nil
+        var shown: [String]? = nil
+        var drawn: [String]? = nil
         var action: DemoAction? = nil
         var pacing: ActionPacing? = nil
         var expectation: Expectation? = nil
         var timeout: Double? = nil
-        var enabled: Bool? = nil
     }
     private struct Message: Decodable {
         var id: Int?; var ok: Bool?; var error: String?; var event: String?
-        var x: Double?; var y: Double?; var url: String?; var width: Double?; var height: Double?
+        var x: Double?; var y: Double?; var url: String?
         var clean: Bool?
     }
     private struct ScreenshotResponse: Decodable { let jpeg: String }
     private struct LaunchResponse: Decodable { var chromePid: Int32 }
     private struct CheckResponse: Decodable { var satisfied: Bool }
-    private struct SnapshotResponse: Decodable { var snapshot: String }
     private struct EmptyResponse: Decodable {}
 }

@@ -158,6 +158,10 @@ extension EditDocumentStore {
 
 extension ReviewViewModel {
     static func loadCursorPath(from folder: SessionFolder) -> CursorPath? {
+        // A joined timeline carries its takes' paths already placed.
+        if let data = try? Data(contentsOf: folder.cursorURL), let joined = try? JSONDecoder().decode(CursorPath.self, from: data) {
+            return joined
+        }
         guard let viewport = try? JSONDecoder().decode(BrowserViewportMetadata.self, from: Data(contentsOf: folder.viewportURL)),
               let log = try? JSONDecoder().decode(ActionLog.self, from: Data(contentsOf: folder.actionLogURL)) else { return nil }
         // A click ripples when its step asks for it, which is what the editor's toggle writes.

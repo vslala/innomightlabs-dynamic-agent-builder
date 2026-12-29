@@ -1,24 +1,23 @@
 import Foundation
 import CoreGraphics
 
-/// ReplayEngine owns rehearsal, recording state and handover; this boundary only drives Chrome.
+/// ReplayEngine owns rehearsal and recording state; this boundary only drives Chrome.
 protocol BrowserDriving: Sendable {
     func launch(_ configuration: BrowserLaunch) async throws -> BrowserSession
     func perform(_ action: DemoAction, pacing: ActionPacing) async throws -> ActionOutcome
     func check(_ expectation: Expectation, timeout: TimeInterval) async throws -> Bool
-    func setUserControl(_ enabled: Bool) async throws
-    /// Starts sign-in from an allowlisted URL only while the user owns control; redirects may reach an IdP.
-    func navigateForHandover(to url: URL) async throws
-    func viewportMetrics() async throws -> BrowserViewportMetrics
-    func showCalibrationPage() async throws -> BrowserCalibration
+    /// Writes every new picture of the page into `directory`, as numbered JPEG files.
+    func startFrames(into directory: URL) async throws
+    /// Lets a written page's animations run, once filming has started.
+    func play() async throws
+    /// Hides what a written page's scene will draw, keeping `shown` on screen. Fails on an unknown name.
+    func stage(shown: [String], drawn: [String]) async throws
     /// Waits for a login form and returns the host it is on, which must be https.
     func signInHost() async throws -> String
     /// Fills and submits that form, refusing if the page has moved off `host`.
     func signIn(_ credential: Credential, host: String) async throws
     /// Forgets cookies and site storage, so a take starts signed out and shows signing in.
     func clearSession() async throws
-    /// A value-free semantic inventory. Unavailable during user control.
-    func snapshot() async throws -> String
     func close() async
     var events: AsyncStream<BrowserEvent> { get }
 }
@@ -30,6 +29,13 @@ struct BrowserLaunch: Codable, Equatable, Sendable {
     var allowedOrigins: [String]
     /// While an agent explores, any secure site may be visited. A take keeps to `allowedOrigins`.
     var openWeb = false
+    /// Set for a take: the browser runs hidden and draws this many pixels per point. Unset, its
+    /// window is on screen for the person to watch.
+    var scale: Double? = nil
+    /// The folder of pages the agent wrote, served to this browser only.
+    var pagesDirectory: URL? = nil
+    /// Where a small picture of what the browser shows is kept up to date.
+    var preview: URL? = nil
 }
 
 struct BrowserSession: Codable, Equatable, Sendable {
@@ -49,22 +55,9 @@ struct BrowserViewportMetrics: Codable, Equatable, Sendable {
     var devicePixelRatio: Double
 }
 
-struct BrowserCalibrationMarker: Codable, Equatable, Sendable {
-    var rect: BrowserRect
-    /// RGB bytes, in top-left, top-right, bottom-left, bottom-right order.
-    var color: [UInt8]
-}
-
-struct BrowserCalibration: Codable, Equatable, Sendable {
-    var viewport: BrowserViewportMetrics
-    var background: [UInt8]
-    var markers: [BrowserCalibrationMarker]
-}
-
 struct ActionOutcome: Codable, Equatable, Sendable {
     var rect: BrowserRect? = nil
     var matched: String? = nil
-    var viewport: BrowserViewportMetrics
 }
 
 enum BrowserEvent: Equatable, Sendable {
@@ -75,7 +68,6 @@ enum BrowserEvent: Equatable, Sendable {
     /// expected on replay.
     case navigated(URL, clean: Bool)
     case navigationRefused(URL)
-    case viewportResized(CGSize)
     case closed(reason: String)
 }
 
@@ -98,8 +90,15 @@ enum BrowserHostError: Error, LocalizedError, Equatable {
 
 /// The browser an agent explores with: it can also be looked at.
 protocol BrowserExploring: BrowserDriving {
+    /// The parts of the written page that is open, and what is wrong with how they are laid out.
+    func drawing() async throws -> PageDrawing
     func inspect() async throws -> PageInspection
     func screenshot() async throws -> Data
+}
+
+struct PageDrawing: Codable, Equatable, Sendable {
+    var ids: [String]
+    var problems: [String]
 }
 
 /// What is on a page, for the agent. Field values are never in it.

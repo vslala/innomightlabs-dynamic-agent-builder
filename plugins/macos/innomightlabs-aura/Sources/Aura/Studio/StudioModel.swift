@@ -43,7 +43,10 @@ final class StudioModel: ObservableObject {
                 return StudioToolbox(
                     project: current, store: store,
                     producer: VideoProducer(engine: engine, recorder: recorder, vault: vault), vault: vault,
-                    explorer: BrowserExplorer(profile: profile) { try engine.browser() }, takes: takes
+                    explorer: BrowserExplorer(
+                        profile: profile, pages: store.pagesFolder(project.id), preview: store.liveView(project.id)
+                    ) { try engine.browser() },
+                    takes: takes
                 )
             },
             changed: { [weak self] changed in

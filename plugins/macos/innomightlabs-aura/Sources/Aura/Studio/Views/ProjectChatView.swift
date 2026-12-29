@@ -7,6 +7,7 @@ struct ProjectChatView: View {
 
     @State private var draft = ""
     @State private var title = ""
+    @State private var choosingFiles = false
     @FocusState private var composing: Bool
 
     var body: some View {
@@ -17,6 +18,13 @@ struct ProjectChatView: View {
             transcript
             pending
             composer
+        }
+        .dropDestination(for: URL.self) { files, _ in
+            session.attach(files)
+            return true
+        }
+        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let files) = result { session.attach(files) }
         }
         .onAppear {
             title = session.project.title
@@ -45,7 +53,18 @@ struct ProjectChatView: View {
                 LazyVStack(alignment: .leading, spacing: AuraTheme.Space.md) {
                     if session.items.isEmpty { intro }
                     ForEach(session.items) { item in
-                        ChatRow(item: item).id(item.id)
+                        Group {
+                            if case .questions(let asked) = item.content {
+                                QuestionCard(
+                                    asked: asked,
+                                    draft: Binding(get: { session.drafts[item.id] ?? [:] }, set: { session.drafts[item.id] = $0 }),
+                                    isWaiting: session.isWorking
+                                ) { session.answerQuestions(item.id, $0) }
+                            } else {
+                                ChatRow(item: item)
+                            }
+                        }
+                        .id(item.id)
                     }
                     if session.isWorking {
                         HStack(spacing: AuraTheme.Space.sm) {
@@ -71,7 +90,8 @@ struct ProjectChatView: View {
             Text("What should the video show?").font(.system(size: 22, weight: .semibold))
             Text("""
             Name a website and what matters about it. For example: “Make a one minute tour of \
-            innomightlabs.com. Sign in and show agents, automations and leads.”
+            innomightlabs.com. Sign in and show agents, automations and leads.” Attach PDFs or documents \
+            with the paperclip, or drag them here.
             """)
             .foregroundStyle(AuraTheme.textSecondary)
         }
@@ -89,6 +109,7 @@ struct ProjectChatView: View {
             case .takeOver(let reason, let resume):
                 CardFrame {
                     Text(reason).fixedSize(horizontal: false, vertical: true)
+                    Text("Finish it in the browser window, then continue.").foregroundStyle(AuraTheme.textSecondary)
                     Button("Continue", action: resume).buttonStyle(.borderedProminent)
                 }
             case nil:
@@ -100,7 +121,35 @@ struct ProjectChatView: View {
     }
 
     private var composer: some View {
+        VStack(alignment: .leading, spacing: AuraTheme.Space.xs) {
+            if !session.attaching.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(session.attaching, id: \.self) { name in
+                            FileChip(name: name) { session.removeAttachment(name) }
+                        }
+                    }
+                }
+            }
+            if let problem = session.attachProblem {
+                Text(problem).font(.system(size: 12)).foregroundStyle(.orange)
+            }
+            messageBar
+        }
+        .frame(maxWidth: 860)
+        .padding(AuraTheme.Space.md)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var messageBar: some View {
         HStack(alignment: .bottom, spacing: AuraTheme.Space.sm) {
+            Button { choosingFiles = true } label: {
+                Image(systemName: "paperclip").font(.system(size: 18)).frame(width: 30, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Attach PDFs and documents")
+            .accessibilityLabel("Attach files")
             TextField("Describe the video, or ask for a change", text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...8)
@@ -120,19 +169,38 @@ struct ProjectChatView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(AuraTheme.accent)
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && session.attaching.isEmpty)
                 .accessibilityLabel("Send")
             }
         }
-        .frame(maxWidth: 860)
-        .padding(AuraTheme.Space.md)
-        .frame(maxWidth: .infinity)
     }
 
     private func send() {
         guard !session.isWorking else { return }
         session.send(draft)
         draft = ""
+    }
+}
+
+/// A file in the conversation, or waiting to be sent.
+private struct FileChip: View {
+    let name: String
+    var remove: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "doc.fill").foregroundStyle(AuraTheme.textSecondary)
+            Text(name).lineLimit(1).truncationMode(.middle)
+            if let remove {
+                Button(action: remove) { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(name)")
+            }
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, AuraTheme.Space.sm)
+        .padding(.vertical, 6)
+        .background(AuraTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: AuraTheme.Radius.md))
     }
 }
 
@@ -148,10 +216,19 @@ private struct ChatRow: View {
                 .background(AuraTheme.accentFill(), in: RoundedRectangle(cornerRadius: AuraTheme.Radius.lg))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         case .agent(let text):
-            Text((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-                 ?? AttributedString(text))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            MarkdownText(markdown: text)
+        case .thought(let text):
+            MarkdownText(markdown: text)
+                .font(.system(size: 12))
+                .foregroundStyle(AuraTheme.textTertiary)
+        case .attached(let files):
+            VStack(alignment: .trailing, spacing: 4) {
+                ForEach(files, id: \.self) { FileChip(name: $0) }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        // Drawn by the transcript, which can send the answers.
+        case .questions:
+            EmptyView()
         case .notice(let text):
             Label(text, systemImage: "exclamationmark.circle")
                 .font(.system(size: 12))

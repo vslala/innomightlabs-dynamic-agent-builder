@@ -92,6 +92,12 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
         /// and clips need not be in ascending source order — and a union would paper over
         /// the holes, which is exactly what this bookkeeping exists to prevent.
         let covered: [CMTimeRange]
+        /// Which file each covered range came from: clips on one track can differ in size.
+        let sources: [(range: CMTimeRange, probe: SourceTrackProbe)]
+
+        func probe(at time: CMTime) -> SourceTrackProbe? {
+            sources.first { $0.range.containsTime(time) }?.probe ?? layer.probe
+        }
 
         func covers(_ timeRange: CMTimeRange) -> Bool {
             covered.contains { $0.intersection(timeRange).duration > .zero }
@@ -118,7 +124,7 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
         // here would be a second, silent source of truth.
         track.preferredTransform = .identity
 
-        guard let covered = await insertClips(
+        guard let sources = await insertClips(
             of: layer.segments,
             into: track,
             timeline: timeline
@@ -129,7 +135,7 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
             return nil
         }
 
-        return InsertedVideoLayer(layer: layer, trackID: track.trackID, covered: covered)
+        return InsertedVideoLayer(layer: layer, trackID: track.trackID, covered: sources.map(\.range), sources: sources)
     }
 
     private func insertAudio(
@@ -163,8 +169,8 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
         of segments: [PlacedSegment],
         into track: AVMutableCompositionTrack,
         timeline: ResolvedTimeline
-    ) async -> [CMTimeRange]? {
-        var covered: [CMTimeRange] = []
+    ) async -> [(range: CMTimeRange, probe: SourceTrackProbe)]? {
+        var covered: [(range: CMTimeRange, probe: SourceTrackProbe)] = []
         for segment in segments {
             guard let segmentCovered = await insertClips(
                 of: segment.probe,
@@ -172,7 +178,7 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
                 into: track,
                 timeline: timeline
             ) else { continue }
-            covered.append(contentsOf: segmentCovered)
+            covered.append(contentsOf: segmentCovered.map { ($0, segment.probe) })
         }
         return covered.isEmpty ? nil : covered
     }
@@ -510,9 +516,10 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
             layerInstruction.trackID = inserted.trackID
 
             let destination = state.rect.scaled(to: renderSize)
+            let source = inserted.probe(at: timeRange.start)
             let transform = PiPGeometry.transform(
-                displaySize: inserted.layer.probe?.displaySize ?? renderSize,
-                preferredTransform: inserted.layer.probe?.preferredTransform ?? .identity,
+                displaySize: source?.displaySize ?? renderSize,
+                preferredTransform: source?.preferredTransform ?? .identity,
                 destination: destination
             )
 

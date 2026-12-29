@@ -25,6 +25,7 @@ struct SceneScript: Codable, Equatable, Sendable {
         var highlight: Bool?
         var expect_url: String?
         var done_when: Expectation?
+        var ids: [String]?
     }
 
     /// Stable, lowercase: names the scene's folder and is how tools refer to it.
@@ -34,11 +35,14 @@ struct SceneScript: Codable, Equatable, Sendable {
     var intro: String?
     var outro: String?
     var steps: [Step]
+    /// Parts of a written page already drawn when the scene begins.
+    var shown: [String]?
 
-    static let window = WindowSize(width: 1440, height: 900)
-    private static let fields: Set<String> = ["scene", "name", "start_url", "intro", "outro", "steps"]
+    /// 16:9, so a take fills a 4K frame.
+    static let window = WindowSize(width: 1440, height: 810)
+    private static let fields: Set<String> = ["scene", "name", "start_url", "intro", "outro", "steps", "shown"]
     private static let stepFields: Set<String> = [
-        "action", "target", "url", "text", "key", "y", "seconds", "say", "zoom", "highlight", "expect_url", "done_when",
+        "action", "target", "url", "text", "key", "y", "seconds", "say", "zoom", "highlight", "expect_url", "done_when", "ids",
     ]
 
     /// Decodes strictly: a misspelt field is reported, not silently dropped.
@@ -69,8 +73,8 @@ struct SceneScript: Codable, Equatable, Sendable {
         let startOrigin = try DemoSpec.origin(of: start_url)
         let spec = DemoSpec(
             id: id, title: name, startURL: start_url,
-            allowedOrigins: Array(Set(origins + [startOrigin])).sorted(),
-            window: Self.window, intro: intro, outro: outro,
+            allowedOrigins: Array(Set(origins + [startOrigin, Pages.origin])).sorted(),
+            window: Self.window, intro: intro, outro: outro, shown: shown,
             steps: try steps.enumerated().map { try demoStep($0.element, number: $0.offset + 1) }
         )
         do {
@@ -108,6 +112,8 @@ struct SceneScript: Codable, Equatable, Sendable {
         case "wait": "Hold for \(step.seconds ?? 0) s"
         case "goto": "Go to \(step.url?.absoluteString ?? "")"
         case "sign_in": "Sign in (not filmed)"
+        case "draw": "Draw \((step.ids ?? []).joined(separator: ", "))\(step.zoom == true ? " (zoom in)" : "")"
+        case "trace": "Trace \((step.ids ?? []).joined(separator: ", "))"
         default: step.action
         }
     }
@@ -126,6 +132,8 @@ struct SceneScript: Codable, Equatable, Sendable {
         case "scroll": action = .scroll(to: ScrollPosition(x: 0, y: try need(step.y, "y")))
         case "wait": action = .wait(seconds: try need(step.seconds, "seconds"))
         case "goto": action = .goto(try need(step.url, "a url"))
+        case "draw": action = .draw(ids: try need(step.ids, "ids"))
+        case "trace": action = .trace(ids: try need(step.ids, "ids"))
         case "sign_in":
             guard step.say == nil else {
                 throw StoryboardError.invalid("Step \(number): signing in is not filmed, so put its line on the step before or after.")
@@ -138,7 +146,7 @@ struct SceneScript: Codable, Equatable, Sendable {
             id: "s\(number)", action: action, intent: step.say ?? "\(step.action) step \(number)",
             expect: step.expect_url.map { Expectation(url: $0) },
             narration: step.say,
-            zoom: step.zoom == true && target != nil ? .target : .none,
+            zoom: step.zoom == true && (target != nil || !action.drawingIDs.isEmpty) ? .target : .none,
             emphasis: step.action == "click" && step.highlight != false ? .ripple : .none
         )
     }

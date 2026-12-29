@@ -18,8 +18,16 @@ enum VideoStitcher {
         }
     }
 
-    /// The scenes end to end, and how long each runs.
-    static func composition(_ files: [URL]) async throws -> (AVMutableComposition, durations: [CMTime]) {
+    struct Joined {
+        let composition: AVMutableComposition
+        /// How long each scene runs.
+        let durations: [CMTime]
+        /// Set when the scenes are not all one size: each is scaled to the largest.
+        let scaling: AVVideoComposition?
+    }
+
+    /// The scenes end to end.
+    static func join(_ files: [URL]) async throws -> Joined {
         guard !files.isEmpty else { throw StitchError.empty }
         let composition = AVMutableComposition()
         guard let video = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
@@ -28,6 +36,7 @@ enum VideoStitcher {
         var audio: AVMutableCompositionTrack?
         var cursor = CMTime.zero
         var durations: [CMTime] = []
+        var sizes: [CGSize] = []
         for file in files {
             let asset = AVURLAsset(url: file)
             guard let picture = try await asset.loadTracks(withMediaType: .video).first else {
@@ -41,23 +50,49 @@ enum VideoStitcher {
                 audio = audio ?? composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
                 try audio?.insertTimeRange(CMTimeRange(start: .zero, duration: soundDuration), of: sound, at: cursor)
             }
+            sizes.append(try await picture.load(.naturalSize))
             durations.append(duration)
             cursor = cursor + duration
         }
-        return (composition, durations)
+        return Joined(composition: composition, durations: durations,
+                      scaling: scaling(video, sizes: sizes, durations: durations))
+    }
+
+    private static func scaling(_ track: AVCompositionTrack, sizes: [CGSize], durations: [CMTime]) -> AVVideoComposition? {
+        guard Set(sizes.map { "\($0.width)x\($0.height)" }).count > 1,
+              let largest = sizes.max(by: { $0.width * $0.height < $1.width * $1.height }) else { return nil }
+        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+        var cursor = CMTime.zero
+        for (size, duration) in zip(sizes, durations) {
+            let scale = min(largest.width / size.width, largest.height / size.height)
+            layer.setTransform(
+                CGAffineTransform(scaleX: scale, y: scale).concatenating(CGAffineTransform(
+                    translationX: (largest.width - size.width * scale) / 2, y: (largest.height - size.height * scale) / 2)),
+                at: cursor)
+            cursor = cursor + duration
+        }
+        let instruction = AVMutableVideoCompositionInstruction()
+        instruction.timeRange = CMTimeRange(start: .zero, duration: cursor)
+        instruction.layerInstructions = [layer]
+        let composition = AVMutableVideoComposition()
+        composition.renderSize = largest
+        composition.frameDuration = CMTime(value: 1, timescale: 60)
+        composition.instructions = [instruction]
+        return composition
     }
 
     static func export(_ files: [URL], to output: URL) async throws {
-        let (composition, durations) = try await composition(files)
+        let joined = try await join(files)
         try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: output)
-        guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHEVCHighestQuality)
+        guard let session = AVAssetExportSession(asset: joined.composition, presetName: AVAssetExportPresetHEVCHighestQuality)
         else { throw StitchError.export("this Mac cannot encode it") }
+        session.videoComposition = joined.scaling
         try await session.export(to: output, as: .mp4)
 
         var offset = 0.0
         var parts: [(String, TimeInterval)] = []
-        for (file, duration) in zip(files, durations) {
+        for (file, duration) in zip(files, joined.durations) {
             let captions = file.deletingPathExtension().appendingPathExtension("srt")
             if let text = try? String(contentsOf: captions, encoding: .utf8) { parts.append((text, offset)) }
             offset += duration.seconds

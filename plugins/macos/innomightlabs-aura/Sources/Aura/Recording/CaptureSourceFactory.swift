@@ -10,7 +10,9 @@ enum CaptureSourceFactory {
 
         // One source for both, because one `SCStream` produces both. See `ScreenCaptureSource`.
         let screenKinds = request.profile.screenCaptureKinds
-        if !screenKinds.isEmpty, let target = request.screenTarget {
+        if let frames = request.browserFrames {
+            sources.append(BrowserFrameSource(frames: frames))
+        } else if !screenKinds.isEmpty, let target = request.screenTarget {
             sources.append(ScreenCaptureSource(target: target, kinds: screenKinds, hidesSystemCursor: request.hidesSystemCursor))
         }
         if request.profile.tracks.contains(.camera) {

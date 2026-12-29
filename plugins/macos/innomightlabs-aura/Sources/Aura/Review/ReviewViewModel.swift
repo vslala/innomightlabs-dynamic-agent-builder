@@ -396,7 +396,18 @@ final class ReviewViewModel: ObservableObject {
         ]
 
         for (lane, source, cacheURL) in tracks {
-            guard probes.contains(where: { $0.kind.videoLane == lane }) else { continue }
+            let clips = probes.filter { $0.kind.videoLane == lane }
+            guard !clips.isEmpty else { continue }
+
+            // Several clips on one lane make one strip, which is not cached: it has no single source.
+            if clips.count > 1 {
+                let strip = await filmstripExtractor.extract(clips: clips.map {
+                    ($0.url, Timeline.seconds($0.alignmentCorrection), Timeline.seconds($0.duration))
+                }, duration: recordingDuration)
+                guard !Task.isCancelled else { return }
+                if let strip { filmstrips[lane] = FilmstripFrames(strip) }
+                continue
+            }
 
             if let cached = FilmstripCache.load(from: cacheURL, source: source) {
                 filmstrips[lane] = FilmstripFrames(cached)
@@ -421,8 +432,21 @@ final class ReviewViewModel: ObservableObject {
         ]
 
         for (lane, url, cacheURL) in lanes {
-            guard let probe = probes.first(where: { $0.kind.lane == lane }) else { continue }
-            let extracted = await extractor.peaks(for: url, cacheURL: cacheURL, duration: probe.duration)
+            let clips = probes.filter { $0.kind.lane == lane }
+            guard let first = clips.first else { continue }
+            if clips.count > 1 {
+                // On the lane's own clock, which starts with its first file.
+                var parts: [(peaks: WaveformPeaks, offset: TimeInterval)] = []
+                for clip in clips {
+                    let cache = clip.url.deletingPathExtension().appendingPathExtension("peaks")
+                    parts.append((await extractor.peaks(for: clip.url, cacheURL: cache, duration: clip.duration),
+                                  Timeline.seconds(clip.alignmentCorrection - first.alignmentCorrection)))
+                }
+                guard !Task.isCancelled else { return }
+                peaks[lane] = WaveformPeaks.placed(parts, duration: recordingDuration)
+                continue
+            }
+            let extracted = await extractor.peaks(for: url, cacheURL: cacheURL, duration: first.duration)
             guard !Task.isCancelled else { return }
             peaks[lane] = extracted
         }
@@ -965,7 +989,9 @@ final class ReviewViewModel: ObservableObject {
 
             var fetched: [AudioLane: WaveformPeaks] = [:]
             for lane in AudioLane.allCases {
-                guard let probe = self.probes.first(where: { $0.kind.lane == lane }) else { continue }
+                // Closer detail is read from one file; a lane of several keeps the overview.
+                let clips = self.probes.filter { $0.kind.lane == lane }
+                guard let probe = clips.first, clips.count == 1 else { continue }
 
                 // Source -> this lane's own audio file, the projection's only expression of it.
                 let fileStart = self.projection.audioFileTime(forSource: span.start, lane: lane)

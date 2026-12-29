@@ -67,9 +67,9 @@ struct WholeVideoView: View {
                 status = "No scene has been recorded yet."
                 return
             }
-            let (composition, durations) = try await VideoStitcher.composition(files.map(\.1))
+            let joined = try await VideoStitcher.join(files.map(\.1))
             var start = 0.0
-            let parts = zip(files, durations).map { file, duration in
+            let parts = zip(files, joined.durations).map { file, duration in
                 let (scene, video) = file
                 let subtitles = try? String(contentsOf: video.deletingPathExtension().appendingPathExtension("srt"), encoding: .utf8)
                 defer { start += duration.seconds }
@@ -78,7 +78,9 @@ struct WholeVideoView: View {
                     speech: VideoStitcher.cues(subtitles ?? "")
                 )
             }
-            preview = Preview(player: AVPlayer(playerItem: AVPlayerItem(asset: composition)), parts: parts)
+            let item = AVPlayerItem(asset: joined.composition)
+            item.videoComposition = joined.scaling
+            preview = Preview(player: AVPlayer(playerItem: item), parts: parts)
             status = nil
         } catch is CancellationError {
             return

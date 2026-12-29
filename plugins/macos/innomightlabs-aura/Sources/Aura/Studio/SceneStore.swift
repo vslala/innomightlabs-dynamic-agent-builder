@@ -11,6 +11,8 @@ struct SceneTake: Codable, Equatable, Sendable {
     /// Edited since it was rendered.
     var isOutdated: Bool?
     var renderedAt: Date?
+    /// What this take was recorded from, with any speech rewritten since.
+    var script: SceneScript?
 }
 
 /// One part of the video, recorded on its own so it can be redone without the rest.

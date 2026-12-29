@@ -20,7 +20,7 @@ final class SceneScriptTests: XCTestCase {
             ["action": "scroll", "y": 400],
         ])
 
-        XCTAssertEqual(spec.allowedOrigins, ["https://auth.example.com", "https://example.com"])
+        XCTAssertEqual(spec.allowedOrigins, ["https://auth.example.com", "https://example.com", Pages.origin])
         XCTAssertEqual(spec.steps.map(\.id), ["s1", "s2", "s3"])
         XCTAssertEqual(spec.steps[0].zoom, .target)
         XCTAssertEqual(spec.steps[0].emphasis, .ripple)
@@ -67,6 +67,256 @@ final class SceneScriptTests: XCTestCase {
            > Sign in here.
 
         """)
+    }
+}
+
+final class ScriptNarrationTests: XCTestCase {
+    private let script = SceneScript(
+        scene: "a", name: "A", start_url: URL(string: "https://example.com/")!, intro: "Hello.",
+        outro: "Bye.",
+        steps: [.init(action: "wait", seconds: 1), .init(action: "wait", seconds: 1, say: "Agents."),
+                .init(action: "wait", seconds: 1, say: "Leads.")])
+
+    private func lines(_ texts: [String]) -> [NarrationLine] {
+        texts.enumerated().map { NarrationLine(at: Double($0.offset), text: $0.element, duration: 0.5) }
+    }
+
+    func testRewrittenAndRemovedSpeechReachesTheScript() {
+        var spoken = lines(["Hello.", "Agents.", "Leads.", "Bye."])
+        let slots = script.slots(of: spoken)
+        spoken[1].text = "Your agents."
+        spoken.remove(at: 2)
+
+        let updated = script.updating(slots, from: spoken)
+
+        XCTAssertEqual(updated.narration, ["Hello.", "Your agents.", "Bye."])
+        XCTAssertNil(updated.steps[2].say)
+    }
+
+    func testUndoingPutsTheWordsBack() {
+        let spoken = lines(["Hello.", "Agents.", "Leads.", "Bye."])
+        let slots = script.slots(of: spoken)
+        let edited = script.updating(slots, from: Array(spoken.dropLast()))
+
+        XCTAssertEqual(edited.updating(slots, from: spoken), script)
+    }
+
+    func testALineAddedLaterBelongsToNoStep() {
+        let spoken = lines(["Hello.", "Agents.", "Leads.", "Bye."])
+        let added = spoken + [NarrationLine(at: 9, text: "Extra.", duration: 1)]
+
+        XCTAssertEqual(script.updating(script.slots(of: spoken), from: added), script)
+    }
+}
+
+final class QuestionSetTests: XCTestCase {
+    private let asked: JSONValue = [
+        "intro": "Two things first.",
+        "questions": [
+            ["id": "who", "question": "Who is it for?",
+             "options": [["label": "Developers", "recommended": true], ["label": "Buyers"]]],
+            ["id": "data", "question": "Which data?", "multiple": true,
+             "options": [["label": "Public", "detail": "On the website"], ["label": "Private"]]],
+        ],
+    ]
+
+    func testTellsTheAgentWhatWasChosenAndWhatWasTyped() throws {
+        var set = try QuestionSet.parse(asked)
+        set.answers = ["who": .init(picked: ["Developers"]), "data": .init(picked: ["Public", "Private"], other: "Per customer")]
+
+        XCTAssertEqual(set.reply, """
+        My answers:
+        1. Who is it for?
+           Developers
+        2. Which data?
+           Public; Private; In my words: Per customer
+        """)
+        set.answers = ["who": .init(other: "My team")]
+        XCTAssertTrue(set.reply.contains("In my words: My team"))
+        XCTAssertTrue(set.reply.contains("No preference; you decide."))
+        set.answers = [:]
+        XCTAssertTrue(set.reply.hasPrefix("I'd rather not answer"))
+    }
+
+    func testRefusesQuestionsThatOfferNoChoice() {
+        for bad: JSONValue in [
+            ["questions": []],
+            ["questions": [["id": "a", "question": "Sure?", "options": [["label": "Yes"]]]]],
+            ["questions": [["id": "a", "question": "Which?"]]],
+        ] {
+            XCTAssertThrowsError(try QuestionSet.parse(bad))
+        }
+    }
+}
+
+final class PronunciationTests: XCTestCase {
+    private let speech = Pronunciations()
+
+    func testKnownAbbreviationsAreRespelledAndOthersSpelledOut() {
+        XCTAssertEqual(speech.speakable("The API and APIs use JSON over MCP."),
+                       "The ay pee eye and ay pee eye's use jay son over em see pee.")
+        XCTAssertEqual(speech.speakable("Our SDKs run on AWS."), "Our ess dee kay's run on ay double you ess.")
+        XCTAssertEqual(speech.speakable("A REST call, then rest."), "A rest call, then rest.")
+    }
+
+    func testOnlyWholeWordsChangeAndEmphasisIsNotSpelled() {
+        XCTAssertEqual(speech.speakable("This is NOT rapid, and RAPIDAPI1 stays."),
+                       "This is NOT rapid, and RAPIDAPI1 stays.")
+        // "live" is two words; only the listed phrase is changed.
+        XCTAssertEqual(speech.speakable("Live records arrive; agents live here."), "lyve records arrive; agents live here.")
+    }
+
+    func testThePersonsOwnWordsWinAndAreKept() throws {
+        let store = PronunciationStore(file: FileManager.default.temporaryDirectory
+            .appendingPathComponent("aura-say-\(UUID().uuidString)/pronunciations.json"))
+        defer { try? FileManager.default.removeItem(at: store.file.deletingLastPathComponent()) }
+
+        try store.set("API", spoken: "A pee eye")
+        try store.set("nginx", spoken: "engine x")
+
+        XCTAssertEqual(store.load().speakable("The API behind NGINX and nginx."),
+                       "The A pee eye behind engine x and engine x.")
+        try store.set("API", spoken: "")
+        XCTAssertEqual(store.load().speakable("API"), "ay pee eye", "back to the general rule")
+    }
+
+    func testALineIsSpokenRespelledButKeptAsWritten() async throws {
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("aura-spoken-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let voice = Recorder()
+
+        let track = try await NarrationRenderer.render(
+            [NarrationItem(slot: .intro, text: "The API.")],
+            voice: VoiceSample(audioURL: cache, text: ""), voiceID: "v", using: voice, cacheDirectory: cache,
+            pronunciations: Pronunciations())
+
+        XCTAssertEqual(voice.sentences, ["The ay pee eye."])
+        XCTAssertEqual(track.clips[.intro]?.text, "The API.")
+    }
+
+    private final class Recorder: SpeechSynthesizing, @unchecked Sendable {
+        private(set) var sentences: [String] = []
+        func synthesize(sentence: String, voice: VoiceSample) async throws -> [Float] {
+            sentences.append(sentence)
+            return [Float](repeating: 0.1, count: Int(SpeechAudio.sampleRate / 2))
+        }
+    }
+}
+
+@MainActor
+final class BrowserExplorerTests: XCTestCase {
+    private final class Browser: BrowserExploring, @unchecked Sendable {
+        let events = AsyncStream<BrowserEvent> { $0.finish() }
+        private(set) var launches: [BrowserLaunch] = []
+        private(set) var visited: [URL] = []
+        private var page = "https://example.com/"
+
+        func launch(_ configuration: BrowserLaunch) async throws -> BrowserSession {
+            launches.append(configuration)
+            return BrowserSession(chromeProcessID: 1)
+        }
+        func perform(_ action: DemoAction, pacing: ActionPacing) async throws -> ActionOutcome {
+            if case .goto(let url) = action { visited.append(url); page = url.absoluteString }
+            return ActionOutcome()
+        }
+        func inspect() async throws -> PageInspection {
+            PageInspection(url: page, title: "", headings: [], text: "", elements: [], signInForm: false,
+                           scrollY: 0, maxScrollY: 0)
+        }
+        func check(_ expectation: Expectation, timeout: TimeInterval) async throws -> Bool { true }
+        func startFrames(into directory: URL) async throws {}
+        func play() async throws {}
+        func stage(shown: [String], drawn: [String]) async throws {}
+        func drawing() async throws -> PageDrawing { PageDrawing(ids: [], problems: []) }
+        func screenshot() async throws -> Data { Data() }
+        func signInHost() async throws -> String { "example.com" }
+        func signIn(_ credential: Credential, host: String) async throws {}
+        func clearSession() async throws {}
+        func close() async {}
+    }
+
+    private let folder = FileManager.default.temporaryDirectory
+
+    func testIsHiddenUnlessThePersonAsksToSeeItAndMovesWhenTheyChangeTheirMind() async throws {
+        let browser = Browser()
+        var shows = false
+        let explorer = BrowserExplorer(profile: folder, pages: folder, preview: folder.appendingPathComponent("p.jpg"),
+                                       showsWindow: { shows }) { browser }
+
+        _ = try await explorer.open(URL(string: "https://example.com/a")!)
+        XCTAssertEqual(browser.launches.map(\.scale), [1], "hidden")
+        XCTAssertNotNil(browser.launches[0].preview)
+
+        shows = true
+        try await explorer.apply()
+        XCTAssertEqual(browser.launches.map(\.scale), [1, nil], "on screen")
+        XCTAssertEqual(browser.visited.last?.absoluteString, "https://example.com/a", "where it was")
+
+        try await explorer.apply()
+        XCTAssertEqual(browser.launches.count, 2, "nothing changed")
+        await explorer.close()
+    }
+
+    func testHandingOverShowsTheWindowOnlyUntilItCloses() async throws {
+        let browser = Browser()
+        let explorer = BrowserExplorer(profile: folder, pages: folder, showsWindow: { false }) { browser }
+        _ = try await explorer.open(URL(string: "https://example.com/code")!)
+
+        try await explorer.handOver()
+        XCTAssertEqual(browser.launches.map(\.scale), [1, nil])
+        XCTAssertEqual(browser.visited.last?.absoluteString, "https://example.com/code")
+
+        await explorer.endHandOver()
+        _ = try await explorer.open(URL(string: "https://example.com/")!)
+        XCTAssertEqual(browser.launches.last?.scale, 1, "hidden again")
+        await explorer.close()
+    }
+}
+
+final class PageStoreTests: XCTestCase {
+    func testPagesAreWrittenByNameNeverByPath() throws {
+        let store = ProjectStore(root: FileManager.default.temporaryDirectory
+            .appendingPathComponent("aura-pages-\(UUID().uuidString)"))
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        let project = try store.create(title: "Deck").id
+
+        try store.writePage("title.html", content: "<h1>Hi</h1>", in: project)
+
+        XCTAssertEqual(try store.page("title.html", in: project), "<h1>Hi</h1>")
+        XCTAssertEqual(store.pages(project).map(\.lastPathComponent), ["title.html"])
+        for name in ["../project.json", "a/b.html", ".hidden.html", "run.sh", "", "title"] {
+            XCTAssertThrowsError(try store.writePage(name, content: "x", in: project), name)
+        }
+    }
+
+    func testADrawingSceneReadsAsWhatIsDrawnAndSaid() throws {
+        let script = try SceneScript.parse([
+            "scene": "flow", "name": "Flow", "start_url": "https://pages.aura.invalid/a.html", "shown": ["user"],
+            "steps": [["action": "draw", "ids": ["api", "user->api"], "say": "The API.", "zoom": true],
+                      ["action": "trace", "ids": ["user->api"]]],
+        ])
+        let spec = try script.spec(id: UUID(), origins: [])
+
+        XCTAssertEqual(spec.shown, ["user"])
+        XCTAssertEqual(spec.steps.map(\.action), [.draw(ids: ["api", "user->api"]), .trace(ids: ["user->api"])])
+        XCTAssertEqual(spec.steps[0].zoom, .target)
+        XCTAssertTrue(script.markdown(number: 1).contains("1. Draw api, user->api (zoom in)"))
+        XCTAssertEqual(try JSONDecoder().decode(DemoSpec.self, from: JSONEncoder().encode(spec)), spec)
+    }
+
+    func testADrawingPageCarriesItsDefinitionAsDataOnly() throws {
+        let page = try Pages.page(.board, definition: ["title": "</script><script>bad()</script>"])
+
+        XCTAssertFalse(page.contains("<script>bad"))
+        XCTAssertTrue(page.contains("\\u003c"))
+    }
+
+    func testEverySceneMayShowTheProjectsOwnPages() throws {
+        let script = SceneScript(scene: "a", name: "A", start_url: URL(string: "https://example.com/")!,
+                                 steps: [.init(action: "wait", seconds: 1)])
+
+        XCTAssertEqual(try script.spec(id: UUID(), origins: []).allowedOrigins, ["https://example.com", Pages.origin])
     }
 }
 
@@ -139,7 +389,8 @@ final class VideoStitcherTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let files = [folder.appendingPathComponent("a.mp4"), folder.appendingPathComponent("b.mp4")]
         try await TestMedia.writeVideo(to: files[0], seconds: 1)
-        try await TestMedia.writeVideo(to: files[1], seconds: 2)
+        // Recorded at another size, as scenes from before 4K are.
+        try await TestMedia.writeVideo(to: files[1], seconds: 2, size: CGSize(width: 320, height: 180))
 
         try Data("1\n00:00:00,000 --> 00:00:00,500\nHi.\n".utf8)
             .write(to: folder.appendingPathComponent("b.srt"))
@@ -148,8 +399,12 @@ final class VideoStitcherTests: XCTestCase {
         // Neither has sound.
         try await VideoStitcher.export(files, to: output)
 
-        let total = try await AVURLAsset(url: output).load(.duration)
+        let result = AVURLAsset(url: output)
+        let total = try await result.load(.duration)
         XCTAssertEqual(total.seconds, 3, accuracy: 0.2)
+        let picture = try await result.loadTracks(withMediaType: .video).first
+        let size = try await picture?.load(.naturalSize)
+        XCTAssertEqual(size, CGSize(width: 320, height: 180), "every scene fills the largest frame")
         let captions = try String(contentsOf: output.deletingPathExtension().appendingPathExtension("srt"), encoding: .utf8)
         XCTAssertEqual(captions, "1\n00:00:01,000 --> 00:00:01,500\nHi.\n")
     }
@@ -175,6 +430,40 @@ final class ProjectStoreTests: XCTestCase {
     }
 }
 
+final class MarkdownBlockTests: XCTestCase {
+    func testSplitsAMessageIntoBlocksThatCanBeLaidOut() {
+        let blocks = MarkdownBlock.parse("""
+        ## Scenes
+
+        I made **two**:
+
+        1. Opening
+        2. Agents
+           - with a zoom
+
+        | Scene | Length |
+        | --- | --- |
+        | Opening | 8s |
+
+        ```
+        export
+        ```
+
+        > Ask for changes.
+        """)
+
+        XCTAssertEqual(blocks.map(\.kind), [
+            .heading(level: 2), .paragraph,
+            .listItem(marker: "1.", depth: 0), .listItem(marker: "2.", depth: 0), .listItem(marker: "•", depth: 1),
+            .table(rows: [[AttributedString("Scene"), AttributedString("Length")],
+                          [AttributedString("Opening"), AttributedString("8s")]]),
+            .code, .quote,
+        ])
+        XCTAssertEqual(String(blocks[1].text.characters), "I made two:")
+        XCTAssertEqual(String(blocks[6].text.characters), "export")
+    }
+}
+
 @MainActor
 final class ProjectSessionTests: XCTestCase {
     /// An agent that says something, uses an Aura tool, and asks to run a command of its own.
@@ -183,6 +472,7 @@ final class ProjectSessionTests: XCTestCase {
         let resumeToken: String? = "session-1"
         private(set) var answers: [String: String?] = [:]
         private(set) var opened: [SessionRequest] = []
+        private(set) var prompts: [String] = []
         private let lock = NSLock()
 
         func readiness() async -> AgentReadiness { .ready }
@@ -197,6 +487,7 @@ final class ProjectSessionTests: XCTestCase {
         private func record(_ key: String, _ choice: String?) { lock.withLock { answers[key] = choice } }
 
         func send(_ prompt: AgentPrompt) -> AsyncThrowingStream<AgentEvent, Error> {
+            lock.withLock { prompts.append(prompt.text) }
             let options = [PermissionRequest.Option(id: "once", name: "Allow", kind: "allow_once"),
                            PermissionRequest.Option(id: "no", name: "Reject", kind: "reject_once")]
             return AsyncThrowingStream { continuation in
@@ -212,6 +503,9 @@ final class ProjectSessionTests: XCTestCase {
                         title: "Run rm", detail: "rm -rf /", options: options,
                         answer: { [weak self] in self?.record("shell", $0) })))
                     continuation.yield(.tool(ToolActivity(id: "t1", title: nil, status: "completed")))
+                    continuation.yield(.thought("Check "))
+                    continuation.yield(.thought("the page."))
+                    continuation.yield(.text("Done."))
                     continuation.yield(.finished(.endTurn))
                     continuation.finish()
                 }
@@ -243,9 +537,11 @@ final class ProjectSessionTests: XCTestCase {
                     // Recording stops at the voice, before any real browser could open.
                     producer: VideoProducer(
                         engine: BrowserEngineInstaller(), recorder: RecordingController(), vault: FakeVault(),
-                        voice: { throw NoVoice() }, isScreenLocked: { false }),
+                        voice: { throw NoVoice() }),
                     vault: FakeVault(),
-                    explorer: BrowserExplorer(profile: store.browserProfile(project.id)) { throw BrowserHostError.unavailable },
+                    explorer: BrowserExplorer(profile: store.browserProfile(project.id), pages: store.pagesFolder(project.id)) {
+                        throw BrowserHostError.unavailable
+                    },
                     takes: takes
                 )
             },
@@ -265,6 +561,8 @@ final class ProjectSessionTests: XCTestCase {
         XCTAssertEqual(session.items.map(\.content), [
             .user("Make a tour of example.com"),
             .agent("Exploring now."),
+            .thought("Check the page."),
+            .agent("Done."),
         ])
         XCTAssertEqual(session.project.title, "Make a tour of example.com")
         XCTAssertEqual(session.project.agentSession, "session-1")
@@ -294,9 +592,85 @@ final class ProjectSessionTests: XCTestCase {
         await session.close()
     }
 
+    func testQuestionsWaitInTheConversationAndTheirAnswersGoBackToTheAgent() async throws {
+        let agent = FakeAgent()
+        let session = try session(agent)
+        let ask = try XCTUnwrap(session.toolbox.tools.first { $0.name == "ask_user" })
+        _ = try await ask.run(["questions": [["id": "who", "question": "Who is it for?",
+                                              "options": [["label": "Developers"], ["label": "Buyers"]]]]])
+        let card = try XCTUnwrap(session.items.last)
+
+        session.answerQuestions(card.id, ["who": .init(picked: ["Buyers"])])
+        for _ in 0..<200 where session.isWorking { try await Task.sleep(for: .milliseconds(10)) }
+
+        XCTAssertEqual(agent.prompts, ["My answers:\n1. Who is it for?\n   Buyers"])
+        guard case .questions(let asked) = session.items.first?.content else { return XCTFail("no card") }
+        XCTAssertTrue(asked.isClosed)
+        XCTAssertEqual(asked.answers["who"]?.picked, ["Buyers"])
+        XCTAssertFalse(session.items.contains { if case .user = $0.content { true } else { false } })
+        session.answerQuestions(card.id, [:])
+        XCTAssertEqual(agent.prompts.count, 1, "answered once")
+        XCTAssertEqual(store.messages(session.project.id), session.items)
+        await session.close()
+    }
+
+    func testTheFirstRecordingIsHeldOnceUntilTheAgentHasAsked() async throws {
+        let session = try session(FakeAgent())
+        let record = try XCTUnwrap(session.toolbox.tools.first { $0.name == "record_scene" })
+        let scene: JSONValue = ["scene": [
+            "scene": "a", "name": "A", "start_url": "https://example.com/",
+            "steps": [["action": "wait", "seconds": 1, "say": "Hi."]],
+        ]]
+
+        let first = try await record.run(scene)
+        XCTAssertTrue(first.isError)
+        XCTAssertTrue(session.scenes.isEmpty)
+        let second = try await record.run(scene)
+        XCTAssertFalse(second.isError, "for when they said not to ask")
+        for _ in 0..<200 where session.toolbox.isBusy { try await Task.sleep(for: .milliseconds(10)) }
+        await session.close()
+    }
+
+    func testFilesGoWithTheMessageAndTheAgentIsToldToReadThem() async throws {
+        let agent = FakeAgent()
+        let session = try session(agent)
+        let notes = store.root.appendingPathComponent("brief.txt")
+        try Data("The records are private.".utf8).write(to: notes)
+
+        session.attach([notes])
+        XCTAssertEqual(session.attaching, ["brief.txt"])
+        session.send("Explain it")
+        for _ in 0..<200 where session.isWorking { try await Task.sleep(for: .milliseconds(10)) }
+
+        XCTAssertEqual(agent.prompts, [
+            "Explain it\n\n[Aura: the person attached “brief.txt” at attachments/brief.txt. Read them before you ask or plan.]"
+        ])
+        XCTAssertEqual(session.items.prefix(2).map(\.content), [.attached(["brief.txt"]), .user("Explain it")])
+        XCTAssertTrue(session.attaching.isEmpty)
+        let workspace = try XCTUnwrap(agent.opened.first?.workspace)
+        XCTAssertEqual(try String(contentsOf: workspace.appendingPathComponent("attachments/brief.txt"), encoding: .utf8),
+                       "The records are private.")
+        await session.close()
+    }
+
+    func testTheAgentIsToldWhichSceneIsOpen() async throws {
+        let agent = FakeAgent()
+        let session = try session(agent)
+        try store.save(VideoScene(id: "agents", name: "Agents", order: 1), in: session.project.id)
+        session.refreshScenes(show: "agents")
+
+        session.send("Record this again")
+        for _ in 0..<200 where session.isWorking { try await Task.sleep(for: .milliseconds(10)) }
+
+        XCTAssertEqual(agent.prompts, ["Record this again\n\n[Aura: the person has scene 1, “Agents” (id agents), open.]"])
+        XCTAssertEqual(session.items.first?.content, .user("Record this again"), "the note is not shown")
+        await session.close()
+    }
+
     func testARecordingThatFailsStillLeavesTheScenesScriptToFix() async throws {
         let session = try session(FakeAgent())
         let tool = try XCTUnwrap(session.toolbox.tools.first { $0.name == "record_scene" })
+        session.toolbox.hasAsked = { true }
 
         _ = try await tool.run(["scene": [
             "scene": "opening", "name": "Opening", "start_url": "https://example.com/",

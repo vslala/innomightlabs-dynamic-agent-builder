@@ -1,12 +1,21 @@
 import { createInterface } from 'node:readline';
 import { execFileSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 
 export const MAX_LINE = 2 * 1024 * 1024;
+// The pages an agent writes, served from the project's folder under a name no network resolves.
+export const PAGES_ORIGIN = 'https://pages.aura.invalid';
+const PAGE_TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8',
+  json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+  gif: 'image/gif', webp: 'image/webp', woff2: 'font/woff2', mp4: 'video/mp4' };
+const STAGE_FILES = { 'aura/stage.js': 'aura-stage.js', 'aura/mermaid.min.js': 'mermaid.min.js', 'aura/rough.js': 'rough.js' };
+const partNames = names => Array.isArray(names) && names.length <= 200 && names.every(n => typeof n === 'string' && n.length <= 200);
+const isPage = url => { try { return new URL(url).origin === PAGES_ORIGIN; } catch { return false; } };
 const fail = code => { throw new HostError(code); };
 export class HostError extends Error { constructor(code) { super(code); this.code = code; } }
 const bounded = (n, min, max) => Number.isFinite(n) && n >= min && n <= max;
@@ -23,7 +32,8 @@ export function validateLaunch(c) {
       !text(c.executablePath, 8192) || !c.executablePath.startsWith('/') ||
       !Number.isInteger(c.window.width) || !bounded(c.window.width, 320, 7680) ||
       !Number.isInteger(c.window.height) || !bounded(c.window.height, 240, 4320) ||
-      !Array.isArray(c.allowedOrigins) || !bounded(c.allowedOrigins.length, 1, 64)) fail('invalidLaunch');
+      !Array.isArray(c.allowedOrigins) || !bounded(c.allowedOrigins.length, 1, 64) ||
+      (c.scale != null && !bounded(c.scale, 1, 4))) fail('invalidLaunch');
   const allowed = c.allowedOrigins.map(raw => {
     if (!text(raw)) fail('invalidOrigin');
     const result = origin(raw), u = new URL(raw);
@@ -33,10 +43,9 @@ export function validateLaunch(c) {
   if (new Set(allowed).size !== allowed.length || !allowed.includes(origin(c.startURL))) fail('invalidOrigin');
   return new Set(allowed);
 }
-export function navigationAllowed(url, allowed, userControl, calibrationURL = null) {
-  // This exception is exact, host-owned, and is never accepted by goto.
-  if (calibrationURL !== null && url === calibrationURL) return true;
-  try { return userControl ? !!origin(url) : allowed.has(origin(url)); } catch { return false; }
+// A page keeps to the allowed sites; what it frames may come from anywhere on the web.
+export function navigationAllowed(url, allowed, subframe = false) {
+  try { return subframe ? !!origin(url) : allowed.has(origin(url)); } catch { return false; }
 }
 export function validateCandidate(c) {
   if (!c || typeof c !== 'object' || Object.keys(c).some(k => !['testId', 'role', 'name', 'text', 'css'].includes(k))) fail('invalidLocator');
@@ -224,12 +233,6 @@ export async function resolveTarget(page, target) {
   fail('elementNotFound');
 }
 
-const BACKGROUND = [32, 48, 64];
-const COLORS = [[255, 0, 64], [0, 255, 64], [64, 0, 255], [255, 224, 0]];
-// Keep markers clear of native rounded corners and the clipped top viewport edge.
-const MARKER_INSET = 32, MARKER_SIZE = 16;
-const calibrationHTML = `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:rgb(${BACKGROUND})}i{position:fixed;width:${MARKER_SIZE}px;height:${MARKER_SIZE}px}</style></head><body>${COLORS.map((c, i) => `<i style="${i % 2 ? 'right' : 'left'}:${MARKER_INSET}px;${i < 2 ? 'top' : 'bottom'}:${MARKER_INSET}px;background:rgb(${c})"></i>`).join('')}</body></html>`;
-export const CALIBRATION_URL = `data:text/html;charset=utf-8,${encodeURIComponent(calibrationHTML)}`;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // A click can start a navigation after it returns (a redirect to a sign-in page does), and reading
@@ -275,18 +278,14 @@ export async function quietPreferences(profileDir) {
 export class BrowserHost {
   constructor(emit = () => {}) {
     this.emit = emit; this.context = null; this.page = null; this.allowed = new Set();
-    this.userControl = false; this.calibrating = false; this.pointer = { x: 0, y: 0 }; this.chromePid = null;
-  }
-  event(value) { if (!this.userControl) this.emit(value); }
-  async metrics() {
-    return whenSettled(() => this.page.evaluate(() => ({ width: innerWidth, height: innerHeight, devicePixelRatio })));
+    this.pointer = { x: 0, y: 0 }; this.chromePid = null; this.scale = null; this.window = null; this.screencast = null;
+    this.preview = null; this.previewAt = 0; this.previewNext = null; this.previewTimer = null; this.onFrame = null; this.filming = false;
   }
   async guard({ allowBlank = false, allowNavigation = false } = {}) {
     if (!this.page || this.page.isClosed()) fail('notRunning');
-    if (this.userControl) fail('userControl');
     // An explicit allowlisted goto can recover a browser error document without interacting with it.
     if (allowNavigation || (allowBlank && this.page.url() === 'about:blank')) return;
-    if (!navigationAllowed(this.page.url(), this.allowed, false, this.calibrating ? CALIBRATION_URL : null)) fail('originRefused');
+    if (!navigationAllowed(this.page.url(), this.allowed)) fail('originRefused');
   }
   async launch(c) {
     if (this.context) fail('alreadyRunning');
@@ -298,16 +297,28 @@ export class BrowserHost {
     const engineRequire = createRequire(resolve(process.cwd(), 'package.json'));
     const { chromium } = engineRequire('playwright-core');
     await quietPreferences(c.profileDir);
+    // With a scale the browser is filmed: hidden, and drawing that many pixels per point whatever
+    // the screen is. Both the flag and the context need it for the screencast to be that size.
+    this.scale = c.scale ?? null; this.window = c.window; this.pagesDir = c.pagesDir ?? null;
+    const hidden = this.scale !== null;
     this.context = await chromium.launchPersistentContext(c.profileDir, {
-      executablePath: c.executablePath, headless: false, viewport: null, serviceWorkers: 'block',
-      // A dedicated profile can retain an unclean-exit marker after cancellation or a crash.
-      // Chrome's native restore bubble covers the calibration markers and appears in window captures.
-      args: [`--window-size=${c.window.width},${c.window.height}`, '--hide-crash-restore-bubble'],
+      executablePath: c.executablePath, headless: hidden, serviceWorkers: 'block',
+      viewport: { width: c.window.width, height: c.window.height },
+      ...(hidden ? { deviceScaleFactor: this.scale } : {}),
+      // A dedicated profile can retain an unclean-exit marker after cancellation or a crash, and
+      // Chrome's restore bubble would cover the page.
+      args: ['--hide-crash-restore-bubble', ...(hidden ? [`--force-device-scale-factor=${this.scale}`] : [])],
       ignoreDefaultArgs: ['--enable-automation'], timeout: 30000,
     });
     this.context.setDefaultTimeout(10000);
     this.context.setDefaultNavigationTimeout(20000);
     this.page = this.context.pages()[0] ?? await this.context.newPage();
+    if (hidden) {
+      // Sites may turn away a browser that says it is headless.
+      const agent = await this.page.evaluate(() => navigator.userAgent);
+      const identity = await this.context.newCDPSession(this.page);
+      await identity.send('Network.setUserAgentOverride', { userAgent: agent.replace('HeadlessChrome', 'Chrome') });
+    }
     // Before the popup's first response Playwright may have no Frame at all. Unknown documents
     // are potential popups, never subframes, and must be refused before route.continue().
     await this.context.route('**/*', async route => {
@@ -317,58 +328,44 @@ export class BrowserHost {
         try { frame = request.frame(); } catch { /* Initial popup request has no Frame yet. */ }
         const main = !frame || frame.parentFrame() === null;
         const popup = !frame || (main && frame.page() !== this.page);
-        const permitted = main ? navigationAllowed(request.url(), this.allowed, this.userControl,
-          !popup && this.calibrating ? CALIBRATION_URL : null) : navigationAllowed(request.url(), this.allowed, true);
-        if (!permitted || (popup && !this.userControl)) {
-          if (main) this.event({ event: 'navigationRefused', url: this.safeURL(request.url()) });
+        if (popup || !navigationAllowed(request.url(), this.allowed, !main)) {
+          if (main) this.emit({ event: 'navigationRefused', url: this.safeURL(request.url()) });
           await route.abort(); return;
         }
       }
-      await route.continue();
+      if (this.pagesDir && isPage(request.url())) await this.servePage(route);
+      else await route.continue();
     });
     await installDocumentGuard(await this.context.newCDPSession(this.page), {
-      allowed: (url, main) => main ? navigationAllowed(url, this.allowed, this.userControl,
-        this.calibrating ? CALIBRATION_URL : null) : navigationAllowed(url, this.allowed, true),
-      refused: url => this.event({ event: 'navigationRefused', url: this.safeURL(url) }),
+      allowed: (url, main) => navigationAllowed(url, this.allowed, !main),
+      refused: url => this.emit({ event: 'navigationRefused', url: this.safeURL(url) }),
       failed: () => {
         this.emit({ event: 'closed', reason: 'documentGuardFailed' });
         void this.close().catch(() => {});
       },
     });
     this.context.on('page', popup => {
-      if (popup !== this.page && !this.userControl) {
-        this.event({ event: 'closed', reason: 'popupRefused' });
+      if (popup !== this.page) {
+        this.emit({ event: 'closed', reason: 'popupRefused' });
         void popup.close().catch(() => {});
       }
     });
     for (const extra of this.context.pages()) if (extra !== this.page) await extra.close();
-    await this.context.exposeBinding('__auraViewport', ({ page, frame }, value) => {
-      if (page === this.page && frame === page.mainFrame() && value &&
-          bounded(value.width, 1, 20000) && bounded(value.height, 1, 20000)) {
-        this.event({ event: 'viewportResized', width: value.width, height: value.height });
-      }
-    });
-    await this.context.addInitScript(() => {
-      if (window !== window.top) return;
-      window.addEventListener('resize', () => {
-        void window.__auraViewport({ width: innerWidth, height: innerHeight });
-      });
-    });
     this.page.on('framenavigated', frame => {
       // Closing lets go of the page before the browser has finished with it.
       if (!this.page || frame !== this.page.mainFrame()) return;
       const url = frame.url();
       // A refused network request may commit Chromium's internal error document; it sent no
       // external request and remains non-interactive to the host until an explicit allowlisted goto.
-      if (url === 'about:blank' || url === 'chrome-error://chromewebdata/' || (this.calibrating && url === CALIBRATION_URL)) return;
-      if (!navigationAllowed(url, this.allowed, this.userControl)) {
-        this.event({ event: 'navigationRefused', url: this.safeURL(url) });
+      if (url === 'about:blank' || url === 'chrome-error://chromewebdata/') return;
+      if (!navigationAllowed(url, this.allowed)) {
+        this.emit({ event: 'navigationRefused', url: this.safeURL(url) });
         // Defense in depth for non-network commits; Fetch is the pre-dispatch origin guard.
         void this.page.close().catch(() => {});
       } else {
         let clean = false;
         try { const u = new URL(url); clean = !u.search && !u.hash; } catch { /* unparseable is not clean */ }
-        this.event({ event: 'navigated', url: this.safeURL(url), clean });
+        this.emit({ event: 'navigated', url: this.safeURL(url), clean });
       }
     });
     this.page.on('close', () => this.emit({ event: 'closed', reason: 'pageClosed' }));
@@ -379,23 +376,56 @@ export class BrowserHost {
     this.chromePid = chrome.pid;
     // Playwright starts persistent contexts at about:blank. ReplayEngine owns all site navigation.
     if (this.page.url() !== 'about:blank') fail('unexpectedStartupPage');
+    // What the browser is doing, small, for the person to watch inside Aura.
+    this.preview = c.preview ?? null;
+    if (this.preview) {
+      await this.watch({ format: 'jpeg', quality: 60, maxWidth: 960, maxHeight: 540 }, data => this.writePreview(data));
+    }
     return { chromePid: this.chromePid };
+  }
+  // Only files directly in the folder: the name can hold no separator.
+  async servePage(route) {
+    let name = new URL(route.request().url()).pathname.slice(1), folder = this.pagesDir;
+    // Aura's drawing stage and its libraries ship beside this script.
+    if (Object.hasOwn(STAGE_FILES, name)) { folder = dirname(fileURLToPath(import.meta.url)); name = STAGE_FILES[name]; }
+    const type = PAGE_TYPES[name.split('.').pop()?.toLowerCase()];
+    if (!/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(name) || !type) return route.fulfill({ status: 404, body: 'Not found' });
+    try { return await route.fulfill({ status: 200, contentType: type, body: await readFile(join(folder, name)) }); }
+    catch { return route.fulfill({ status: 404, body: 'Not found' }); }
+  }
+  // Any written page can have parts marked to draw; the diagram pages already carry the stage.
+  async stageRuntime() {
+    if (!isPage(this.page.url())) fail('drawingNotFound');
+    if (!await this.page.evaluate(() => !!window.aura)) await this.page.addScriptTag({ url: `${PAGES_ORIGIN}/aura/stage.js` });
+    await this.page.evaluate(() => window.aura.ready);
+  }
+  async stage({ shown, drawn }) {
+    await this.guard();
+    if (!partNames(shown) || !partNames(drawn)) fail('invalidDrawing');
+    await this.stageRuntime();
+    if (!await this.page.evaluate(([shown, drawn]) => window.aura.stage(shown, drawn), [shown, drawn])) fail('drawingNotFound');
+    return {};
+  }
+  async drawing() {
+    await this.guard();
+    await this.stageRuntime();
+    return this.page.evaluate(() => window.aura.describe());
+  }
+  // A page's animations wait at their first frame until filming has started, so none is missed.
+  async hold() {
+    if (isPage(this.page.url())) {
+      await this.page.evaluate(() => document.getAnimations().forEach(a => { a.pause(); a.currentTime = 0; }));
+    }
+  }
+  async play() {
+    await this.guard({ allowBlank: true });
+    if (isPage(this.page.url())) await this.page.evaluate(() => document.getAnimations().forEach(a => a.play()));
+    return {};
   }
   safeURL(raw) {
     // URLs may contain auth codes or tokens. Events contain only origin/path, never query/hash/userinfo.
     try { const u = new URL(raw); return ['http:', 'https:'].includes(u.protocol) ? `${u.origin}${u.pathname}` : 'about:blank'; }
     catch { return 'about:blank'; }
-  }
-  async setUserControl(enabled) {
-    if (typeof enabled !== 'boolean' || !this.context) fail('invalidControl');
-    if (!enabled) {
-      if (!this.page || this.page.isClosed()) fail('notRunning');
-      // A premature Resume is not a Stop. Preserve the user's login page and popup work.
-      if (!navigationAllowed(this.page.url(), this.allowed, false)) fail('notReady');
-      for (const page of this.context.pages()) if (page !== this.page) await page.close();
-      this.userControl = false;
-    } else this.userControl = true;
-    return {};
   }
   async loginFields() {
     const password = this.page.locator('input[type=password]').filter({ visible: true });
@@ -409,7 +439,7 @@ export class BrowserHost {
     await this.guard();
     const until = Date.now() + 15000;
     while (true) {
-      if (secureForSignIn(this.page.url())) {
+      if (secureForSignIn(this.page.url()) && !isPage(this.page.url())) {
         const found = await whenSettled(async () => {
           const { username, password } = await this.loginFields();
           return !!username || await password.count() === 1;
@@ -425,7 +455,7 @@ export class BrowserHost {
     if (!text(name, 1024) || !text(secret, 1024) || !text(host, 512)) fail('invalidSignIn');
     // Checked before each value is typed: a page that moved elsewhere gets nothing.
     const stillThere = () => {
-      if (!secureForSignIn(this.page.url()) || new URL(this.page.url()).host !== host) fail('signInHostChanged');
+      if (!secureForSignIn(this.page.url()) || isPage(this.page.url()) || new URL(this.page.url()).host !== host) fail('signInHostChanged');
     };
     stillThere();
     const { username, password } = await this.loginFields();
@@ -459,16 +489,6 @@ export class BrowserHost {
     await session.detach();
     return {};
   }
-  async navigateForHandover(url) {
-    if (!this.userControl) fail('userControlRequired');
-    if (!this.page || this.page.isClosed()) fail('notRunning');
-    // Only the initial destination is allowlisted. The existing user-control request guard permits
-    // HTTP(S) identity-provider redirects, without granting the automated action vocabulary.
-    if (!this.allowed.has(origin(url))) fail('originRefused');
-    this.calibrating = false;
-    await this.page.goto(url, { waitUntil: 'domcontentloaded' });
-    return {};
-  }
   async ensureSafeInput(locator) {
     const info = await locator.evaluate(inputIdentity);
     if (sensitiveInput(info)) fail('sensitiveInput');
@@ -480,8 +500,46 @@ export class BrowserHost {
       await this.ensureSafeInput(locator);
     }
   }
-  async moveClick(locator, pacing) {
+  // Waits for the page to be tall enough, then glides there, as a person scrolling would.
+  async glide(locator, to, ownScroller, duration) {
+    return locator.evaluate(async (el, { to, ownScroller, duration }) => {
+      const scroller = ownScroller ? el : document.scrollingElement;
+      if (!scroller) return false;
+      const limit = () => ({ x: scroller.scrollWidth - scroller.clientWidth, y: scroller.scrollHeight - scroller.clientHeight });
+      // Much of a page can arrive after it has loaded.
+      const until = performance.now() + 4000;
+      while ((limit().y < to.y - 1 || limit().x < to.x - 1) && performance.now() < until) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      const end = { x: Math.max(0, Math.min(to.x, limit().x)), y: Math.max(0, Math.min(to.y, limit().y)) };
+      // Asked to go somewhere, on a page with nowhere to go.
+      if ((to.y > 1 && limit().y < 1) || (to.x > 1 && limit().x < 1)) return false;
+      const start = { x: scroller.scrollLeft, y: scroller.scrollTop };
+      // Longer for further, between a beat and a couple of seconds.
+      const length = duration ? Math.min(2200, Math.max(600, Math.hypot(end.x - start.x, end.y - start.y) * 0.9)) : 0;
+      const began = performance.now();
+      await new Promise(resolve => {
+        const step = now => {
+          const t = length ? Math.min(1, (now - began) / length) : 1;
+          const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+          scroller.scrollTo({ left: start.x + (end.x - start.x) * eased, top: start.y + (end.y - start.y) * eased, behavior: 'instant' });
+          if (t < 1) requestAnimationFrame(step); else requestAnimationFrame(() => resolve());
+        };
+        requestAnimationFrame(step);
+      });
+      return Math.abs(scroller.scrollLeft - end.x) <= 2 && Math.abs(scroller.scrollTop - end.y) <= 2;
+    }, { to: { x: to.x, y: to.y }, ownScroller, duration });
+  }
+  async reveal(locator, pacing) {
+    const box = await locator.boundingBox();
+    if (pacing.moveSeconds && box && this.window && (box.y < 0 || box.y + box.height > this.window.height)) {
+      const scrolled = await this.page.evaluate(() => document.scrollingElement?.scrollTop ?? 0);
+      await this.glide(this.page.locator(':root'), { x: 0, y: scrolled + box.y - this.window.height / 2 }, false, 1);
+    }
     await locator.scrollIntoViewIfNeeded();
+  }
+  async moveClick(locator, pacing) {
+    await this.reveal(locator, pacing);
     const rect = await locator.boundingBox();
     if (!rect) fail('elementNotVisible');
     const start = this.pointer, end = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
@@ -491,7 +549,7 @@ export class BrowserHost {
       const t = i / pacing.steps, eased = t * t * (3 - 2 * t);
       this.pointer = { x: start.x + (end.x - start.x) * eased, y: start.y + (end.y - start.y) * eased };
       await this.page.mouse.move(this.pointer.x, this.pointer.y);
-      this.event({ event: 'mouseMoved', ...this.pointer });
+      this.emit({ event: 'mouseMoved', ...this.pointer });
       if (pacing.moveSeconds) await delay(pacing.moveSeconds * 1000 / pacing.steps);
     }
     const stillOnTarget = await locator.evaluate((el, point) => {
@@ -499,8 +557,8 @@ export class BrowserHost {
       return hit === el || el.contains(hit);
     }, end);
     if (!stillOnTarget) fail('elementMovedOrCovered');
-    await this.page.mouse.down(); this.event({ event: 'mouseDown', ...end });
-    await this.page.mouse.up(); this.event({ event: 'mouseUp', ...end });
+    await this.page.mouse.down(); this.emit({ event: 'mouseDown', ...end });
+    await this.page.mouse.up(); this.emit({ event: 'mouseUp', ...end });
     return rect;
   }
   async waitTarget(target) {
@@ -519,8 +577,7 @@ export class BrowserHost {
     let rect, matched;
     switch (action.action) {
       case 'goto':
-        if (!navigationAllowed(action.url, this.allowed, false)) fail('originRefused');
-        this.calibrating = false;
+        if (!navigationAllowed(action.url, this.allowed)) fail('originRefused');
         await this.page.goto(action.url, { waitUntil: 'domcontentloaded' }); break;
       case 'click': case 'fill': {
         const result = await this.waitTarget(action.target); matched = result.matched;
@@ -558,25 +615,26 @@ export class BrowserHost {
         if (!action.to || !bounded(action.to.x, -10000000, 10000000) || !bounded(action.to.y, -10000000, 10000000)) fail('invalidScroll');
         const result = action.to.target == null ? null : await resolveTarget(this.page, action.to.target);
         if (result) matched = result.matched;
-        const scroll = async (el, to) => {
-          const scroller = to.target == null ? document.scrollingElement : el;
-          if (!scroller) return false;
-          scroller.scrollTo({ left: to.x, top: to.y, behavior: 'instant' });
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          return Math.abs(scroller.scrollLeft - to.x) <= 1 && Math.abs(scroller.scrollTop - to.y) <= 1;
-        };
-        const reached = await (result?.locator ?? this.page.locator(':root')).evaluate(scroll, action.to);
+        const reached = await this.glide(result?.locator ?? this.page.locator(':root'), action.to,
+          action.to.target != null, pacing.moveSeconds);
         if (!reached) fail('scrollPositionNotReached');
+        break;
+      }
+      case 'draw': case 'trace': {
+        if (!partNames(action.ids) || !bounded(action.seconds ?? 0, 0, 30)) fail('invalidDrawing');
+        await this.stageRuntime();
+        rect = await this.page.evaluate(([kind, ids, seconds]) => window.aura[kind](ids, seconds),
+          [action.action, action.ids, action.seconds ?? 0]);
+        if (!rect) fail('drawingNotFound');
         break;
       }
       case 'wait':
         if (!bounded(action.seconds, 0, 120)) fail('invalidWait');
         await delay(action.seconds * 1000); break;
-      case 'handover': fail('explicitUserControlRequired'); break;
       default: fail('unknownAction');
     }
     await this.guard();
-    return { rect, matched, viewport: await this.metrics() };
+    return { rect, matched };
   }
   async check(expectation, timeout) {
     if (!this.page || this.page.isClosed()) fail('notRunning');
@@ -602,27 +660,49 @@ export class BrowserHost {
     } while (true);
     return { satisfied: false };
   }
-  async calibration() {
-    await this.guard({ allowBlank: true }); this.calibrating = true;
-    try {
-      await this.page.goto(CALIBRATION_URL, { waitUntil: 'load' });
-      // Two animation frames plus a task boundary let the marker frame reach painting before Aura captures.
-      await this.page.evaluate(() => new Promise(resolve => {
-        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)));
-      }));
-    }
-    catch (e) { this.calibrating = false; throw e; }
-    const viewport = await this.metrics(), s = MARKER_SIZE, inset = MARKER_INSET;
-    const positions = [[inset, inset], [viewport.width - inset - s, inset],
-      [inset, viewport.height - inset - s], [viewport.width - inset - s, viewport.height - inset - s]];
-    return { viewport, background: BACKGROUND, markers: positions.map(([x, y], i) => ({ rect: { x, y, width: s, height: s }, color: COLORS[i] })) };
+  // Every new picture of the page becomes a numbered file, complete before it can be seen.
+  async startFrames({ dir }) {
+    await this.guard({ allowBlank: true });
+    if (!text(dir, 8192) || !dir.startsWith('/') || this.scale === null || this.filming) fail('invalidFrames');
+    this.filming = true;
+    await this.hold();
+    let count = 0;
+    await this.watch({ format: 'jpeg', quality: 92, maxWidth: Math.round(this.window.width * this.scale),
+      maxHeight: Math.round(this.window.height * this.scale) }, data => {
+      try {
+        const name = join(dir, String(++count).padStart(8, '0'));
+        writeFileSync(`${name}.tmp`, data);
+        renameSync(`${name}.tmp`, `${name}.jpg`);
+      } catch { /* The recording ended and took the folder with it. */ }
+      this.writePreview(data);
+    });
+    return {};
   }
-  async snapshot() {
-    await this.guard();
-    // Deliberately omit all names/text/attributes: these may echo a secret entered during login.
-    const snapshot = await this.page.evaluate(() => Array.from(document.querySelectorAll('button,a,input,select,textarea,[role]'))
-      .slice(0, 500).map(el => el.tagName.toLowerCase()).join('\n'));
-    return { snapshot };
+  // A page has one screencast: a take's full-size one replaces the preview's, and feeds both.
+  async watch(options, onFrame) {
+    if (this.screencast) await this.screencast.send('Page.stopScreencast');
+    else {
+      this.screencast = await this.context.newCDPSession(this.page);
+      this.screencast.on('Page.screencastFrame', frame => {
+        this.onFrame?.(Buffer.from(frame.data, 'base64'));
+        void this.screencast?.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {});
+      });
+    }
+    this.onFrame = onFrame;
+    await this.screencast.send('Page.startScreencast', options);
+  }
+  // At most a few times a second, always ending on the latest: a page that stops changing sends no more.
+  writePreview(data) {
+    if (!this.preview) return;
+    this.previewNext = data;
+    if (this.previewTimer) return;
+    this.previewTimer = setTimeout(() => {
+      this.previewTimer = null; this.previewAt = Date.now();
+      try {
+        writeFileSync(`${this.preview}.tmp`, this.previewNext);
+        renameSync(`${this.preview}.tmp`, this.preview);
+      } catch { /* Nobody to show it to. */ }
+    }, Math.max(0, 150 - (Date.now() - this.previewAt)));
   }
   async inspect() {
     await this.guard({ allowBlank: true });
@@ -638,11 +718,10 @@ export class BrowserHost {
       case 'launch': return this.launch(c);
       case 'perform': return this.perform(c.action, c.pacing);
       case 'check': return this.check(c.expectation, c.timeout);
-      case 'setUserControl': return this.setUserControl(c.enabled);
-      case 'navigateForHandover': return this.navigateForHandover(c.url);
-      case 'viewportMetrics': await this.guard({ allowBlank: true }); return this.metrics();
-      case 'showCalibrationPage': return this.calibration();
-      case 'snapshot': return this.snapshot();
+      case 'startFrames': return this.startFrames(c);
+      case 'play': return this.play();
+      case 'stage': return this.stage(c);
+      case 'drawing': return this.drawing();
       case 'signInForm': return this.signInForm();
       case 'signIn': return this.signIn(c);
       case 'clearSession': return this.clearSession();
@@ -653,7 +732,8 @@ export class BrowserHost {
     }
   }
   async close() {
-    const context = this.context; this.context = null; this.page = null;
+    const context = this.context; this.context = null; this.page = null; this.screencast = null;
+    this.filming = false; this.onFrame = null; clearTimeout(this.previewTimer); this.previewTimer = null;
     if (context) await context.close();
 
   }

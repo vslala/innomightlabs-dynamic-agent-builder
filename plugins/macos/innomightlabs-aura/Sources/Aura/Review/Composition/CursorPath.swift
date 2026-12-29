@@ -10,8 +10,8 @@ import Foundation
 /// Positions are normalized against the **source** screen frame, top-left origin, so the
 /// compositor can place them through the same crop and zoom as the picture. Pointer events are
 /// CSS pixels and are mapped here through the viewport the take was calibrated against.
-struct CursorPath: Equatable, Sendable {
-    struct Point: Equatable, Sendable {
+struct CursorPath: Equatable, Sendable, Codable {
+    struct Point: Equatable, Sendable, Codable {
         let t: TimeInterval
         let position: CGPoint
     }
@@ -21,6 +21,27 @@ struct CursorPath: Equatable, Sendable {
 
     private(set) var moves: [Point]
     private(set) var clicks: [Point]
+    /// Set for a timeline joined from several takes: the stretches that have a pointer. Each is on
+    /// its own, so the cursor never glides from one take into the next. Nil means the whole recording.
+    private(set) var spans: [TimeSpan]?
+
+    /// Several takes' paths on one timeline, each moved by its take's place in it.
+    static func joined(_ takes: [(path: CursorPath?, span: TimeSpan)]) -> CursorPath? {
+        var moves: [Point] = [], clicks: [Point] = [], spans: [TimeSpan] = []
+        for take in takes {
+            guard let path = take.path, !path.isEmpty else { continue }
+            moves += path.moves.map { Point(t: $0.t + take.span.start, position: $0.position) }
+            clicks += path.clicks.map { Point(t: $0.t + take.span.start, position: $0.position) }
+            spans.append(take.span)
+        }
+        return moves.isEmpty ? nil : CursorPath(moves: moves, clicks: clicks, spans: spans)
+    }
+
+    private init(moves: [Point], clicks: [Point], spans: [TimeSpan]) {
+        self.moves = moves
+        self.clicks = clicks
+        self.spans = spans
+    }
 
     /// - Parameter rippleSteps: the steps whose clicks make a ripple. Nil means every click does, for a
     ///   take whose spec is not known.
@@ -57,6 +78,11 @@ struct CursorPath: Equatable, Sendable {
     /// Nil before the first pointer event: a cursor that appears at a made-up spot is worse
     /// than none.
     func position(at time: TimeInterval) -> CGPoint? {
+        var moves = moves[...]
+        if let spans {
+            guard let span = spans.first(where: { time >= $0.start && time < $0.end }) else { return nil }
+            moves = moves.drop { $0.t < span.start }.prefix { $0.t < span.end }
+        }
         guard let first = moves.first, time >= first.t else { return nil }
         guard let next = moves.firstIndex(where: { $0.t > time }) else { return moves.last?.position }
         let previous = moves[next - 1]

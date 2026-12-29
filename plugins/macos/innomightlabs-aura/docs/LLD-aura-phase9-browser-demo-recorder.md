@@ -14,6 +14,9 @@ Testing rather than using Google Chrome, with Playwright 1.66.1; a `signIn` acti
 Keychain, so sign-in is no longer only a manual handover; the browser's password manager is off; narration can use
 the cloned voice; and a take writes captions from its narration.
 
+Later the same day, takes moved to a hidden 4K browser (Phase 10 notes). The window capture, viewport calibration
+and manual handover this document describes no longer exist.
+
 ## Text and keyboard capture fixes — 2026-10-17
 
 Chat composers often submit and clear their value on Enter without blurring, so native `change`

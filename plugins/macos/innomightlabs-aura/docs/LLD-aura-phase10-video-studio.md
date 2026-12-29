@@ -39,14 +39,68 @@ records and edits on its own. What that changes from the design below:
 - **Tools** (`Studio/Tools`), served over MCP: `browser_open`, `browser_look` (optionally with a screenshot),
   `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_sign_in`, `browser_sign_out`,
   `list_scenes`, `record_scene`, `get_script`, `reorder_scenes`, `delete_scene`, `video_timeline`, `video_edit`,
-  `export_video`, `job_status`. A scene's script is `SceneScript`, turned into a `DemoSpec`. Long work is a job
+  `export_video`, `write_page`, `read_page`, `draw_diagram`, `draw_board`, `set_pronunciation`, `list_pronunciations`, `ask_user`, `show_attachment`, `browser_hand_over`, `job_status`. A scene's script is `SceneScript`, turned into a `DemoSpec`. Long work is a job
   because Cursor abandons a tool call after about 60 s.
 - **Transport:** Aura's own binary run with `--aura-mcp-bridge` pipes the agent's stdio to a private Unix socket.
   The MCP protocol is small enough to speak directly; no SDK.
-- **Permissions:** calls to Aura's tools are allowed; anything else the agent asks to do is shown to the person.
+- **Permissions and confinement.** An agent reads pages and documents that others wrote, so it is confined by
+  macOS, not by instructions. Every session runs under `sandbox-exec` (`Confinement`): nothing under `/Users` or
+  `/Volumes` can be opened except the project's workspace, the agent's own settings and install, the Keychain and
+  Aura itself. Cursor also gets its own settings and data folders (`~/Library/Application Support/Aura/Agent`),
+  which refuse commands and file writes and allow Aura's tools; the person's settings, MCP servers and history are
+  not used. This replaces the earlier claim that anything else is shown to the person: a person's own Cursor
+  settings can allow everything without asking, and did. Cursor still asks before a tool Aura has not allowed,
+  which Aura shows. Project hooks do not run over ACP. Network is not restricted: the agent's web access is Aura's
+  browser, so what it can read in the project could still be sent somewhere by opening an address.
+  Conversations begun before this cannot be resumed and start afresh. `sandbox-exec` is deprecated by Apple,
+  though present and working in current macOS.
   Cursor may ask before it names the server, so `CursorProvider` also reads its MCP call title.
 - **Edits** run through the editor's own view model (`TakeEditor`), and captions follow narration edits.
-- **A locked or sleeping screen** cannot be captured, so recording refuses at once and says so.
+- **Takes are filmed from a hidden browser, in 4K.** The take's browser is headless and draws a 1440×810 page at
+  3840×2160; `BrowserFrameSource` writes its screencast frames into the ordinary recorder at 60 fps, so pause,
+  timing, events and the editor are unchanged. It needs no Screen Recording permission, works with the screen
+  locked, and shows no window. Capturing the on-screen window gave 1440×812 on a non-Retina display. Window
+  finding, viewport calibration and manual handover are removed: a hidden browser cannot be handed over. A sign-in
+  that fails ends the take; the person signs in through the visible exploring browser, whose profile the take
+  shares. Exploring is still on screen.
+- **The agent writes its own pages** (`write_page`, `read_page`) for slides, title cards and diagrams, so a video
+  is not limited to websites and the agent needs no shell or file access. They live in `project/pages/` and Aura's
+  browser serves them to itself from `https://pages.aura.invalid`: no server, no port. CSS animations are held at
+  their first frame until filming starts. A sign-in is never typed into one. No `.pptx` files are produced.
+- **Explaining by drawing.** `draw_diagram` (mermaid flowchart or sequence, hand-drawn look) and `draw_board`
+  (shapes placed on a whiteboard) make a page whose parts have names; each returns the names, layout problems and a
+  picture. A scene's `draw` step strokes parts onto the screen for as long as its line takes to say, and `trace`
+  runs a dot along arrows. The recorder performs both, so speech and drawing are in step without the agent
+  estimating times; parts a scene will draw are hidden before filming, and `shown` keeps earlier ones. The stage is
+  `aura-stage.js`, with mermaid 11.17.2 and rough.js 4.6.6 bundled (MIT, `drawing-licenses.txt`), so nothing is
+  fetched. Diagram labels are SVG text: HTML labels in a scaled drawing lost their last letters at a take's scale.
+  The real agent made a 50 s two-scene explanation this way, unprompted beyond the request.
+- **Pronunciation.** Chatterbox reads spelling and takes no phonemes ("API" was heard as "appy", "SDK" as "state
+  key"), so words are respelled just before speaking (`Pronunciations`); scripts and captions keep what was written.
+  Capitals are spelled by letter name ("ay pee eye"), which was heard right 20 times in 20 where spaced capitals
+  managed 10, with a small built-in list for words such as JSON and SQL. The person's entries win, edited in
+  Settings ▸ Voice or by the agent (`set_pronunciation`). Takes still vary: AWS, LLM and OAuth were sometimes wrong.
+- **Clarify, then produce** (supersedes "no approval gate" above). The agent researches, asks what the request
+  means, agrees a plan, then records without further stops. `ask_user` puts questions it wrote for this request on a
+  card in the conversation: options with what each means, a suggested one, room for "Other", and Skip. The tool
+  returns at once and the agent ends its turn, so nothing times out while the person thinks; answers arrive as the
+  next message. The first recording in a project is refused once if nothing was asked, as a reminder.
+- **Attached documents.** PDFs, Word, PowerPoint, images and plain text are attached with the paperclip or by
+  dragging, copied into `project/workspace/attachments/`, and given to the agent as paths, which it reads with its
+  own tools (tested: PDF text and scanned pages). Word and PowerPoint it cannot open, so their text is written
+  beside them when attached. `show_attachment` turns a page or picture into a file a slide can show. Excel, Keynote
+  and Pages files are refused with advice to export them. A cloud agent would need the files uploaded instead.
+- **The browser stays out of the way.** Exploring is hidden like filming, unless the person turns on "Show the
+  browser window". The Live tab shows what the browser is doing either way, from a small preview the browser host
+  keeps up to date. Keychain sign-in is unchanged. For a one-time code or CAPTCHA the agent calls
+  `browser_hand_over`: the window appears at the sign-in page, started afresh with the password filled, the person
+  finishes and presses Continue, and the window closes when the agent's turn ends. A site that asks for more no
+  longer counts as a wrong password, so the saved one is kept.
+- **Scrolling glides,** after waiting for the page to be tall enough: much of a page arrives after it loads.
+- **Re-recording by talking.** The agent is told which scene is open. Speech rewritten in the editor is written
+  back into that take's script, so recording again keeps the new words. Lines added afterwards belong to no step.
+- **The conversation** renders markdown blocks, starts a new message after each action, and shows the agent's
+  thinking dimmed.
 - **Only Cursor** (ACP) is connected. The InnomightLabs cloud backend is not built.
 
 Spikes answered: Cursor connects to the MCP server passed in `session/new`, asks permission for each call, passes
@@ -55,7 +109,10 @@ image results to the model, and times out a call after about 60 s.
 Verified with the real Cursor agent on a local practice site, before scenes: explore, sign in, record a narrated
 tour and change its closing line. With scenes, the agent's planning, exploring and sign-in were seen live, but the
 screen was locked, so **no scene has yet been recorded by it**; rendering, joining, export and editing were checked
-with generated stand-in takes. **Not yet run on a real site with a real account**, or with the Voice Studio voice.
+with generated stand-in takes. With the hidden recorder, the real agent then recorded two 3840×2160 scenes on the
+practice site and re-recorded one on request, and a scripted scene on innomightlabs.com's public pages scrolled,
+zoomed and clicked (9 s of video, 22 s to produce). **Not yet run on a real site with a real account**, or with the
+Voice Studio voice.
 
 ### Browser demo, sign-in and narration (built 2026-12-25)
 

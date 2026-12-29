@@ -88,8 +88,9 @@ final class TakeLibrary {
         let loading: Task<Void, any Error>
     }
 
-    /// A recording's edits changed.
-    var onEdit: (String) -> Void = { _ in }
+    /// A recording was opened, or its edits changed: what is now said in it.
+    var onOpen: (String, [NarrationLine]) -> Void = { _, _ in }
+    var onEdit: (String, [NarrationLine]) -> Void = { _, _ in }
 
     private let speech: SpeechEngineHub
     private var open: [String: Open] = [:]
@@ -128,10 +129,11 @@ final class TakeLibrary {
         let loading = Task { [weak self] in
             await review.load()
             _ = try await TakeEditor.opened(review)
+            self?.onOpen(session, review.store?.document.narration ?? [])
             self?.watching[session] = review.store?.$document
                 .dropFirst()
                 .removeDuplicates()
-                .sink { [weak self] _ in self?.onEdit(session) }
+                .sink { [weak self] in self?.onEdit(session, $0.narration) }
         }
         let entry = Open(review: review, loading: loading)
         open[session] = entry

@@ -113,7 +113,7 @@ final class SignInReplayTests: XCTestCase {
         XCTAssertEqual(browser.signedInWith.count, 2, "the take reuses it without asking")
     }
 
-    func testASavedSignInThatFailsIsForgottenAndTheBrowserHandedOver() async throws {
+    func testASavedSignInThatFailsIsForgottenAndNotTriedAgain() async throws {
         let vault = FakeVault()
         vault.saved["auth.example.com"] = Credential(username: "u", password: "stale")
         let (engine, browser, recorder) = try fixture(vault)
@@ -121,12 +121,28 @@ final class SignInReplayTests: XCTestCase {
         browser.checkResults = [false, false]
 
         try engine.start(spec: spec(), profileDirectory: recorder.folder.rootURL)
-        try await waitFor { if case .userControl = engine.state { true } else { false } }
+        await engine.waitUntilFinished()
 
         XCTAssertNil(vault.saved["auth.example.com"])
         XCTAssertEqual(browser.signedInWith.count, 1, "never retried, which could lock the account")
-        XCTAssertNotNil(engine.signInNote)
-        await engine.stop()
+        XCTAssertEqual(engine.lastError, "Rehearsal: " + ReplayError.signInFailed(forgotten: true).localizedDescription)
+    }
+
+    func testAPasswordTheSiteTookIsKeptWhenItThenAsksForMore() async throws {
+        let vault = FakeVault()
+        vault.saved["auth.example.com"] = Credential(username: "u", password: "right")
+        let (engine, browser, recorder) = try fixture(vault)
+        defer { recorder.removeFiles() }
+        // Never signed in, and the form is gone: a page asking for a one-time code.
+        browser.checkResults = [false, false]
+        browser.formGoesAfterSigningIn = true
+
+        try engine.start(spec: spec(), profileDirectory: recorder.folder.rootURL)
+        await engine.waitUntilFinished()
+
+        XCTAssertNotNil(vault.saved["auth.example.com"], "the password was not wrong")
+        XCTAssertEqual(engine.lastError, "Rehearsal: " + ReplayError.signInNeedsPerson.localizedDescription)
+        XCTAssertTrue(engine.lastError?.contains("browser_hand_over") == true)
     }
 
     func testAScenesLeadingSignInKeepsTheSessionAndHappensBeforeFilming() async throws {

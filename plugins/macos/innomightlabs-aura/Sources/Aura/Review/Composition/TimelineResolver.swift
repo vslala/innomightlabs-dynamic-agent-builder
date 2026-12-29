@@ -40,7 +40,9 @@ enum TimelineResolver {
 
         // A crop never applies to a camera promoted to the base layer.
         let screenCrop = screenSegments == nil ? nil : document.screenCrop
-        let renderSize = renderSize(for: baseSegments?.first, crop: screenCrop)
+        // The largest of the clips, so a smaller one joined to a larger is scaled up, not the reverse.
+        let largest = baseSegments?.max { area($0) < area($1) }
+        let renderSize = renderSize(for: largest, crop: screenCrop)
         let overlayKeyframes = resolveOverlay(document: document, timeMap: timeMap)
         let speech = document.speechReplacements.compactMap { replacement in
             speechClips[replacement.id].map {
@@ -156,6 +158,10 @@ enum TimelineResolver {
 
     private static func placeSegments(_ probes: [SourceTrackProbe]) -> [PlacedSegment] {
         probes.map { PlacedSegment(probe: $0, timeOffset: $0.alignmentCorrection) }
+    }
+
+    private static func area(_ probe: SourceTrackProbe) -> CGFloat {
+        (probe.displaySize?.width ?? 0) * (probe.displaySize?.height ?? 0)
     }
 
     /// The base track's display size, floored to even dimensions because HEVC wants them.

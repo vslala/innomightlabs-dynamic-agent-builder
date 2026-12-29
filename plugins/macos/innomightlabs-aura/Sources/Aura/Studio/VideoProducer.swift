@@ -1,18 +1,15 @@
 import Combine
-import CoreGraphics
 import Foundation
 
 enum ProductionError: Error, LocalizedError {
     case take(String, step: Int?)
     case stopped
-    case screenLocked
 
     var errorDescription: String? {
         switch self {
         case .take(let reason, let step):
             step.map { "Step \($0) failed: \(reason) Look at the page, fix the step, and record again." } ?? reason
         case .stopped: "The recording was stopped."
-        case .screenLocked: "The Mac's screen is locked or asleep, so nothing can be filmed. Ask the person to unlock it, then record again."
         }
     }
 }
@@ -20,6 +17,7 @@ enum ProductionError: Error, LocalizedError {
 /// Something only the person can do while the agent works.
 enum PersonRequest: Identifiable {
     case signIn(host: String, submit: (Credential) -> Void)
+    /// The browser is on screen for the person to do what only they can.
     case takeOver(reason: String, resume: () -> Void)
 
     var id: String {
@@ -44,23 +42,22 @@ struct VideoProducer {
     let recorder: RecordingController
     let vault: any CredentialStoring
     var voice: @MainActor () throws -> NarrationVoice.Resolved = { try NarrationVoice.resolve() }
-    var isScreenLocked: @MainActor () -> Bool = {
-        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
-            || CGDisplayIsAsleep(CGMainDisplayID()) != 0
-    }
 
     func record(
-        _ spec: DemoSpec, profile: URL, narrationCache: URL, output: URL,
+        _ spec: DemoSpec, profile: URL, pages: URL, preview: URL? = nil, narrationCache: URL, output: URL,
         ask: @escaping (PersonRequest?) -> Void, status: @escaping (String) -> Void
     ) async throws -> FinishedVideo {
-        guard !isScreenLocked() else { throw ProductionError.screenLocked }
         status("Preparing the narration")
         let narration = try await narration(for: spec, cache: narrationCache)
 
         status("Rehearsing")
         let replay = ReplayEngine(browser: try engine.browser(), recordingController: recorder, vault: vault)
-        try replay.start(spec: spec, profileDirectory: profile, options: ReplayOptions(narration: narration))
-        defer { ask(nil) }
+        try replay.start(spec: spec, profileDirectory: profile,
+                         options: ReplayOptions(narration: narration, pagesDirectory: pages, preview: preview))
+        defer {
+            ask(nil)
+            if let preview { try? FileManager.default.removeItem(at: preview) }
+        }
         var asked: String?
         while replay.isRunning {
             if Task.isCancelled {
@@ -99,22 +96,16 @@ struct VideoProducer {
     }
 
     private func request(from replay: ReplayEngine) -> PersonRequest? {
-        switch replay.state {
-        case .needsCredential(let request):
-            .signIn(host: request.host) { replay.provide($0) }
-        case .userControl:
-            .takeOver(reason: replay.signInNote ?? "Finish this step in the browser, then continue.") { replay.resume() }
-        default:
-            nil
-        }
+        guard case .needsCredential(let request) = replay.state else { return nil }
+        return .signIn(host: request.host) { replay.provide($0) }
     }
 
     private func describe(_ state: ReplayState) -> String {
         switch state {
-        case .launching, .calibrating: "Opening the browser"
+        case .launching: "Opening the browser"
         case .rehearsing: "Rehearsing"
         case .recording: "Recording"
-        case .userControl, .needsCredential: "Waiting for you"
+        case .needsCredential: "Waiting for you"
         case .stopping: "Saving the take"
         default: "Preparing"
         }

@@ -43,11 +43,11 @@ final class NarrationTests: XCTestCase {
         XCTAssertEqual(plan.map(\.text), ["Welcome.", "First.", "Third.", "Done."])
     }
 
-    func testBlankLinesAndHandoversAreNotSpoken() {
+    func testBlankLinesAndSignInsAreNotSpoken() {
         let plan = NarrationPlan.items(for: spec(
             intro: "   ", outro: "",
             steps: [
-                step("login", narration: "Sign in now.", action: .handover(reason: .login, doneWhen: nil)),
+                step("login", narration: "Sign in now.", action: .signIn(doneWhen: Expectation(url: "/home"))),
                 step("a", narration: "\n  Open it.  \n"),
                 step("b", narration: "  ")
             ]

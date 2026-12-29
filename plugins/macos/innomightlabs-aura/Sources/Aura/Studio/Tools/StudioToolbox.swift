@@ -9,9 +9,14 @@ final class StudioToolbox: ObservableObject {
     /// Something waiting on the person, shown in the conversation.
     @Published var request: PersonRequest?
     @Published private(set) var activity: String?
-    /// A scene was recorded, edited, moved or removed. The id is the one to show.
+    /// A scene was recorded, edited, moved or removed, or a page written. The id is the scene to show.
     var onScenesChanged: (String?) -> Void = { _ in }
     var onExport: (URL) -> Void = { _ in }
+    /// Puts questions to the person, in the conversation.
+    var onQuestions: (QuestionSet) -> Void = { _ in }
+    var hasAsked: () -> Bool = { false }
+    /// Reminded once to ask before the first recording.
+    private var remindedToAsk = false
     var onProjectChange: ((inout StudioProject) -> Void) -> Void = { _ in }
 
     let log: ActivityLog
@@ -22,11 +27,13 @@ final class StudioToolbox: ObservableObject {
     private let vault: any CredentialStoring
     private let explorer: BrowserExplorer
     private let takes: TakeLibrary
+    private let pronunciations: PronunciationStore
     private let jobs = ToolJobs()
 
     init(
         project: @escaping () -> StudioProject, store: ProjectStore, producer: VideoProducer,
-        vault: any CredentialStoring, explorer: BrowserExplorer, takes: TakeLibrary
+        vault: any CredentialStoring, explorer: BrowserExplorer, takes: TakeLibrary,
+        pronunciations: PronunciationStore = PronunciationStore()
     ) {
         self.project = project
         self.store = store
@@ -34,6 +41,7 @@ final class StudioToolbox: ObservableObject {
         self.vault = vault
         self.explorer = explorer
         self.takes = takes
+        self.pronunciations = pronunciations
         log = ActivityLog(file: store.folder(project().id).appendingPathComponent("activity.json"))
         explorer.onVisit = { [weak self] origin in
             self?.onProjectChange { project in
@@ -49,12 +57,25 @@ final class StudioToolbox: ObservableObject {
     func shutdown() async {
         jobs.cancelAll()
         pendingAnswer?(nil)
+        pendingResume?()
         request = nil
         await explorer.close()
     }
 
-    var tools: [AuraTool] { browserTools + sceneTools + [jobStatus] }
+    var tools: [AuraTool] { [askUser] + attachmentTools + browserTools + pageTools + sceneTools + voiceTools + [jobStatus] }
     var isBusy: Bool { jobs.isBusy }
+
+    /// The agent has finished answering.
+    func turnEnded() async {
+        guard !jobs.isBusy else { return }
+        await explorer.endHandOver()
+    }
+
+    /// The person changed whether they want to see the browser.
+    func browserPreferenceChanged() async {
+        guard !jobs.isBusy else { return }
+        try? await explorer.apply()
+    }
 
     /// Logs a call for the action panel, and returns what to do with its result. Waiting on a job
     /// is not logged: the job's own entry shows its progress.
@@ -71,14 +92,17 @@ final class StudioToolbox: ObservableObject {
         }
     }
 
-    private static let jobTools: Set<String> = ["browser_sign_in", "record_scene", "video_edit", "export_video"]
+    private static let jobTools: Set<String> = ["browser_sign_in", "browser_hand_over", "record_scene", "video_edit", "export_video"]
     private static let titles = [
         "browser_open": "Open page", "browser_look": "Look at the page", "browser_click": "Click",
         "browser_type": "Type", "browser_press": "Press key", "browser_scroll": "Scroll",
-        "browser_sign_in": "Sign in", "browser_sign_out": "Sign out", "list_scenes": "Read the scene list",
+        "browser_sign_in": "Sign in", "browser_hand_over": "Hand you the browser", "browser_sign_out": "Sign out", "list_scenes": "Read the scene list",
         "record_scene": "Record scene", "get_script": "Read a script", "reorder_scenes": "Reorder scenes",
         "delete_scene": "Delete a scene", "video_timeline": "Read a timeline", "video_edit": "Edit scene",
-        "export_video": "Export video",
+        "export_video": "Export video", "write_page": "Write a page", "read_page": "Read a page",
+        "draw_diagram": "Draw a diagram", "draw_board": "Draw a whiteboard",
+        "set_pronunciation": "Set a pronunciation", "list_pronunciations": "Read pronunciations",
+        "ask_user": "Ask you", "show_attachment": "Put your file in a slide",
     ]
 
     /// What the call was about, in a few words.
@@ -87,7 +111,8 @@ final class StudioToolbox: ObservableObject {
             return ["name", "text", "testId", "css", "role"].lazy.compactMap { target[$0]?.string }.first ?? ""
         }
         if let scene = arguments["scene"]?["name"]?.string { return scene }
-        return ["url", "scene", "text", "key"].lazy.compactMap { arguments[$0]?.string }.first ?? ""
+        if let first = arguments["questions"]?.array?.first?["question"]?.string { return first }
+        return ["name", "written", "url", "scene", "text", "key"].lazy.compactMap { arguments[$0]?.string }.first ?? ""
     }
 
     // MARK: - Browser
@@ -139,6 +164,13 @@ final class StudioToolbox: ObservableObject {
             AuraTool("browser_sign_in", "Sign in on the login form now showing, with the person's saved sign-in "
                      + "(Aura asks them if there is none). Returns a job.") { [unowned self] _ in
                 .json(signIn())
+            },
+            AuraTool("browser_hand_over", "Put the browser on screen for the person to do what only they can, such "
+                     + "as entering a one-time code or solving a CAPTCHA. Returns a job.",
+                     properties: ["reason": ["type": "string", "description": "What they need to do, in one sentence."]],
+                     required: ["reason"]) { [unowned self] arguments in
+                try refuseIfBusy()
+                return .json(handOver(arguments["reason"]?.string ?? "Finish this step in the browser."))
             },
             AuraTool("browser_sign_out", "Forget the open site's cookies and storage, so the signed-out path "
                      + "can be explored.") { [unowned self] _ in
@@ -199,6 +231,198 @@ final class StudioToolbox: ObservableObject {
     }
 
     private var pendingAnswer: ((Credential?) -> Void)?
+    private var pendingResume: (() -> Void)?
+
+    private func handOver(_ reason: String) -> ToolJobs.Snapshot {
+        job("Handing you the browser") { [self] progress in
+            try await explorer.handOver()
+            // Signing in started again from the beginning, so the saved password is filled once more.
+            if let host = try? await explorer.signInHost(), let credential = try vault.credential(for: host) {
+                _ = try await explorer.signIn(credential, host: host)
+            }
+            progress(.waiting_for_person, reason)
+            await withCheckedContinuation { continuation in
+                let resume = { [weak self] () -> Void in
+                    guard let self, pendingResume != nil else { return }
+                    pendingResume = nil
+                    request = nil
+                    continuation.resume()
+                }
+                pendingResume = resume
+                request = .takeOver(reason: reason) { resume() }
+            }
+            try Task.checkCancellation()
+            return "They pressed Continue. Look at the page to see where it is now."
+        }
+    }
+
+    // MARK: - Pages
+
+    private var pageTools: [AuraTool] {
+        drawingTools + [
+            AuraTool("write_page", "Write a page of your own, such as a slide or diagram, for Aura's browser to "
+                     + "show and film. Writing a name again replaces it. Returns its address.",
+                     properties: [
+                        "name": ["type": "string", "description": "A file name ending .html, .css, .js, .svg or .json."],
+                        "content": ["type": "string"],
+                     ], required: ["name", "content"]) { [unowned self] arguments in
+                try refuseIfBusy()
+                let name = arguments["name"]?.string ?? ""
+                guard let content = arguments["content"]?.string else { return .failure("content is required.") }
+                try store.writePage(name, content: content, in: id)
+                onScenesChanged(nil)
+                return .text(Pages.url(name))
+            },
+            AuraTool("read_page", "A page you wrote. Without a name, the files there are.",
+                     properties: ["name": ["type": "string"]]) { [unowned self] arguments in
+                if let name = arguments["name"]?.string { return .text(try store.page(name, in: id)) }
+                return .json(store.pages(id).map { Pages.url($0.lastPathComponent) })
+            },
+        ]
+    }
+
+    private var drawingTools: [AuraTool] {
+        let name: JSONValue = ["type": "string", "description": "A short name for the page, e.g. architecture."]
+        let look: [String: JSONValue] = [
+            "title": ["type": "string"],
+            "style": ["type": "string", "enum": ["sketch", "clean"], "description": "sketch (hand-drawn) is the default."],
+            "theme": ["type": "string", "enum": ["dark", "light"]],
+        ]
+        return [
+            AuraTool("draw_diagram", "Make a page from a mermaid flowchart or sequenceDiagram, laid out automatically, "
+                     + "whose parts a scene can draw one at a time. Returns its address, the part ids and a picture.",
+                     properties: look.merging(["name": name, "mermaid": ["type": "string"]]) { $1 },
+                     required: ["name", "mermaid"]) { [unowned self] arguments in
+                guard let source = arguments["mermaid"]?.string else { return .failure("mermaid is required.") }
+                return try await draw(.diagram, arguments, content: ["source": .string(source)])
+            },
+            AuraTool("draw_board", "Make a whiteboard page of shapes, arrows and words placed on a 1440×810 board, "
+                     + "whose items a scene can draw one at a time. Returns its address, ids, layout problems and a picture.",
+                     properties: look.merging(["name": name, "items": Self.boardItems]) { $1 },
+                     required: ["name", "items"]) { [unowned self] arguments in
+                guard let items = arguments["items"], items.array?.isEmpty == false else { return .failure("items are required.") }
+                return try await draw(.board, arguments, content: ["items": items])
+            },
+        ]
+    }
+
+    private static let boardItems: JSONValue = [
+        "type": "array",
+        "description": "Drawn in this order, later on top. A box that holds others is a container.",
+        "items": [
+            "type": "object",
+            "required": ["id", "kind"],
+            "properties": [
+                "id": ["type": "string"],
+                "kind": ["type": "string", "enum": ["box", "ellipse", "diamond", "cylinder", "text", "arrow", "line"]],
+                "x": ["type": "number", "description": "Left of a shape; centre of a text."],
+                "y": ["type": "number"], "width": ["type": "number"], "height": ["type": "number"],
+                "label": ["type": "string"],
+                "from": ["type": "string", "description": "Arrow or line: the id it leaves."],
+                "to": ["type": "string"],
+                "points": ["type": "array", "description": "[[x, y], …] for a freehand line, or to route an arrow.",
+                           "items": ["type": "array", "items": ["type": "number"]]],
+                "color": ["type": "string"], "fill": ["type": "string"], "dashed": ["type": "boolean"],
+                "size": ["type": "number", "description": "Text size."],
+            ],
+        ],
+    ]
+
+    private struct Drawn: Encodable {
+        let url: String
+        let ids: [String]
+        let problems: [String]
+    }
+
+    /// Writes the page, opens it, and reports what it drew.
+    private func draw(_ kind: Pages.Drawing, _ arguments: JSONValue, content: [String: JSONValue]) async throws -> ToolResult {
+        try refuseIfBusy()
+        var definition = content
+        for key in ["title", "style", "theme"] { definition[key] = arguments[key] }
+        let given = arguments["name"]?.string ?? ""
+        let name = given.hasSuffix(".html") ? given : "\(given).html"
+        try store.writePage(name, content: try Pages.page(kind, definition: .object(definition)), in: id)
+        onScenesChanged(nil)
+        guard let url = URL(string: Pages.url(name)) else { return .failure("name must be a plain file name.") }
+        activity = "Drawing \(given)"
+        _ = try await explorer.open(url)
+        let drawing = try await explorer.drawing()
+        var result = ToolResult.json(Drawn(url: url.absoluteString, ids: drawing.ids, problems: drawing.problems))
+        result.content.append(.image(try await explorer.screenshot(), mimeType: "image/jpeg"))
+        return result
+    }
+
+    // MARK: - Asking
+
+    private var askUser: AuraTool {
+        let option: JSONValue = [
+            "type": "object", "required": ["label"],
+            "properties": [
+                "label": ["type": "string", "description": "A concrete choice, in a few words."],
+                "detail": ["type": "string", "description": "What choosing it means for the video."],
+                "recommended": ["type": "boolean", "description": "The one you would pick."],
+            ],
+        ]
+        return AuraTool("ask_user", "Ask the person what they mean, as choices you work out for this request. They can "
+                        + "always type their own answer. Then end your turn: the answers arrive as the next message.",
+                        properties: [
+                            "intro": ["type": "string", "description": "One or two sentences: what you found and why you ask."],
+                            "questions": [
+                                "type": "array",
+                                "items": [
+                                    "type": "object", "required": ["id", "question", "options"],
+                                    "properties": [
+                                        "id": ["type": "string"], "question": ["type": "string"],
+                                        "why": ["type": "string"],
+                                        "multiple": ["type": "boolean", "description": "More than one may apply."],
+                                        "options": ["type": "array", "items": option],
+                                    ],
+                                ],
+                            ],
+                        ], required: ["questions"]) { [unowned self] arguments in
+            onQuestions(try QuestionSet.parse(arguments))
+            return .text("The questions are on screen. End your turn now, without calling anything else; their answers "
+                         + "arrive as your next message.")
+        }
+    }
+
+    // MARK: - Attachments
+
+    /// The agent reads attached files itself; only putting one in the video needs Aura.
+    private var attachmentTools: [AuraTool] {
+        [
+            AuraTool("show_attachment", "Make an attached picture or PDF page available to your pages, to show it in "
+                     + "the video. Returns its address.",
+                     properties: [
+                        "name": ["type": "string", "description": "The attached file's name, such as spec.pdf."],
+                        "page": ["type": "integer"],
+                     ], required: ["name"]) { [unowned self] arguments in
+                let page = arguments["page"].flatMap(number).map(Int.init) ?? 1
+                let url = try store.showAttachment(arguments["name"]?.string ?? "", page: page, in: id)
+                onScenesChanged(nil)
+                return .text(url)
+            },
+        ]
+    }
+
+    // MARK: - Voice
+
+    private var voiceTools: [AuraTool] {
+        [
+            AuraTool("set_pronunciation", "Teach the narrator how to say a word or phrase: give it spelled the way it "
+                     + "sounds. Applies to every project; captions keep the written word. An empty spoken removes it.",
+                     properties: ["written": ["type": "string"], "spoken": ["type": "string"]],
+                     required: ["written", "spoken"]) { [unowned self] arguments in
+                guard let written = arguments["written"]?.string, !written.isEmpty,
+                      let spoken = arguments["spoken"]?.string else { return .failure("written and spoken are required.") }
+                try pronunciations.set(written, spoken: spoken)
+                return .text("Saved. Record the scenes that say “\(written)” again to hear it.")
+            },
+            AuraTool("list_pronunciations", "The words the narrator is told how to say.") { [unowned self] _ in
+                .json(pronunciations.load().all)
+            },
+        ]
+    }
 
     // MARK: - Jobs
 
@@ -256,6 +480,11 @@ final class StudioToolbox: ObservableObject {
                                   "position": ["type": "integer", "description": "1-based place for a new scene."]],
                      required: ["scene"]) { [unowned self] arguments in
                 try refuseIfBusy()
+                if !remindedToAsk, !hasAsked(), store.scenes(id).isEmpty {
+                    remindedToAsk = true
+                    return .failure("Before the first recording, check what they mean with ask_user. If they told you "
+                                    + "not to ask, or you truly have nothing to ask, call record_scene again.")
+                }
                 let script = try SceneScript.parse(arguments["scene"] ?? .null)
                 return .json(try record(script, at: arguments["position"].flatMap(number).map(Int.init)))
             },
@@ -358,7 +587,8 @@ final class StudioToolbox: ObservableObject {
             let file = scene.nextTakeFile
             let output = store.folder(of: scene, in: id).appendingPathComponent(file)
             let video = try await producer.record(
-                spec, profile: store.browserProfile(id), narrationCache: store.narrationCache(id), output: output,
+                spec, profile: store.browserProfile(id), pages: store.pagesFolder(id), preview: store.liveView(id),
+                narrationCache: store.narrationCache(id), output: output,
                 ask: { [weak self] in self?.request = $0 },
                 status: { [weak self] text in
                     progress(self?.request == nil ? .running : .waiting_for_person, text)
@@ -366,7 +596,7 @@ final class StudioToolbox: ObservableObject {
             )
             scene = try find(script.scene)
             let duration = try await AVURLAsset(url: output).load(.duration).seconds
-            scene.add(SceneTake(session: video.take, file: file, duration: duration))
+            scene.add(SceneTake(session: video.take, file: file, duration: duration, script: script))
             try store.save(scene, in: id)
             onScenesChanged(scene.id)
             return "Recorded scene \(scene.order) (\(scene.name)), \(Int(duration.rounded())) seconds."
@@ -395,7 +625,7 @@ final class StudioToolbox: ObservableObject {
     {"op":"remove_zooms","ids":["<zoom id>"]}
     {"op":"set_cursor_style","visible":true,"scale":0.5-3,"ripple":true}
     {"op":"remove_range","start":<s>,"end":<s>}
-    Changing what happens on screen needs record_scene with a changed script.
+    Changing what happens on screen, or adding a line, needs record_scene with a changed script.
     """
 
     static let sceneSchema: JSONValue = [
@@ -407,13 +637,17 @@ final class StudioToolbox: ObservableObject {
             "start_url": ["type": "string", "description": "Each scene starts fresh at this address."],
             "intro": ["type": "string", "description": "Spoken before the first step."],
             "outro": ["type": "string", "description": "Spoken after the last step."],
+            "shown": ["type": "array", "items": ["type": "string"], "description":
+                "Parts already on screen when the scene begins, such as those earlier scenes drew."],
             "steps": [
                 "type": "array",
                 "items": [
                     "type": "object",
                     "required": ["action"],
                     "properties": [
-                        "action": ["type": "string", "enum": ["click", "type", "press", "scroll", "wait", "goto", "sign_in"]],
+                        "action": ["type": "string", "enum": ["click", "type", "press", "scroll", "wait", "goto", "sign_in", "draw", "trace"]],
+                        "ids": ["type": "array", "items": ["type": "string"], "description":
+                            "draw and trace: parts of a page from draw_diagram, draw_board or data-draw."],
                         "target": ["type": "object", "description": "From browser_look, for click and type."],
                         "text": ["type": "string"], "key": ["type": "string"], "url": ["type": "string"],
                         "y": ["type": "number"], "seconds": ["type": "number"],

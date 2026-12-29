@@ -12,10 +12,11 @@ final class ReplayEngineTests: XCTestCase {
     }
 
     private func fixture() throws -> (ReplayEngine, FakeReplayBrowser, FakeReplayRecorder, FakeReplayCapture) {
+        // Never the real Keychain.
         let browser = FakeReplayBrowser()
         let recorder = try FakeReplayRecorder()
         let capture = FakeReplayCapture()
-        let engine = ReplayEngine(browser: browser, recorder: recorder, capture: capture)
+        let engine = ReplayEngine(browser: browser, recorder: recorder, capture: capture, vault: FakeVault())
         return (engine, browser, recorder, capture)
     }
 
@@ -191,37 +192,17 @@ final class ReplayEngineTests: XCTestCase {
         XCTAssertEqual(engine.state, .idle)
     }
 
-    func testCalibrationFailureNamesViewportCalibrationWithoutStartingRehearsalOrSession() async throws {
+    func testACaptureThatCannotStartLeavesNoSession() async throws {
         let (engine, browser, recorder, capture) = try fixture()
         defer { recorder.removeFiles() }
-        capture.failure = ViewportCalibrator.CalibrationError.markersNotFound
+        capture.failure = BrowserHostError.refused("invalidFrames")
         try engine.start(spec: spec(), profileDirectory: recorder.folder.rootURL)
         await engine.waitUntilFinished()
         XCTAssertEqual(engine.state, .failed(reason: "browserFailed"))
-        XCTAssertEqual(engine.lastError, "Viewport calibration: " + ViewportCalibrator.CalibrationError.markersNotFound.localizedDescription)
-        XCTAssertTrue(browser.actions.isEmpty)
+        XCTAssertEqual(engine.lastError, "Preparing take: The browser refused the command (invalidFrames). Check the step and try again.")
         XCTAssertEqual(browser.closeCount, 1)
         XCTAssertEqual(recorder.starts, 0)
-        XCTAssertEqual(recorder.completedCount, 0)
-        XCTAssertNil(recorder.currentSessionFolder)
         XCTAssertNil(engine.sessionFolder)
-        XCTAssertNil(engine.failedStepID)
-        XCTAssertFalse(engine.lastError?.contains("retained") ?? true)
-    }
-
-    func testWindowLocatorFailuresKeepTrustedDetailsAndCalibrationPhase() async throws {
-        let errors: [ChromeWindowLocator.LocatorError] = [.invalidRequest, .notFound, .ambiguous, .captureUnavailable, .missingFrame]
-        for error in errors {
-            let (engine, browser, recorder, capture) = try fixture()
-            defer { recorder.removeFiles() }
-            capture.failure = error
-            try engine.start(spec: spec(), profileDirectory: recorder.folder.rootURL)
-            await engine.waitUntilFinished()
-            XCTAssertEqual(engine.lastError, "Viewport calibration: " + error.localizedDescription)
-            XCTAssertTrue(browser.actions.isEmpty)
-            XCTAssertEqual(recorder.starts, 0)
-            XCTAssertNil(engine.sessionFolder)
-        }
     }
 
     func testHostLocatorAmbiguityIdentifiesRehearsalAndFailedStepSafely() async throws {
@@ -259,17 +240,18 @@ final class ReplayEngineTests: XCTestCase {
             try engine.start(spec: spec(), profileDirectory: recorder.folder.rootURL)
             await engine.waitUntilFinished()
             let description = try XCTUnwrap(engine.lastError)
-            XCTAssertTrue(description.hasPrefix("Viewport calibration: "))
+            XCTAssertTrue(description.hasPrefix("Preparing take: "))
             XCTAssertFalse(description.contains(secret))
             XCTAssertFalse(description.contains("ambiguousLocator"))
             XCTAssertFalse(description.contains("retained"))
         }
         XCTAssertEqual(replayFailureDescription(BrowserHostError.refused(secret)),
-                       "The browser refused the command. Check the spec and try again.")
+                       "The browser refused the command. Check the step and try again.")
     }
 
     func testKnownHostCodesHaveFixedActionableDescriptions() {
-        let codes = ["elementNotFound", "ambiguousLocator", "sensitiveInput", "originRefused", "invalidLocator", "framesUnsupported", "notReady"]
+        let codes = ["elementNotFound", "ambiguousLocator", "sensitiveInput", "originRefused", "invalidLocator",
+                     "framesUnsupported", "scrollPositionNotReached", "browserFailure"]
         for code in codes {
             let description = replayFailureDescription(BrowserHostError.refused(code))
             XCTAssertTrue(description.contains("(\(code))"), code)
@@ -300,7 +282,7 @@ final class ReplayEngineTests: XCTestCase {
         capture.failure = ReplayError.recordingInterrupted
         try engine.start(spec: spec(), profileDirectory: recorder.folder.rootURL)
         await engine.waitUntilFinished()
-        XCTAssertEqual(engine.lastError, "Viewport calibration: The browser recording was interrupted.")
+        XCTAssertEqual(engine.lastError, "Preparing take: The browser recording was interrupted.")
         XCTAssertNil(engine.sessionFolder)
         XCTAssertEqual(recorder.starts, 0)
     }
@@ -318,91 +300,12 @@ final class ReplayEngineTests: XCTestCase {
         XCTAssertEqual(browser.closeCount, 1)
     }
 
-    func testAlreadySignedInSkipsHandoverUnlessForced() async throws {
-        let (engine, browser, recorder, _) = try fixture()
-        defer { recorder.removeFiles() }
-        let input = spec([.handover(reason: .login, doneWhen: Expectation(url: "/ready")), .wait(seconds: 0)])
-        try engine.start(spec: input, profileDirectory: recorder.folder.rootURL)
-        await engine.waitUntilFinished()
-        XCTAssertEqual(engine.state, .finished)
-        XCTAssertEqual(browser.controlChanges, [true, false, true, false])
-        XCTAssertEqual(browser.handoverNavigations, [url, url])
-        browser.controlChanges = []
-        browser.handoverNavigations = []
-
-        try engine.start(spec: input, profileDirectory: recorder.folder.rootURL,
-                         options: ReplayOptions(forceLoginHandover: true))
-        try await waitFor { if case .userControl = engine.state { true } else { false } }
-        XCTAssertEqual(recorder.starts, 1) // first take only
-        let commandCount = browser.commandCount
-        try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(browser.commandCount, commandCount) // no credential polling
-        engine.resume()
-        try await waitFor {
-            if case .userControl(let handover) = engine.state { handover.phase == .take } else { false }
-        }
-        XCTAssertEqual(recorder.starts, 1) // leading handover is still before capture
-        engine.resume()
-        await engine.waitUntilFinished()
-        XCTAssertEqual(engine.state, .finished)
-        XCTAssertEqual(browser.controlChanges, [true, false, true, false])
-        XCTAssertEqual(browser.handoverNavigations, [url, url])
-    }
-
-    func testMidTakeHandoverPausesAndNeedsManualResume() async throws {
-        let (engine, browser, recorder, _) = try fixture()
-        defer { recorder.removeFiles() }
-        browser.checkResult = false
-        let input = spec([.wait(seconds: 0), .handover(reason: .login, doneWhen: Expectation(url: "/ready")), .wait(seconds: 0)])
-        try engine.start(spec: input, profileDirectory: recorder.folder.rootURL,
-                         options: ReplayOptions(forceLoginHandover: true))
-        try await waitFor { if case .userControl = engine.state { true } else { false } }
-        browser.checkResult = true
-        engine.resume()
-        try await waitFor {
-            if case .userControl(let handover) = engine.state { handover.phase == .take } else { false }
-        }
-        XCTAssertEqual(recorder.state, .paused)
-        XCTAssertEqual(recorder.pauses, 1)
-        XCTAssertEqual(recorder.currentSessionTime(), 0)
-        let commandCount = browser.commandCount
-        try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(browser.commandCount, commandCount)
-        browser.checkResult = false
-        engine.resume()
-        try await waitFor {
-            if case .userControl(let handover) = engine.state { handover.expectationNotMet } else { false }
-        }
-        XCTAssertEqual(recorder.state, .paused)
-        browser.checkResult = true
-        engine.resume()
-        await engine.waitUntilFinished()
-        XCTAssertEqual(engine.state, .finished)
-        XCTAssertEqual(recorder.resumes, 1)
-        let log = try ActionLog.recoverJournal(from: recorder.folder.actionLogJournalURL)
-        XCTAssertFalse(log.entries.contains { $0.stepID == "s1" })
-    }
-
-    func testManualResetAndStopRetainNoUnstartedSession() async throws {
-        let (engine, browser, recorder, _) = try fixture()
-        defer { recorder.removeFiles() }
-        try engine.start(spec: spec(), profileDirectory: recorder.folder.rootURL,
-                         options: ReplayOptions(manualResetBeforeTake: true))
-        try await waitFor { if case .userControl(let handover) = engine.state { handover.phase == .reset } else { false } }
-        XCTAssertEqual(recorder.starts, 0)
-        XCTAssertEqual(browser.controlChanges, [true])
-        await engine.stop()
-        XCTAssertEqual(engine.state, .stopped)
-        XCTAssertFalse(engine.isRunning)
-        XCTAssertEqual(recorder.completedCount, 0)
-    }
-
-    func testStopDuringLaunchCalibrationRehearsalAndTake() async throws {
-        for phase in ["launch", "calibration", "rehearsal", "take"] {
+    func testStopDuringLaunchCaptureRehearsalAndTake() async throws {
+        for phase in ["launch", "capture", "rehearsal", "take"] {
             let (engine, browser, recorder, capture) = try fixture()
             defer { recorder.removeFiles() }
             if phase == "launch" { browser.blockLaunch = true }
-            if phase == "calibration" { capture.block = true }
+            if phase == "capture" { capture.block = true }
             browser.onPerform = { action, pacing in
                 guard case .wait = action else { return }
                 if (phase == "rehearsal" && pacing == .rehearsal) || (phase == "take" && pacing != .rehearsal) {
@@ -413,7 +316,7 @@ final class ReplayEngineTests: XCTestCase {
             try await waitFor {
                 switch (phase, engine.state) {
                 case ("launch", .launching): browser.launchCount > 0
-                case ("calibration", .calibrating): capture.calls > 0
+                case ("capture", .preparingTake): capture.calls > 0
                 case ("rehearsal", .rehearsing): true
                 case ("take", .recording): true
                 default: false
@@ -437,25 +340,27 @@ final class ReplayEngineTests: XCTestCase {
         XCTAssertEqual(engine.state, .stopped)
         XCTAssertEqual(browser.launchCount, 0)
         XCTAssertEqual(recorder.starts, 0)
-        engine.resume()
         await engine.stop()
         XCTAssertEqual(engine.state, .stopped)
     }
 
-    func testStopDuringPausedCredentialHandoverKeepsPartialTake() async throws {
+    /// A sign-in midway through a take pauses it while the person is asked.
+    private func pausedForSignIn() async throws -> (ReplayEngine, FakeReplayBrowser, FakeReplayRecorder) {
         let (engine, browser, recorder, _) = try fixture()
-        defer { recorder.removeFiles() }
-        let input = spec([.wait(seconds: 0), .handover(reason: .login, doneWhen: nil), .wait(seconds: 0)])
+        // Signed in while rehearsing, signed out by the time of the take.
+        browser.checkResults = [true, false]
+        let input = spec([.wait(seconds: 0), .signIn(doneWhen: Expectation(url: "/ready")), .wait(seconds: 0)])
         try engine.start(spec: input, profileDirectory: recorder.folder.rootURL)
-        try await waitFor { if case .userControl = engine.state { true } else { false } }
-        engine.resume()
-        try await waitFor {
-            if case .userControl(let handover) = engine.state { handover.phase == .take } else { false }
-        }
+        try await waitFor { if case .needsCredential = engine.state { true } else { false } }
         XCTAssertEqual(recorder.state, .paused)
+        return (engine, browser, recorder)
+    }
+
+    func testStopWhilePausedForSignInKeepsThePartialTake() async throws {
+        let (engine, browser, recorder) = try await pausedForSignIn()
+        defer { recorder.removeFiles() }
         let actionsBeforeStop = browser.actions.count
         await engine.stop()
-        engine.resume()
         XCTAssertEqual(engine.state, .stopped)
         XCTAssertEqual(browser.actions.count, actionsBeforeStop)
         XCTAssertEqual(recorder.resumes, 0)
@@ -463,22 +368,20 @@ final class ReplayEngineTests: XCTestCase {
         XCTAssertEqual(RecordingManifest.load(from: recorder.folder.manifestURL)?.browserTake?.status, .stopped)
     }
 
-    func testCleanupNeverStopsAnUnrelatedRecordingOnSharedController() async throws {
-        let (engine, _, recorder, _) = try fixture()
+    func testLosingTheRecorderWhilePausedFailsWithoutStoppingTheNewSession() async throws {
+        let (engine, browser, recorder) = try await pausedForSignIn()
         defer { recorder.removeFiles() }
-        let input = spec([.wait(seconds: 0), .handover(reason: .manual, doneWhen: nil)])
-        try engine.start(spec: input, profileDirectory: recorder.folder.rootURL)
-        try await waitFor { if case .userControl = engine.state { true } else { false } }
-        engine.resume()
-        try await waitFor {
-            if case .userControl(let handover) = engine.state { handover.phase == .take } else { false }
-        }
-        // Ordinary App controls ended the browser take and began another session.
-        recorder.currentSessionFolder = SessionFolder.make(date: Date(), suffix: "unrelated", baseDirectory: recorder.folder.rootURL)
+        // An expected pause is healthy and must not close the host.
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(browser.closeCount, 0)
+        recorder.currentSessionFolder = SessionFolder.make(date: Date(), suffix: "new-session", baseDirectory: recorder.folder.rootURL)
         recorder.state = .recording
-        await engine.stop()
+        try await waitFor { if case .failed = engine.state { true } else { false } }
+        XCTAssertEqual(engine.state, .failed(reason: "recordingInterrupted"))
         XCTAssertEqual(recorder.state, .recording)
+        XCTAssertEqual(recorder.resumes, 0)
         XCTAssertEqual(recorder.completedCount, 0)
+        XCTAssertGreaterThan(browser.closeCount, 0)
     }
 
     func testRetakeStillReceivesSafetyEventsOnSharedHost() async throws {
@@ -489,82 +392,14 @@ final class ReplayEngineTests: XCTestCase {
         XCTAssertEqual(engine.state, .finished)
         browser.onPerform = { _, pacing in
             if pacing != .rehearsal {
-                browser.emit(.viewportResized(CGSize(width: 10, height: 10)))
+                browser.emit(.navigationRefused(URL(string: "https://refused.example")!))
                 try await Task.sleep(for: .seconds(60))
             }
         }
         try engine.start(spec: spec(), profileDirectory: recorder.folder.rootURL)
         await engine.waitUntilFinished()
-        XCTAssertEqual(engine.state, .failed(reason: "viewportResized"))
+        XCTAssertEqual(engine.state, .failed(reason: "navigationRefused"))
         XCTAssertEqual(recorder.completedCount, 2)
-    }
-
-    func testBlankLaunchCalibratesThenGrantsControlBeforeLeadingLoginNavigation() async throws {
-        let (engine, browser, recorder, _) = try fixture()
-        defer { recorder.removeFiles() }
-        let input = spec([.handover(reason: .login, doneWhen: Expectation(url: "/ready")), .wait(seconds: 0)])
-        try engine.start(spec: input, profileDirectory: recorder.folder.rootURL,
-                         options: ReplayOptions(forceLoginHandover: true))
-        try await waitFor { browser.handoverNavigations.count == 1 }
-        XCTAssertEqual(Array(browser.trace.prefix(4)), ["launchBlank", "calibration", "grantControl", "handoverNavigation"])
-        XCTAssertTrue(browser.actions.isEmpty)
-        XCTAssertEqual(recorder.starts, 0)
-        XCTAssertTrue(browser.userControl)
-        // Force means offering control on startURL, not signing out or typing credentials.
-        engine.resume()
-        try await waitFor { browser.handoverNavigations.count == 2 }
-        XCTAssertEqual(browser.handoverNavigations, [url, url])
-        XCTAssertEqual(browser.actions.count, 1) // rehearsal wait only; no ordinary goto
-        engine.resume()
-        await engine.waitUntilFinished()
-        XCTAssertEqual(engine.state, .finished)
-    }
-
-    func testNotReadyResumeKeepsUserControlAndAllowsExplicitRetry() async throws {
-        let (engine, browser, recorder, _) = try fixture()
-        defer { recorder.removeFiles() }
-        let input = spec([.wait(seconds: 0), .handover(reason: .login, doneWhen: nil), .wait(seconds: 0)])
-        try engine.start(spec: input, profileDirectory: recorder.folder.rootURL)
-        try await waitFor { if case .userControl = engine.state { true } else { false } }
-        engine.resume()
-        try await waitFor {
-            if case .userControl(let handover) = engine.state { handover.phase == .take } else { false }
-        }
-        browser.notReadyCount = 1
-        engine.resume()
-        try await waitFor {
-            if case .userControl(let handover) = engine.state { handover.expectationNotMet } else { false }
-        }
-        XCTAssertTrue(browser.userControl)
-        XCTAssertEqual(recorder.state, .paused)
-        XCTAssertEqual(recorder.resumes, 0)
-        let commandCount = browser.commandCount
-        try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(browser.commandCount, commandCount)
-        engine.resume()
-        await engine.waitUntilFinished()
-        XCTAssertEqual(engine.state, .finished)
-        XCTAssertEqual(recorder.resumes, 1)
-    }
-
-    func testLeadingLoginExternalRedirectStaysInHandoverUntilManualRetry() async throws {
-        let (engine, browser, recorder, _) = try fixture()
-        defer { recorder.removeFiles() }
-        browser.notReadyCount = 1
-        let input = spec([.handover(reason: .login, doneWhen: Expectation(url: "/ready")), .wait(seconds: 0)])
-        try engine.start(spec: input, profileDirectory: recorder.folder.rootURL)
-        try await waitFor { browser.controlChanges == [true, false] }
-        XCTAssertTrue(browser.userControl)
-        XCTAssertTrue(browser.actions.isEmpty)
-        XCTAssertEqual(browser.handoverNavigations, [url])
-        let commandCount = browser.commandCount
-        try await Task.sleep(for: .milliseconds(80))
-        XCTAssertEqual(browser.commandCount, commandCount)
-        engine.resume()
-        await engine.waitUntilFinished()
-        XCTAssertEqual(engine.state, .finished)
-        XCTAssertEqual(recorder.starts, 1)
-        XCTAssertEqual(browser.handoverNavigations, [url, url])
     }
 
     func testRecorderLossClosesHostDuringAwaitedActionAndExpectation() async throws {
@@ -596,132 +431,8 @@ final class ReplayEngineTests: XCTestCase {
         }
     }
 
-    func testLostOwnerDuringPausedHandoverFailsWithoutResumeOrStoppingNewSession() async throws {
-        let (engine, browser, recorder, _) = try fixture()
-        defer { recorder.removeFiles() }
-        let input = spec([.wait(seconds: 0), .handover(reason: .manual, doneWhen: nil)])
-        try engine.start(spec: input, profileDirectory: recorder.folder.rootURL)
-        try await waitFor { if case .userControl = engine.state { true } else { false } }
-        engine.resume()
-        try await waitFor {
-            if case .userControl(let handover) = engine.state { handover.phase == .take } else { false }
-        }
-        // An expected pause is healthy and must not close the host.
-        try await Task.sleep(for: .milliseconds(80))
-        XCTAssertEqual(recorder.state, .paused)
-        XCTAssertEqual(browser.closeCount, 0)
-        recorder.currentSessionFolder = SessionFolder.make(date: Date(), suffix: "new-session", baseDirectory: recorder.folder.rootURL)
-        recorder.state = .recording
-        try await waitFor { if case .failed = engine.state { true } else { false } }
-        XCTAssertEqual(engine.state, .failed(reason: "recordingInterrupted"))
-        XCTAssertEqual(recorder.state, .recording)
-        XCTAssertEqual(recorder.resumes, 0)
-        XCTAssertGreaterThan(browser.closeCount, 0)
-    }
-
-    func testCalibrationRetriesFreshAttemptsUntilMarkersPaint() async throws {
-        var attempts = 0
-        let origin = ContinuousClock.now
-        var elapsed: Duration = .zero
-        let viewport = try await ChromeReplayCapture.calibrateWhenPainted(
-            now: { origin.advanced(by: elapsed) },
-            sleep: { elapsed += $0 }
-        ) {
-            attempts += 1
-            if attempts < 3 { throw ViewportCalibrator.CalibrationError.markersNotFound }
-            return FakeReplayCapture.viewport
-        }
-        XCTAssertEqual(attempts, 3)
-        XCTAssertEqual(elapsed, .milliseconds(200))
-        XCTAssertEqual(viewport, FakeReplayCapture.viewport)
-    }
-
-    func testCalibrationRetryHasDeadlineAndDoesNotRetryOtherFailures() async throws {
-        let origin = ContinuousClock.now
-        var elapsed: Duration = .zero
-        var attemptTimes: [Duration] = []
-        var sleeps: [Duration] = []
-        let now = { origin.advanced(by: elapsed) }
-        let sleep: (Duration) async throws -> Void = { duration in
-            sleeps.append(duration)
-            elapsed += duration
-        }
-        do {
-            _ = try await ChromeReplayCapture.calibrateWhenPainted(
-                timeout: .milliseconds(25), retryDelay: .milliseconds(10), now: now, sleep: sleep
-            ) {
-                attemptTimes.append(elapsed)
-                throw ViewportCalibrator.CalibrationError.markersNotFound
-            }
-            XCTFail("Missing markers must time out")
-        } catch {
-            XCTAssertEqual(error as? ViewportCalibrator.CalibrationError, .markersNotFound)
-        }
-        XCTAssertEqual(attemptTimes, [.zero, .milliseconds(10), .milliseconds(20)])
-        XCTAssertEqual(sleeps, [.milliseconds(10), .milliseconds(10), .milliseconds(5)])
-        XCTAssertEqual(elapsed, .milliseconds(25))
-
-        elapsed = .zero
-        attemptTimes = []
-        sleeps = []
-        do {
-            _ = try await ChromeReplayCapture.calibrateWhenPainted(now: now, sleep: sleep) {
-                attemptTimes.append(elapsed)
-                throw ViewportCalibrator.CalibrationError.inconsistentGeometry
-            }
-            XCTFail("Invalid geometry is not a paint race")
-        } catch {
-            XCTAssertEqual(error as? ViewportCalibrator.CalibrationError, .inconsistentGeometry)
-        }
-        XCTAssertEqual(attemptTimes, [.zero])
-        XCTAssertTrue(sleeps.isEmpty)
-        XCTAssertEqual(elapsed, .zero)
-    }
-
-    func testCalibrationAttemptCanExhaustDeadlineWithoutSleepingOrRetrying() async throws {
-        let origin = ContinuousClock.now
-        var elapsed: Duration = .zero
-        var attempts = 0
-        var sleeps = 0
-        do {
-            _ = try await ChromeReplayCapture.calibrateWhenPainted(
-                timeout: .milliseconds(25),
-                now: { origin.advanced(by: elapsed) },
-                sleep: { _ in sleeps += 1 }
-            ) {
-                attempts += 1
-                elapsed += .milliseconds(25)
-                throw ViewportCalibrator.CalibrationError.markersNotFound
-            }
-            XCTFail("An attempt that reaches the deadline must not retry")
-        } catch {
-            XCTAssertEqual(error as? ViewportCalibrator.CalibrationError, .markersNotFound)
-        }
-        XCTAssertEqual(attempts, 1)
-        XCTAssertEqual(sleeps, 0)
-        XCTAssertEqual(elapsed, .milliseconds(25))
-    }
-
-    func testCalibrationRetrySleepIsCancellable() async throws {
-        var attempts = 0
-        let task = Task {
-            try await ChromeReplayCapture.calibrateWhenPainted(retryDelay: .seconds(1)) {
-                attempts += 1
-                throw ViewportCalibrator.CalibrationError.markersNotFound
-            }
-        }
-        try await waitFor { attempts == 1 }
-        task.cancel()
-        do {
-            _ = try await task.value
-            XCTFail("Calibration must cancel during retry sleep")
-        } catch { XCTAssertTrue(error is CancellationError) }
-        XCTAssertEqual(attempts, 1)
-    }
-
-    func testResizeRefusalAndClosedFailWithFinalizedPartialSession() async throws {
-        let events: [BrowserEvent] = [.viewportResized(CGSize(width: 900, height: 600)),
-                                     .navigationRefused(URL(string: "https://refused.example")!), .closed(reason: "private host detail")]
+    func testRefusalAndClosedFailWithFinalizedPartialSession() async throws {
+        let events: [BrowserEvent] = [.navigationRefused(URL(string: "https://refused.example")!), .closed(reason: "private host detail")]
         for event in events {
             let (engine, browser, recorder, _) = try fixture()
             defer { recorder.removeFiles() }
@@ -747,11 +458,7 @@ final class FakeReplayBrowser: BrowserDriving {
     nonisolated let events: AsyncStream<BrowserEvent>
     private let continuation: AsyncStream<BrowserEvent>.Continuation
     var actions: [(DemoAction, ActionPacing)] = []
-    var controlChanges: [Bool] = []
-    var handoverNavigations: [URL] = []
     var trace: [String] = []
-    var userControl = false
-    var notReadyCount = 0
     var launchCount = 0
     var closeCount = 0
     var commandCount = 0
@@ -777,19 +484,17 @@ final class FakeReplayBrowser: BrowserDriving {
     func perform(_ action: DemoAction, pacing: ActionPacing) async throws -> ActionOutcome {
         commandCount += 1; actions.append((action, pacing))
         trace.append("perform")
-        XCTAssertFalse(userControl, "Ordinary actions cannot run under user control")
-        if case .handover = action { XCTFail("Handovers must never be performed by the host") }
         try await onPerform?(action, pacing)
-        return ActionOutcome(viewport: FakeReplayCapture.viewport.viewport)
+        return ActionOutcome()
     }
     func check(_ expectation: Expectation, timeout: TimeInterval) async throws -> Bool {
         commandCount += 1
-        XCTAssertFalse(userControl, "Do not inspect page content during handover")
         try await onCheck?()
         return checkResults.isEmpty ? checkResult : checkResults.removeFirst()
     }
+    var formGoesAfterSigningIn = false
     func signInHost() async throws -> String {
-        XCTAssertFalse(userControl)
+        if formGoesAfterSigningIn, !signedInWith.isEmpty { throw BrowserHostError.refused("signInFormNotFound") }
         return "auth.example.com"
     }
     func signIn(_ credential: Credential, host: String) async throws {
@@ -800,22 +505,10 @@ final class FakeReplayBrowser: BrowserDriving {
         sessionsCleared += 1
         trace.append("clearSession")
     }
-    func setUserControl(_ enabled: Bool) async throws {
-        commandCount += 1; controlChanges.append(enabled)
-        trace.append(enabled ? "grantControl" : "returnControl")
-        if !enabled && notReadyCount > 0 {
-            notReadyCount -= 1
-            throw BrowserHostError.refused("notReady")
-        }
-        userControl = enabled
-    }
-    func navigateForHandover(to url: URL) async throws {
-        XCTAssertTrue(userControl)
-        commandCount += 1; handoverNavigations.append(url); trace.append("handoverNavigation")
-    }
-    func viewportMetrics() async throws -> BrowserViewportMetrics { FakeReplayCapture.viewport.viewport }
-    func showCalibrationPage() async throws -> BrowserCalibration { throw BrowserHostError.unavailable }
-    func snapshot() async throws -> String { XCTFail("Replay must not request page content"); return "" }
+    func startFrames(into directory: URL) async throws {}
+    func play() async throws { trace.append("play") }
+    var staged: [(shown: [String], drawn: [String])] = []
+    func stage(shown: [String], drawn: [String]) async throws { staged.append((shown, drawn)) }
     func close() async {
         closeCount += 1
         let completion = onClose; onClose = nil; completion?()
@@ -830,9 +523,9 @@ final class FakeReplayCapture: ReplayCapturePreparing {
     var calls = 0
     var block = false
     var failure: (any Error)?
-    func prepare(browser: any BrowserDriving, session: BrowserSession, window: WindowSize) async throws -> ReplayCapture {
+    func prepare(browser: any BrowserDriving, window: WindowSize) async throws -> ReplayCapture {
         calls += 1
-        (browser as? FakeReplayBrowser)?.trace.append("calibration")
+        (browser as? FakeReplayBrowser)?.trace.append("capture")
         if block { try await Task.sleep(for: .seconds(60)) }
         if let failure { throw failure }
         return ReplayCapture(request: RecordingRequest(profile: RecordingProfile(tracks: [.screen])), viewport: Self.viewport)
@@ -948,6 +641,30 @@ extension ReplayEngineTests {
             XCTAssertTrue(FileManager.default.fileExists(atPath: recorder.folder.narrationClipURL(for: line.id).path),
                           "each clip sits beside the session, named by its line")
         }
+    }
+
+    func testADrawingLastsAsLongAsItsLineAndStartsHidden() async throws {
+        let (engine, browser, recorder, _) = try fixture()
+        defer { recorder.removeFiles() }
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("aura-drawn-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        var demo = spec([.draw(ids: ["api"]), .trace(ids: ["user->api"])])
+        demo.shown = ["user"]
+        demo.steps[0].narration = "The API."
+        let track = NarrationTrack(clips: [.step("s0"): try clip(2, text: "The API.", directory: cache)])
+
+        try engine.start(spec: demo, profileDirectory: recorder.folder.rootURL, options: ReplayOptions(narration: track))
+        await engine.waitUntilFinished()
+
+        XCTAssertEqual(engine.state, .finished)
+        XCTAssertEqual(browser.staged.map(\.shown), [["user"], ["user"]], "hidden for the rehearsal and the take")
+        XCTAssertEqual(browser.staged.map(\.drawn), [["api"], ["api"]])
+        let drawings = browser.actions.map(\.0).filter { !$0.drawingIDs.isEmpty }
+        XCTAssertEqual(drawings, [
+            .draw(ids: ["api"], seconds: 0), .trace(ids: ["user->api"], seconds: 0),
+            .draw(ids: ["api"], seconds: 2 - NarrationTiming.actionLead), .trace(ids: ["user->api"], seconds: 1.4),
+        ])
     }
 
     func testATakeWithNoNarrationIsUnchanged() async throws {

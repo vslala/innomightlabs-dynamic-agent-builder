@@ -38,7 +38,6 @@ struct ScrollPosition: Codable, Equatable, Sendable {
     var target: ElementTarget? = nil
 }
 
-enum HandoverReason: String, Codable, Sendable { case login, manual }
 enum ClickEmphasis: String, Codable, Sendable { case none, ripple }
 
 enum ZoomHint: Equatable, Sendable, Codable {
@@ -105,23 +104,37 @@ enum DemoAction: Equatable, Sendable, Codable {
     case press(key: String)
     case scroll(to: ScrollPosition)
     case wait(seconds: TimeInterval)
-    case handover(reason: HandoverReason, doneWhen: Expectation?)
     /// Aura signs in on the login form in front of it with the person's saved sign-in for that
     /// host. Off camera. `doneWhen` is what only a signed-in page shows.
     case signIn(doneWhen: Expectation)
+    /// Draws these parts of a written page, one after another. `seconds` is set when performed, to
+    /// last as long as the line spoken over it.
+    case draw(ids: [String], seconds: TimeInterval? = nil)
+    /// Runs a dot along these arrows, or lights these parts up.
+    case trace(ids: [String], seconds: TimeInterval? = nil)
 
-    private enum Keys: String, CodingKey { case action, url, target, value, key, to, seconds, reason, doneWhen }
+    private enum Keys: String, CodingKey { case action, url, target, value, key, to, seconds, doneWhen, ids }
 
     /// Signing in: not filmed, so nothing is said over it.
-    var isSignIn: Bool {
-        if case .signIn = self { true } else { false }
+    /// The same action lasting `seconds`, for one that draws.
+    func lasting(_ seconds: TimeInterval) -> DemoAction {
+        switch self {
+        case .draw(let ids, _): .draw(ids: ids, seconds: seconds)
+        case .trace(let ids, _): .trace(ids: ids, seconds: seconds)
+        default: self
+        }
     }
 
-    var isOffCamera: Bool {
+    /// The parts a written page must have for this step.
+    var drawingIDs: [String] {
         switch self {
-        case .handover, .signIn: true
-        default: false
+        case .draw(let ids, _), .trace(let ids, _): ids
+        default: []
         }
+    }
+
+    var isSignIn: Bool {
+        if case .signIn = self { true } else { false }
     }
 
     init(from decoder: Decoder) throws {
@@ -133,8 +146,9 @@ enum DemoAction: Equatable, Sendable, Codable {
         case "press": self = .press(key: try c.decode(String.self, forKey: .key))
         case "scroll": self = .scroll(to: try c.decode(ScrollPosition.self, forKey: .to))
         case "wait": self = .wait(seconds: try c.decode(Double.self, forKey: .seconds))
-        case "handover": self = .handover(reason: try c.decode(HandoverReason.self, forKey: .reason), doneWhen: try c.decodeIfPresent(Expectation.self, forKey: .doneWhen))
         case "signIn": self = .signIn(doneWhen: try c.decode(Expectation.self, forKey: .doneWhen))
+        case "draw": self = .draw(ids: try c.decode([String].self, forKey: .ids), seconds: try c.decodeIfPresent(Double.self, forKey: .seconds))
+        case "trace": self = .trace(ids: try c.decode([String].self, forKey: .ids), seconds: try c.decodeIfPresent(Double.self, forKey: .seconds))
         default: throw DemoSpecError.invalid("Unknown browser action")
         }
     }
@@ -149,10 +163,12 @@ enum DemoAction: Equatable, Sendable, Codable {
         case .press(let key): try c.encode("press", forKey: .action); try c.encode(key, forKey: .key)
         case .scroll(let to): try c.encode("scroll", forKey: .action); try c.encode(to, forKey: .to)
         case .wait(let seconds): try c.encode("wait", forKey: .action); try c.encode(seconds, forKey: .seconds)
-        case .handover(let reason, let doneWhen):
-            try c.encode("handover", forKey: .action); try c.encode(reason, forKey: .reason); try c.encodeIfPresent(doneWhen, forKey: .doneWhen)
         case .signIn(let doneWhen):
             try c.encode("signIn", forKey: .action); try c.encode(doneWhen, forKey: .doneWhen)
+        case .draw(let ids, let seconds):
+            try c.encode("draw", forKey: .action); try c.encode(ids, forKey: .ids); try c.encodeIfPresent(seconds, forKey: .seconds)
+        case .trace(let ids, let seconds):
+            try c.encode("trace", forKey: .action); try c.encode(ids, forKey: .ids); try c.encodeIfPresent(seconds, forKey: .seconds)
         }
     }
 
@@ -215,15 +231,18 @@ struct DemoSpec: Codable, Equatable, Sendable {
     var parameters: [String: String]
     var intro: String? = nil
     var outro: String? = nil
+    /// Parts of a written page already on screen when the take begins; those it draws are hidden until then.
+    var shown: [String]? = nil
     var steps: [DemoStep]
 
-    private enum Keys: String, CodingKey { case format, id, revision, title, startURL, allowedOrigins, window, parameters, intro, outro, steps }
+    private enum Keys: String, CodingKey { case format, id, revision, title, startURL, allowedOrigins, window, parameters, intro, outro, shown, steps }
 
     init(id: UUID = UUID(), revision: Int = 0, title: String, startURL: URL, allowedOrigins: [String],
-         window: WindowSize, parameters: [String: String] = [:], intro: String? = nil, outro: String? = nil, steps: [DemoStep]) {
+         window: WindowSize, parameters: [String: String] = [:], intro: String? = nil, outro: String? = nil, shown: [String]? = nil,
+         steps: [DemoStep]) {
         self.id = id; self.revision = revision; self.title = title; self.startURL = startURL
         self.allowedOrigins = allowedOrigins; self.window = window; self.parameters = parameters
-        self.intro = intro; self.outro = outro; self.steps = steps
+        self.intro = intro; self.outro = outro; self.shown = shown; self.steps = steps
     }
 
     init(from decoder: Decoder) throws {
@@ -234,6 +253,7 @@ struct DemoSpec: Codable, Equatable, Sendable {
         allowedOrigins = try c.decode([String].self, forKey: .allowedOrigins); window = try c.decode(WindowSize.self, forKey: .window)
         parameters = try c.decodeIfPresent([String: String].self, forKey: .parameters) ?? [:]
         intro = try c.decodeIfPresent(String.self, forKey: .intro); outro = try c.decodeIfPresent(String.self, forKey: .outro)
+        shown = try c.decodeIfPresent([String].self, forKey: .shown)
         steps = try c.decode([DemoStep].self, forKey: .steps)
         try validate()
     }
@@ -244,7 +264,8 @@ struct DemoSpec: Codable, Equatable, Sendable {
         try c.encode(title, forKey: .title); try c.encode(startURL, forKey: .startURL)
         try c.encode(allowedOrigins, forKey: .allowedOrigins); try c.encode(window, forKey: .window)
         try c.encode(parameters, forKey: .parameters); try c.encodeIfPresent(intro, forKey: .intro)
-        try c.encodeIfPresent(outro, forKey: .outro); try c.encode(steps, forKey: .steps)
+        try c.encodeIfPresent(outro, forKey: .outro); try c.encodeIfPresent(shown, forKey: .shown)
+        try c.encode(steps, forKey: .steps)
     }
 
     static func origin(of url: URL) throws -> String {
@@ -298,6 +319,10 @@ struct DemoSpec: Codable, Equatable, Sendable {
         try require(parameters.count <= 128, "Too many parameters")
         for (key, value) in parameters { try require(!key.isEmpty, "Empty parameter name"); try string(key, 128); try string(value, 16384) }
         for text in [intro, outro].compactMap({ $0 }) { try string(text) }
+        func parts(_ ids: [String]) throws {
+            try require(ids.count <= 200 && ids.allSatisfy { !$0.isEmpty && $0.utf8.count <= 200 }, "Invalid drawing part names")
+        }
+        try parts(shown ?? [])
         for step in steps {
             try require(!step.id.isEmpty, "Empty step id"); try string(step.id, 128); try string(step.intent)
             if let text = step.narration { try string(text) }
@@ -318,8 +343,11 @@ struct DemoSpec: Codable, Equatable, Sendable {
                             try require(p.x.isFinite && p.y.isFinite && abs(p.x) <= 10_000_000 && abs(p.y) <= 10_000_000, "Invalid scroll position")
                             if let t = p.target { try target(t) }
             case .wait(let seconds): try require(seconds.isFinite && (0...120).contains(seconds), "Invalid wait duration")
-            case .handover(_, let doneWhen): if let e = doneWhen { try expectation(e) }
             case .signIn(let doneWhen): try expectation(doneWhen)
+            case .draw(let ids, let seconds), .trace(let ids, let seconds):
+                try require(!ids.isEmpty, "A draw or trace step names at least one part")
+                try parts(ids)
+                try require(seconds.map { $0.isFinite && (0...30).contains($0) } ?? true, "Invalid drawing duration")
             }
         }
     }

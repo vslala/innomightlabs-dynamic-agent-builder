@@ -66,6 +66,8 @@ struct SessionFolder {
     var actionLogURL: URL { rootURL.appendingPathComponent("action-log.json") }
     var actionLogJournalURL: URL { rootURL.appendingPathComponent("action-log.jsonl") }
     var viewportURL: URL { rootURL.appendingPathComponent("viewport.json") }
+    /// Only in a recording joined from several takes: the pointer's path across all of them.
+    var cursorURL: URL { rootURL.appendingPathComponent("cursor.json") }
 
     private static let idFormatter: DateFormatter = {
         let formatter = DateFormatter()

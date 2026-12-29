@@ -13,10 +13,12 @@ struct RecordingRequest: Sendable {
     var microphoneDeviceID: String?
     var hidesSystemCursor: Bool = false
     var browserTake: BrowserTakeMetadata? = nil
+    /// Set for a browser take: the screen track comes from these instead of `screenTarget`.
+    var browserFrames: BrowserFrames? = nil
 
     var isValid: Bool {
         guard profile.isRecordable else { return false }
-        if profile.needsScreenCaptureStream && screenTarget == nil { return false }
+        if profile.needsScreenCaptureStream && screenTarget == nil && browserFrames == nil { return false }
         return true
     }
 
@@ -30,7 +32,8 @@ struct RecordingRequest: Sendable {
             cameraDeviceID: cameraDeviceID,
             microphoneDeviceID: microphoneDeviceID,
             hidesSystemCursor: hidesSystemCursor,
-            browserTake: browserTake
+            browserTake: browserTake,
+            browserFrames: browserFrames
         )
     }
 }

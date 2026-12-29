@@ -57,6 +57,40 @@ actor FilmstripExtractor {
         return Filmstrip(interval: plan.interval, frameSize: frameSize, frames: frames)
     }
 
+    /// One strip over a timeline made of several files, black where there is no picture.
+    func extract(clips: [(url: URL, start: TimeInterval, duration: TimeInterval)], duration: TimeInterval) async -> Filmstrip? {
+        let plan = Filmstrip.plan(duration: duration)
+        guard plan.count > 0, let blank = Self.blank() else { return nil }
+        var frames = [Data](repeating: blank, count: plan.count)
+        var frameSize = Filmstrip.extractionSize
+        for clip in clips {
+            let inside = (0..<plan.count).filter {
+                let time = (Double($0) + 0.5) * plan.interval
+                return time >= clip.start && time < clip.start + clip.duration
+            }
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: clip.url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = Filmstrip.extractionSize
+            for index in inside {
+                if Task.isCancelled { return nil }
+                let local = (Double(index) + 0.5) * plan.interval - clip.start
+                guard let image = try? await generator.image(at: Timeline.time(seconds: local)).image,
+                      let jpeg = Self.jpeg(from: image) else { continue }
+                frames[index] = jpeg
+                frameSize = CGSize(width: image.width, height: image.height)
+            }
+        }
+        return Filmstrip(interval: plan.interval, frameSize: frameSize, frames: frames)
+    }
+
+    private static func blank() -> Data? {
+        let size = Filmstrip.extractionSize
+        let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
+                                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        return context?.makeImage().flatMap { jpeg(from: $0) }
+    }
+
     /// JPEG rather than PNG: these are photographic thumbnails where PNG would be several
     /// times larger for no visible gain at 160px.
     private static func jpeg(from image: CGImage, quality: CGFloat = 0.72) -> Data? {

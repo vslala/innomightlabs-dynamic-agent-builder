@@ -76,7 +76,30 @@ private struct ProjectFiles: View {
                     }
                 }
             }
+            files(session.store.attachments(session.project.id), in: "attachments")
+            pages
             exports
+        }
+    }
+
+    @ViewBuilder private func files(_ files: [URL], in folder: String) -> some View {
+        if !files.isEmpty {
+            ExplorerFolder(name: folder) {
+                ForEach(files, id: \.self) { file in
+                    ExplorerFile(file: file)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var pages: some View {
+        let files = session.store.pages(session.project.id)
+        if !files.isEmpty {
+            ExplorerFolder(name: "pages") {
+                ForEach(files, id: \.self) { file in
+                    ExplorerFile(file: file)
+                }
+            }
         }
     }
 
@@ -147,12 +170,13 @@ private struct ExplorerFolder<Content: View>: View {
     }
 }
 
-/// A video on disk; a click plays it.
+/// A file on disk; a click opens it.
 private struct ExplorerFile: View {
     let file: URL
 
     var body: some View {
-        ExplorerRow(name: file.lastPathComponent, symbol: "film", isSelected: false) {
+        ExplorerRow(name: file.lastPathComponent, symbol: file.pathExtension == "mp4" ? "film" : "doc.richtext",
+                    isSelected: false) {
             NSWorkspace.shared.open(file)
         }
         .contextMenu { RevealButton(file: file) }

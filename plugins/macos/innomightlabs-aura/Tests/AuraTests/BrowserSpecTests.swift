@@ -10,7 +10,7 @@ final class BrowserSpecTests: XCTestCase {
         DemoSpec(title: "Build a chatbot", startURL: URL(string: "https://example.com/dashboard")!,
                  allowedOrigins: ["https://example.com"], window: WindowSize(width: 1440, height: 900),
                  parameters: ["site_url": "https://example.org"], steps: [
-                    .init(id: "s1", action: .handover(reason: .login, doneWhen: Expectation(visible: .init(role: "button", name: "New agent"))), intent: "Sign in"),
+                    .init(id: "s1", action: .signIn(doneWhen: Expectation(visible: .init(role: "button", name: "New agent"))), intent: "Sign in"),
                     .init(id: "s2", action: .click(.init(candidates: [.init(testId: "new-agent"), .init(role: "button", name: "New agent")])), intent: "Open builder", expect: Expectation(url: "/agents/new"), narration: "Create an agent.", zoom: .target, emphasis: .ripple),
                     .init(id: "s3", action: .fill(.init(candidates: [.init(role: "textbox", name: "Website")]), value: .parameter("site_url")), intent: "Enter website")
                  ])
@@ -45,7 +45,7 @@ final class BrowserSpecTests: XCTestCase {
         let target = ElementTarget(candidates: [.init(text: "Create")])
         let actions: [DemoAction] = [.goto(URL(string: "https://example.com/new")!), .click(target),
             .fill(target, value: .literal("Website")), .press(key: "Enter"), .scroll(to: .init(x: 0, y: 640)),
-            .wait(seconds: 0.4), .handover(reason: .manual, doneWhen: nil)]
+            .wait(seconds: 0.4), .signIn(doneWhen: Expectation(url: "/home"))]
         for action in actions {
             let data = try JSONEncoder().encode(action)
             XCTAssertEqual(try JSONDecoder().decode(DemoAction.self, from: data), action)

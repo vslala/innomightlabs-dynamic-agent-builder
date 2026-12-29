@@ -22,7 +22,7 @@ enum NarrationPlan {
             return trimmed.isEmpty ? nil : NarrationItem(slot: slot, text: trimmed)
         }
         let steps = spec.steps.compactMap { step -> NarrationItem? in
-            if step.action.isOffCamera { return nil }
+            if step.action.isSignIn { return nil }
             return item(.step(step.id), step.narration)
         }
         return [item(.intro, spec.intro)].compactMap { $0 } + steps + [item(.outro, spec.outro)].compactMap { $0 }
@@ -79,14 +79,18 @@ enum NarrationRenderer {
         voiceID: String,
         using synthesizer: any SpeechSynthesizing,
         cacheDirectory directory: URL,
+        pronunciations: Pronunciations = PronunciationStore().load(),
         progress: @Sendable (Int) -> Void = { _ in }
     ) async throws -> NarrationTrack {
         var clips: [NarrationSlot: NarrationClip] = [:]
         for (index, item) in items.enumerated() {
             try Task.checkCancellation()
-            let url = directory.appendingPathComponent(cacheKey(text: item.text, voiceID: voiceID)).appendingPathExtension("m4a")
+            // Keyed by what is said, so a new pronunciation speaks the line again.
+            let key = cacheKey(text: pronunciations.speakable(item.text), voiceID: voiceID)
+            let url = directory.appendingPathComponent(key).appendingPathExtension("m4a")
             if !FileManager.default.fileExists(atPath: url.path) {
-                let spoken = try await SpeechReplacementRenderer.speakNaturally(text: item.text, voice: voice, using: synthesizer)
+                let spoken = try await SpeechReplacementRenderer.speakNaturally(
+                    text: item.text, voice: voice, using: synthesizer, pronunciations: pronunciations)
                 try SpeechReplacementRenderer.write(spoken, to: url)
             }
             clips[item.slot] = NarrationClip(text: item.text, url: url, duration: try duration(of: url))
