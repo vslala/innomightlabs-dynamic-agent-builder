@@ -9,7 +9,11 @@
  *
  * Set `indexed: false` for pages search engines should skip (sign-in, payment
  * returns). Paths with a `:param` are routed but never listed in the sitemap.
- * Indexed pages carry a `title` and `section`, which the /sitemap page lists.
+ * Indexed pages carry a `title` and `section`, which the /sitemap page lists,
+ * plus a `description` the build plugin injects into that page's HTML shell
+ * (title, meta description, canonical, Open Graph, Twitter card, JSON-LD).
+ * Dashboard/auth/app routes are deliberately absent: they get no shell,
+ * no sitemap entry and no SEO metadata from here.
  */
 
 import { FEATURES } from './features';
@@ -21,33 +25,36 @@ export interface PublicPage {
   indexed: boolean;
   title?: string;
   section?: SitemapSection;
+  /** Search/social description for indexed pages; injected at build time. */
+  description?: string;
 }
 
 export const SITE_ORIGIN = "https://innomightlabs.com";
 
 export const PUBLIC_PAGES = [
-  { path: "/", indexed: true, title: "Home", section: "Product" },
+  { path: "/", indexed: true, title: "Home", section: "Product", description: "Build AI agents with InnomightLabs. Tell Ila what you need: she plans and builds agents, knowledge bases and chat widgets as a kit you can change or roll back." },
   ...FEATURES.map(feature => ({
     path: feature.path,
     indexed: true,
     title: feature.title,
     section: 'Product' as const,
+    description: feature.seoDescription,
   })),
-  { path: "/pricing", indexed: true, title: "Pricing", section: "Product" },
-  { path: "/downloads", indexed: true, title: "Downloads", section: "Product" },
-  { path: "/downloads/plugins/wordpress-ai-search", indexed: true, title: "Innomight AI Search for WordPress", section: "Product" },
+  { path: "/pricing", indexed: true, title: "Pricing", section: "Product", description: "InnomightLabs pricing: start free with the whole AI agent platform, then scale with paid plans for agents, knowledge bases, automations and chat widgets." },
+  { path: "/downloads", indexed: true, title: "Downloads", section: "Product", description: "Download InnomightLabs apps and plugins, including the Innomight AI Search plugin for WordPress." },
+  { path: "/downloads/plugins/wordpress-ai-search", indexed: true, title: "Innomight AI Search for WordPress", section: "Product", description: "Innomight AI Search for WordPress: add AI-powered search and answers grounded in your own site content to your WordPress website." },
   { path: "/downloads/plugins/:pluginId", indexed: false },
-  { path: "/whats-new", indexed: true, title: "What's New", section: "Product" },
-  { path: "/contact", indexed: true, title: "Contact", section: "Product" },
-  { path: "/docs/quick-start", indexed: true, title: "Quick Start", section: "Documentation" },
-  { path: "/docs/automations", indexed: true, title: "Automations", section: "Documentation" },
-  { path: "/docs/agent-to-agent", indexed: true, title: "Agent2Agent", section: "Documentation" },
-  { path: "/docs/public-api", indexed: true, title: "Public API", section: "Documentation" },
-  { path: "/docs/faq", indexed: true, title: "FAQ", section: "Documentation" },
-  { path: "/legal/terms", indexed: true, title: "Terms of Service", section: "Legal" },
-  { path: "/legal/privacy", indexed: true, title: "Privacy Policy", section: "Legal" },
-  { path: "/legal/pricing", indexed: true, title: "Pricing Policy", section: "Legal" },
-  { path: "/sitemap", indexed: true, title: "Sitemap", section: "Product" },
+  { path: "/whats-new", indexed: true, title: "What's New", section: "Product", description: "What is new in InnomightLabs: the latest AI agent platform features, skills, connectors and improvements." },
+  { path: "/contact", indexed: true, title: "Contact", section: "Product", description: "Contact Innomight Labs about building AI agents, knowledge bases, automations and chat widgets for your team." },
+  { path: "/docs/quick-start", indexed: true, title: "Quick Start", section: "Documentation", description: "InnomightLabs quick start: create your first AI agent, connect a knowledge base and embed a chat widget on your website." },
+  { path: "/docs/automations", indexed: true, title: "Automations", section: "Documentation", description: "InnomightLabs automations documentation: run AI agents on a schedule or trigger, with every run recorded and auditable." },
+  { path: "/docs/agent-to-agent", indexed: true, title: "Agent2Agent", section: "Documentation", description: "InnomightLabs Agent2Agent documentation: let AI agents collaborate and hand work to each other safely." },
+  { path: "/docs/public-api", indexed: true, title: "Public API", section: "Documentation", description: "InnomightLabs public API documentation: call your AI agents from your own systems and embed them anywhere." },
+  { path: "/docs/faq", indexed: true, title: "FAQ", section: "Documentation", description: "InnomightLabs frequently asked questions about AI agents, memory, knowledge bases, connectors, pricing and embedding." },
+  { path: "/legal/terms", indexed: true, title: "Terms of Service", section: "Legal", description: "InnomightLabs Terms of Service for the AI agent platform operated by Innomight Labs Ltd." },
+  { path: "/legal/privacy", indexed: true, title: "Privacy Policy", section: "Legal", description: "InnomightLabs Privacy Policy: how Innomight Labs Ltd collects, uses and protects your data." },
+  { path: "/legal/pricing", indexed: true, title: "Pricing Policy", section: "Legal", description: "InnomightLabs Pricing Policy: how plans, billing, renewals and refunds work." },
+  { path: "/sitemap", indexed: true, title: "Sitemap", section: "Product", description: "Sitemap of public InnomightLabs pages: product, features, pricing, documentation and legal pages." },
   { path: "/login", indexed: false },
   { path: "/login-success", indexed: false },
   { path: "/invitations/accept", indexed: false },
@@ -89,6 +96,55 @@ export function buildRobotsTxt(origin: string = SITE_ORIGIN): string {
     `Sitemap: ${origin}/sitemap.xml`,
     "",
   ].join("\n");
+}
+
+export interface PageMeta {
+  title: string;
+  description: string;
+  canonical: string;
+  image: string;
+}
+
+const BRAND = "InnoMight Labs";
+const HOME_TITLE = "InnoMight Labs - Tell Ila what you need. She builds it, you ship it.";
+
+/** Search/social metadata for an indexed public page. */
+export function pageMeta(page: PublicPage, origin: string = SITE_ORIGIN): PageMeta {
+  const title = page.path === "/" ? HOME_TITLE : `${page.title ?? BRAND} | ${BRAND}`;
+  return {
+    title,
+    description: page.description ?? "",
+    canonical: origin + page.path,
+    image: `${origin}/icon-512.png`,
+  };
+}
+
+/** JSON-LD structured data for an indexed public page (WebPage + publisher). */
+export function pageJsonLd(page: PublicPage, origin: string = SITE_ORIGIN): string {
+  const meta = pageMeta(page, origin);
+  const graph: Record<string, unknown>[] = [
+    {
+      "@type": "WebPage",
+      name: meta.title,
+      description: meta.description,
+      url: meta.canonical,
+      isPartOf: { "@type": "WebSite", name: BRAND, url: `${origin}/` },
+      publisher: { "@type": "Organization", name: "Innomight Labs Ltd", url: `${origin}/` },
+    },
+  ];
+  if (page.path === "/") {
+    graph.push({
+      "@type": "SoftwareApplication",
+      name: "InnomightLabs",
+      applicationCategory: "BusinessApplication",
+      operatingSystem: "Web",
+      url: meta.canonical,
+      description: meta.description,
+      offers: { "@type": "Offer", price: "0", priceCurrency: "GBP" },
+    });
+  }
+  // Escape "<" so a description can never close the script element early.
+  return JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c");
 }
 
 function escapeXml(value: string): string {

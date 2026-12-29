@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Connect, ResolvedConfig } from "vite";
-import { publicPagesPlugin } from "./vite-plugin-public-pages";
+import { applyPageMeta, publicPagesPlugin } from "./vite-plugin-public-pages";
 import { indexablePaths } from "../src/routes/publicPages";
 
 const mediaFiles = [
@@ -33,7 +33,7 @@ function setupPlugin(root: string, command = "build", base = "/") {
   return plugin;
 }
 
-const shell = '<!doctype html><html><head><title>App</title></head><body><div id="root"></div></body></html>';
+const shell = '<!doctype html><html><head><title>Home Title</title><meta name="description" content="Home description" /><meta property="og:title" content="Home Title" /></head><body><div id="root"></div></body></html>';
 
 describe("WordPress demo media", () => {
   it.each(mediaFiles)("fails a build when canonical %s is missing", async (filename) => {
@@ -86,7 +86,7 @@ describe("WordPress demo media", () => {
 });
 
 describe("static public route shells", () => {
-  it("emits only the additional nonindexed invitation shell, leaving public SEO unchanged", async () => {
+  it("injects per-page SEO meta into public shells and only a noindex invitation shell besides", async () => {
     const { root, directory } = await createFixture();
     try {
       await writeFile(path.join(root, "dist/index.html"), shell);
@@ -96,7 +96,19 @@ describe("static public route shells", () => {
       const invitation = await readFile(path.join(root, "dist/invitations/accept.html"), "utf8");
       expect(invitation).toContain('<meta name="robots" content="noindex, nofollow" />');
       expect(invitation).toContain('<div id="root"></div>');
-      expect(await readFile(path.join(root, "dist/docs/faq.html"), "utf8")).toBe(shell);
+      const faq = await readFile(path.join(root, "dist/docs/faq.html"), "utf8");
+      expect(faq).toContain("<title>FAQ | InnoMight Labs</title>");
+      expect(faq).toContain('<link rel="canonical" href="https://innomightlabs.com/docs/faq" />');
+      expect(faq).toContain('property="og:url" content="https://innomightlabs.com/docs/faq"');
+      expect(faq).toContain('name="twitter:card"');
+      expect(faq).toContain('type="application/ld+json"');
+      expect(faq).not.toContain("Home Title");
+      expect(faq).not.toContain("Home description");
+      expect(faq.match(/<title>/g)).toHaveLength(1);
+      const home = await readFile(path.join(root, "dist/index.html"), "utf8");
+      expect(home).toContain('<link rel="canonical" href="https://innomightlabs.com/" />');
+      expect(home).toContain("SoftwareApplication");
+      expect(invitation).not.toContain('rel="canonical"');
       const sitemap = await readFile(path.join(root, "dist/sitemap.xml"), "utf8");
       expect(sitemap).not.toContain("/invitations/accept");
       expect(sitemap.match(/<url>/g)).toHaveLength(indexablePaths().length);
@@ -109,5 +121,13 @@ describe("static public route shells", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+
+  it("applyPageMeta is idempotent and escapes attribute values", () => {
+    const page = { path: "/x", indexed: true, title: 'A "quoted" <title>', section: "Product" as const, description: 'Desc & "more" </script>' };
+    const once = applyPageMeta(shell, page);
+    expect(applyPageMeta(once, page)).toBe(once);
+    expect(once).not.toContain('content="Desc & "more"');
+    expect(once.match(/seo:start/g)).toHaveLength(1);
   });
 });
