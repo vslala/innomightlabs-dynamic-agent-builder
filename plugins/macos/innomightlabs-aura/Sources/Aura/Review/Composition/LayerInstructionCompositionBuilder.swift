@@ -35,9 +35,7 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
         }
 
         let speechTrackID = await insertSpeech(timeline, into: composition)
-        // Narration is mixed at unity and needs no entry in the audio mix: a track the mix does not
-        // name plays at full volume.
-        _ = await insertNarration(timeline, into: composition)
+        let narrationTrackID = await insertNarration(timeline, into: composition)
 
         guard base != nil || overlay != nil || !audio.isEmpty else {
             throw CompositionError.noUsableMedia
@@ -59,7 +57,9 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
                 base: base,
                 overlay: overlay
             )
-        let audioMix = makeAudioMix(lanes: audio, speech: speechTrackID.map { ($0, timeline.speechKeyframes) })
+        // Speech made for the video is the voice too, so it follows the voice's level and mute.
+        let audioMix = makeAudioMix(
+            lanes: audio, voice: [speechTrackID, narrationTrackID].compactMap { $0 }, keyframes: timeline.speechKeyframes)
 
         // A snapshot, so nothing that happens to the mutable composition afterwards can
         // affect an export already in flight.
@@ -336,8 +336,8 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
     /// Lays each narration clip on one extra audio track at its session time.
     ///
     /// A cut inside a clip's span trims it, because each stretch of the timeline takes the matching
-    /// stretch of the clip — the same rule `insertSpeech` follows. Narration never makes a hold:
-    /// the take was paced to its own narration, so the lines already fit.
+    /// stretch of the clip — the same rule `insertSpeech` follows. What does not fit before the next
+    /// line plays through the hold the timeline made for it.
     private func insertNarration(
         _ timeline: ResolvedTimeline,
         into composition: AVMutableComposition
@@ -354,13 +354,23 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
             else { continue }
 
             let available = CMTimeRange(start: .zero, duration: Timeline.normalized(length))
-            let span = CMTimeRange(start: Timeline.time(seconds: line.at), duration: line.duration)
+            let span = CMTimeRange(
+                start: Timeline.time(seconds: line.at), end: Timeline.time(seconds: line.slotEnd))
 
-            for segment in timeline.timeMap.segments where !segment.isHold {
-                let overlap = segment.source.intersection(span)
-                guard overlap.duration > .zero else { continue }
-                let wanted = CMTimeRange(start: overlap.start - span.start, duration: overlap.duration)
-                let at = segment.composition.start + (overlap.start - segment.source.start)
+            for segment in timeline.timeMap.segments {
+                let wanted: CMTimeRange
+                let at: CMTime
+                if segment.isHold {
+                    guard segment.source.start == span.end, line.duration > span.duration else { continue }
+                    wanted = CMTimeRange(
+                        start: span.duration, duration: min(segment.composition.duration, line.duration - span.duration))
+                    at = segment.composition.start
+                } else {
+                    let overlap = segment.source.intersection(span)
+                    guard overlap.duration > .zero else { continue }
+                    wanted = CMTimeRange(start: overlap.start - span.start, duration: overlap.duration)
+                    at = segment.composition.start + (overlap.start - segment.source.start)
+                }
 
                 let usable = wanted.intersection(available)
                 guard usable.duration > .zero else { continue }
@@ -562,13 +572,13 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
 
     private func makeAudioMix(
         lanes: [InsertedAudioLane],
-        speech: (trackID: CMPersistentTrackID, keyframes: [ResolvedGainKeyframe])?
+        voice: [CMPersistentTrackID],
+        keyframes voiceKeyframes: [ResolvedGainKeyframe]
     ) -> AVAudioMix? {
-        guard !lanes.isEmpty || speech != nil else { return nil }
+        guard !lanes.isEmpty || !voice.isEmpty else { return nil }
 
         let mix = AVMutableAudioMix()
-        var tracks = lanes.map { ($0.trackID, $0.lane.keyframes) }
-        if let speech { tracks.append((speech.trackID, speech.keyframes)) }
+        let tracks = lanes.map { ($0.trackID, $0.lane.keyframes) } + voice.map { ($0, voiceKeyframes) }
 
         mix.inputParameters = tracks.map { trackID, keyframes in
             let parameters = AVMutableAudioMixInputParameters()

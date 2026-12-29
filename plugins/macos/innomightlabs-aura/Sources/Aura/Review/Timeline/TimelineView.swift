@@ -32,7 +32,7 @@ struct TimelineView: View {
     private var lanes: [TimelineLane] {
         TimelineLane.allCases.filter { lane in
             if lane == .captions { return viewModel.showsCaptions && !viewModel.projection.cues.isEmpty }
-            if lane == .speech { return !(viewModel.store?.document.narration.isEmpty ?? true) }
+            if lane == .voice, !(viewModel.store?.document.narration.isEmpty ?? true) { return true }
             if let audio = lane.audioLane {
                 return viewModel.timeline?.audio.contains { $0.lane == audio } ?? false
             }
@@ -136,9 +136,6 @@ struct TimelineView: View {
         case .captions:
             CaptionLaneView(viewModel: viewModel, window: window, height: lane.height)
 
-        case .speech:
-            NarrationLaneView(viewModel: viewModel, window: window, width: width, height: lane.height)
-
         case .screen, .camera:
             FilmstripLaneView(
                 frames: lane.videoLane.flatMap { viewModel.filmstrips[$0] },
@@ -146,10 +143,15 @@ struct TimelineView: View {
                 height: lane.height
             )
 
-        case .voice, .systemAudio:
-            if let audio = lane.audioLane {
-                AudioLaneWaveform(viewModel: viewModel, lane: audio, height: lane.height)
-            }
+        // The voice is what the microphone heard and what was spoken for the video.
+        case .voice:
+            AudioLaneWaveform(viewModel: viewModel, lane: .microphone, height: lane.height)
+                .overlay(alignment: .topLeading) {
+                    NarrationLaneView(viewModel: viewModel, window: window, width: width)
+                }
+
+        case .systemAudio:
+            AudioLaneWaveform(viewModel: viewModel, lane: .systemAudio, height: lane.height)
         }
     }
 
@@ -366,8 +368,11 @@ private struct LaneLabel: View {
     private var menu: some View {
         if let audio = lane.audioLane {
             Button(isMuted ? "Unmute" : "Mute") { viewModel.setLaneMuted(audio, !isMuted) }
-            Button(viewModel.isStudioSoundOn(audio) ? "Turn Off Studio Sound" : "Studio Sound") {
-                viewModel.toggleStudioSound(audio)
+            // Cleaning and sync are for something recorded; spoken lines need neither.
+            if viewModel.probes.contains(where: { $0.kind.lane == audio }) {
+                Button(viewModel.isStudioSoundOn(audio) ? "Turn Off Studio Sound" : "Studio Sound") {
+                    viewModel.toggleStudioSound(audio)
+                }
             }
             Divider()
             Menu("Level") {
@@ -377,13 +382,15 @@ private struct LaneLabel: View {
                     }
                 }
             }
-            Menu("Sync") {
-                Button("10ms earlier") { viewModel.nudgeLaneOffset(audio, by: -0.01) }
-                Button("10ms later") { viewModel.nudgeLaneOffset(audio, by: 0.01) }
-                if viewModel.laneOffset(audio) != 0 {
-                    Divider()
-                    Button("Reset (\(String(format: "%+.0fms", viewModel.laneOffset(audio) * 1000)))") {
-                        viewModel.resetLaneOffset(audio)
+            if viewModel.probes.contains(where: { $0.kind.lane == audio }) {
+                Menu("Sync") {
+                    Button("10ms earlier") { viewModel.nudgeLaneOffset(audio, by: -0.01) }
+                    Button("10ms later") { viewModel.nudgeLaneOffset(audio, by: 0.01) }
+                    if viewModel.laneOffset(audio) != 0 {
+                        Divider()
+                        Button("Reset (\(String(format: "%+.0fms", viewModel.laneOffset(audio) * 1000)))") {
+                            viewModel.resetLaneOffset(audio)
+                        }
                     }
                 }
             }

@@ -105,21 +105,32 @@ struct NarrationLine: Codable, Hashable, Identifiable, Sendable {
     var duration: TimeInterval
     /// The demo step it narrates, when it came from one. Lets a take be matched back to its spec.
     var stepID: String?
+    /// When each word of `text` is said, from the start of the clip. Heard from the clip once it is
+    /// made, so it is derived data: nil until then, and again when the words change.
+    var wordTimes: [TimeSpan]?
 
-    init(id: UUID = UUID(), at: TimeInterval, text: String, duration: TimeInterval = 0, stepID: String? = nil) {
+    init(
+        id: UUID = UUID(), at: TimeInterval, text: String, duration: TimeInterval = 0, stepID: String? = nil,
+        wordTimes: [TimeSpan]? = nil
+    ) {
         self.id = id
         self.at = at
         self.text = text
         self.duration = duration
         self.stepID = stepID
+        self.wordTimes = wordTimes
     }
+
+    var words: [String] { text.split(whereSeparator: \.isWhitespace).map(String.init) }
 
     var isDraft: Bool { duration <= 0 }
     var end: TimeInterval { at + duration }
 
     static let maximumDuration: TimeInterval = 120
+    /// Two lines cannot begin closer together than this.
+    static let minimumGap: TimeInterval = 0.1
 
-    private enum CodingKeys: String, CodingKey { case id, at, text, duration, stepID }
+    private enum CodingKeys: String, CodingKey { case id, at, text, duration, stepID, wordTimes }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -128,6 +139,7 @@ struct NarrationLine: Codable, Hashable, Identifiable, Sendable {
         text = try container.decode(String.self, forKey: .text)
         duration = try container.decodeIfPresent(TimeInterval.self, forKey: .duration) ?? 0
         stepID = try container.decodeIfPresent(String.self, forKey: .stepID)
+        wordTimes = try container.decodeIfPresent([TimeSpan].self, forKey: .wordTimes)
     }
 }
 

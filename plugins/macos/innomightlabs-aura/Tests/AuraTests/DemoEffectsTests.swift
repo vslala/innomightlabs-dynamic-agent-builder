@@ -492,7 +492,8 @@ final class DemoEffectsTests: XCTestCase {
         XCTAssertTrue(TimelineResolver.resolve(document: document, probes: [probe(.screen)]).narration.isEmpty)
         let url = URL(fileURLWithPath: "/clip.m4a")
         let resolved = TimelineResolver.resolve(document: document, probes: [probe(.screen)], narrationClips: [line.id: url])
-        XCTAssertEqual(resolved.narration, [ResolvedNarration(id: line.id, url: url, at: 1, duration: Timeline.time(seconds: 2))])
+        XCTAssertEqual(resolved.narration, [ResolvedNarration(
+            id: line.id, url: url, at: 1, duration: Timeline.time(seconds: 2), slotEnd: 3)])
     }
 
     @MainActor

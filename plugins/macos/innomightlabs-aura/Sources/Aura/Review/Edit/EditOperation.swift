@@ -730,8 +730,12 @@ extension SessionEdit {
         }
         guard stored.at <= recordingDuration else { throw EditOperationError.timeOutsideTimeline(stored.at) }
         let others = narration.filter { $0.id != new.id }
-        // Two voices at once is never what anyone wants, so overlap is refused rather than mixed.
-        guard !others.contains(where: { $0.at < stored.end && stored.at < $0.end }) else {
+        // A line may not start while another is speaking. One that runs on into the next pauses the
+        // picture instead, so a longer rewrite is always taken.
+        let stays = narration.contains { $0.id == new.id && $0.at == stored.at }
+        guard stays || !NarrationLayout.place(others, recordingDuration: recordingDuration).contains(where: {
+            $0.slot.contains(stored.at) || abs($0.line.at - stored.at) < NarrationLine.minimumGap
+        }) else {
             throw EditOperationError.narrationOverlaps
         }
         return (others + [stored]).sorted { $0.at < $1.at }

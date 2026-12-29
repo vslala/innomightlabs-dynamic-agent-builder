@@ -641,6 +641,7 @@ final class StudioToolbox: ObservableObject {
     timeline; take them and ids from video_timeline. Operations:
     {"op":"set_narration","id":"<narration id>","t":<s>,"text":"<new words>"}
     {"op":"remove_narration","ids":["<narration id>"]}
+    A line longer than its gap pauses the picture until it finishes. Changing only a line's "t" moves it.
     {"op":"set_zoom","start":<s>,"end":<s>,"rect":{"x":0-1,"y":0-1,"width":0.25-1,"height":0.25-1}} (width = height; add "id" to change one)
     {"op":"remove_zooms","ids":["<zoom id>"]}
     {"op":"set_cursor_style","visible":true,"scale":0.5-3,"ripple":true}

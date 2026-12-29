@@ -6,7 +6,7 @@ import AppKit
 final class AuraAppDelegate: NSObject, NSApplicationDelegate {
     var recorder = RecordingController()
     /// One speech hub for every recording: the loaded voice model is large, and one is enough.
-    let takes = TakeLibrary(speech: SpeechEngineHub())
+    let takes = TakeLibrary(speech: SpeechEngineHub(), wordTimer: WhisperWordTimer())
     private(set) lazy var settingsWindow = SettingsWindowPresenter(speech: takes.speech)
     private(set) lazy var studio = StudioWindowPresenter(takes: takes, recorder: recorder, settings: settingsWindow)
 

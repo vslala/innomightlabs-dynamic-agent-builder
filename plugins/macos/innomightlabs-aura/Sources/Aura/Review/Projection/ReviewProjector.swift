@@ -228,7 +228,23 @@ enum ReviewProjector {
                 wordIDs: cueWords.map(\.id)
             )
         }
-        return replacing(original, with: replacements, timeMap: timeMap)
+        return holding(replacing(original, with: replacements, timeMap: timeMap), timeMap: timeMap)
+    }
+
+    /// A caption stays up while the picture waits for its line to finish.
+    private static func holding(_ cues: [ProjectedCue], timeMap: TimeMap) -> [ProjectedCue] {
+        var cues = cues
+        for hold in timeMap.segments where hold.isHold {
+            let instant = Timeline.seconds(hold.source.start)
+            guard let index = cues.lastIndex(where: { $0.source.start.seconds < instant }) else { continue }
+            let cue = cues[index]
+            cues[index] = ProjectedCue(
+                id: cue.id, text: cue.text, source: cue.source,
+                composition: merged(cue.composition + [StampSpan(
+                    start: Timeline.seconds(hold.composition.start), end: Timeline.seconds(hold.composition.end))]),
+                wordIDs: cue.wordIDs, replacementID: cue.replacementID)
+        }
+        return cues
     }
 
     /// Where new speech stands in for the recording's, the transcript shows the new text — once,

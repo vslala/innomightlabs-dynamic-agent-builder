@@ -20,6 +20,23 @@ enum SilenceDetector {
         static let `default` = Options()
     }
 
+    /// The quiet stretches with the speech taken out, keeping some air around each line.
+    static func excluding(_ speech: [TimeSpan], from quiet: [TimeSpan], options: Options = .default) -> [TimeSpan] {
+        let kept = speech.map { TimeSpan(start: $0.start - options.padding, end: $0.end + options.padding) }
+            .sorted { $0.start < $1.start }
+        guard !kept.isEmpty else { return quiet }
+        return quiet.flatMap { span -> [TimeSpan] in
+            var pieces: [TimeSpan] = []
+            var from = span.start
+            for line in kept where line.end > from && line.start < span.end {
+                pieces.append(TimeSpan(start: from, end: line.start))
+                from = line.end
+            }
+            pieces.append(TimeSpan(start: from, end: span.end))
+            return pieces.filter { $0.end - $0.start >= options.minimumDuration }
+        }
+    }
+
     /// - Parameters:
     ///   - levels: linear RMS per bucket, as `WaveformPeaks` stores it.
     ///   - secondsPerBucket: the envelope's time resolution.

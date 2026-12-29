@@ -54,7 +54,7 @@ struct TimeMap: Equatable, Sendable {
             // A hold belongs to the clip it ends: it splits that clip after `at`. A hold whose
             // instant was cut away has nothing to hold, so it simply never matches.
             var pieceStart = source.start
-            for hold in holds.sorted(by: { $0.at < $1.at })
+            for hold in Self.merged(holds)
             where hold.at > source.start && hold.at <= source.end && hold.duration > .zero {
                 append(CMTimeRange(start: pieceStart, end: hold.at))
                 built.append(Segment(
@@ -68,6 +68,17 @@ struct TimeMap: Equatable, Sendable {
         }
 
         segments = built
+    }
+
+    /// In order, with one hold per instant: what waits together plays together, on separate tracks.
+    private static func merged(_ holds: [Hold]) -> [Hold] {
+        holds.sorted { $0.at < $1.at }.reduce(into: []) { result, hold in
+            if let last = result.last, last.at == hold.at {
+                result[result.count - 1] = Hold(at: last.at, duration: max(last.duration, hold.duration))
+            } else {
+                result.append(hold)
+            }
+        }
     }
 
     /// The source time playing at a composition time, or `nil` past the end of the timeline.

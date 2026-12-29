@@ -109,11 +109,13 @@ final class TakeLibrary {
 
     let directory: URL
     let speech: SpeechEngineHub
+    private let wordTimer: (any WordTimer)?
     private var open: [String: Open] = [:]
     private var watching: [String: AnyCancellable] = [:]
     private var claims: [ObjectIdentifier: () -> Set<String>] = [:]
 
-    init(speech: SpeechEngineHub, directory: URL = SessionFolder.defaultBaseDirectory) {
+    init(speech: SpeechEngineHub, directory: URL = SessionFolder.defaultBaseDirectory, wordTimer: (any WordTimer)? = nil) {
+        self.wordTimer = wordTimer
         self.speech = speech
         self.directory = directory
     }
@@ -177,7 +179,7 @@ final class TakeLibrary {
     private func entry(_ folder: SessionFolder) -> Open {
         let session = folder.id
         if let existing = open[session] { return existing }
-        let review = ReviewViewModel(folder: folder, speech: speech)
+        let review = ReviewViewModel(folder: folder, speech: speech, wordTimer: wordTimer)
         // A reload brings a new store, so its document is followed through the model.
         watching[session] = review.$store
             .compactMap { $0 }

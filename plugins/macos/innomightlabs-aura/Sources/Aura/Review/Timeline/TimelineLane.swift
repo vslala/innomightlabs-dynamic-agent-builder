@@ -15,8 +15,6 @@ enum VideoLane: String, CaseIterable, Sendable {
 enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
     case captions
     case screen
-    /// Narration spoken into the video afterwards, as opposed to the recorded Voice.
-    case speech
     case camera
     case voice
     case systemAudio
@@ -27,7 +25,6 @@ enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .captions: return "Captions"
         case .screen: return "Screen"
-        case .speech: return "Speech"
         case .camera: return "Camera"
         case .voice: return "Voice"
         case .systemAudio: return "System Audio"
@@ -38,7 +35,6 @@ enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .captions: return "captions.bubble"
         case .screen: return "display"
-        case .speech: return "text.bubble"
         case .camera: return "camera"
         case .voice: return "mic"
         case .systemAudio: return "speaker.wave.2"
@@ -50,7 +46,9 @@ enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
         case .captions: return 32
         case .screen: return 44
         case .camera: return 40
-        case .speech, .voice, .systemAudio: return 44
+        // Room for the narration lines above the waveform.
+        case .voice: return 56
+        case .systemAudio: return 44
         }
     }
 
@@ -58,7 +56,7 @@ enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .voice: return .microphone
         case .systemAudio: return .systemAudio
-        case .captions, .screen, .speech, .camera: return nil
+        case .captions, .screen, .camera: return nil
         }
     }
 
@@ -66,7 +64,7 @@ enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .screen: return .screen
         case .camera: return .camera
-        case .captions, .speech, .voice, .systemAudio: return nil
+        case .captions, .voice, .systemAudio: return nil
         }
     }
 }

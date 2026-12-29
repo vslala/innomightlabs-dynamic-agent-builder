@@ -153,7 +153,7 @@ enum EditSuggestionPrompt {
         {"op":"set_narration","id":"<demo.narration[].id>","t":<s>,"text":"<new words>"}
               rewrite a spoken line (it is spoken again in the narration voice, so write it as speech,
               about as long as what it replaces); leave out "id" to add a line at t. A line may not
-              overlap another.
+              start while another is speaking; one longer than its gap pauses the picture.
         {"op":"remove_narration","ids":["<demo.narration[].id>"]}
 
         REQUESTS (not edits — Aura answers these and you continue)

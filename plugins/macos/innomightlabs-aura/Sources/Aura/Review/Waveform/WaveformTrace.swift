@@ -79,7 +79,8 @@ struct WaveformTrace: View, Equatable {
         return result
     }
 
-    /// A filled ribbon: along the top edge, then back along the bottom.
+    /// A filled ribbon along the top edge and back along the bottom, one for each unbroken run of
+    /// columns, so nothing is drawn across a stretch that has no sound at all.
     ///
     /// Every column gets at least a hairline of height so a quiet-but-present stretch still
     /// draws as a line — the difference between "silent" and "quiet" is what a cut decision
@@ -91,16 +92,20 @@ struct WaveformTrace: View, Equatable {
         midY: Double
     ) -> Path {
         var path = Path()
-        guard let first = columns.first else { return path }
-
-        path.move(to: CGPoint(x: first.x, y: min(first[keyPath: top], midY - 0.25)))
-        for column in columns {
-            path.addLine(to: CGPoint(x: column.x, y: min(column[keyPath: top], midY - 0.25)))
+        var start = 0
+        for end in 1...columns.count where end == columns.count || columns[end].x - columns[end - 1].x > 1.5 {
+            let run = columns[start..<end]
+            start = end
+            guard let first = run.first else { continue }
+            path.move(to: CGPoint(x: first.x, y: min(first[keyPath: top], midY - 0.25)))
+            for column in run {
+                path.addLine(to: CGPoint(x: column.x, y: min(column[keyPath: top], midY - 0.25)))
+            }
+            for column in run.reversed() {
+                path.addLine(to: CGPoint(x: column.x, y: max(column[keyPath: bottom], midY + 0.25)))
+            }
+            path.closeSubpath()
         }
-        for column in columns.reversed() {
-            path.addLine(to: CGPoint(x: column.x, y: max(column[keyPath: bottom], midY + 0.25)))
-        }
-        path.closeSubpath()
         return path
     }
 }

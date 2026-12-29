@@ -221,11 +221,13 @@ final class SharedTimeline {
                 WholeTimeline.part(index, of: edit, scenes: scenes),
                 since: WholeTimeline.part(index, of: state.edit, scenes: scenes), to: recordings.document)
             guard updated != recordings.document else { continue }
+            // Word timings are measured, not something the person changed.
+            let edited = updated.withoutWordTimes != recordings.document.withoutWordTimes
             try WholeRecording.shareClips(of: updated, from: folder, to: editor.review.folder)
             recordings.replace(updated)
             recordings.flush()
             state.parts[index].edit = updated
-            changed.insert(state.parts[index].scene)
+            if edited { changed.insert(state.parts[index].scene) }
         }
         return changed
     }

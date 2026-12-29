@@ -113,11 +113,14 @@ final class EditDocumentStore: ObservableObject {
         }
     }
 
-    /// A whole new document, made elsewhere, as one undo step.
+    /// A whole new document, made elsewhere, as one undo step. Word timings alone are not a step:
+    /// nobody made them.
     func replace(_ updated: SessionEdit) {
         guard updated != document else { return }
-        undoStack.append(document)
-        redoStack.removeAll()
+        if updated.withoutWordTimes != document.withoutWordTimes {
+            undoStack.append(document)
+            redoStack.removeAll()
+        }
         document = updated
         scheduleSave()
     }

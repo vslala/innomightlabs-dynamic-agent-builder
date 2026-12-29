@@ -183,6 +183,14 @@ final class ReviewViewModel: ObservableObject {
 
     // Speech replacement (see `ReviewViewModel+Speech`). Stored here because extensions cannot.
     let speech: SpeechEngineHub
+    private let wordTimer: (any WordTimer)?
+    private var wordTask: Task<Void, Never>?
+    /// Lines the model could not be run on, so it is not tried on every change.
+    private var untimeable: Set<UUID> = []
+    /// The microphone's own waveform, and each narration line's, which together are the voice.
+    private var microphonePeaks: WaveformPeaks?
+    private var narrationPeaks: [String: WaveformPeaks] = [:]
+    private var voiceTask: Task<Void, Never>?
     /// Something the user has to decide before a replacement goes on.
     /// The recorded pointer of a browser take, loaded once when the window opens. Nil for any other
     /// recording, which then has nothing to draw.
@@ -243,8 +251,10 @@ final class ReviewViewModel: ObservableObject {
         folder: SessionFolder,
         builder: any CompositionBuilding = LayerInstructionCompositionBuilder(),
         exporter: any ExportEngine = AVAssetExportEngine(),
-        speech: SpeechEngineHub = SpeechEngineHub()
+        speech: SpeechEngineHub = SpeechEngineHub(),
+        wordTimer: (any WordTimer)? = nil
     ) {
+        self.wordTimer = wordTimer
         self.folder = folder
         self.builder = builder
         self.exporter = exporter
@@ -272,6 +282,8 @@ final class ReviewViewModel: ObservableObject {
         (probes, markers, demoSteps, speechQueue) = ([], [], [], [])
         (peaks, laneDetail, filmstrips) = ([:], [:], [:])
         (laneDetailSpan, visibleDuration, speakingFraction) = (nil, nil, nil)
+        (wordTask, voiceTask, microphonePeaks) = (nil, nil, nil)
+        untimeable = []
         viewportStart = 0
         speechRepairsAttempted = []
         projection = .empty
@@ -288,6 +300,7 @@ final class ReviewViewModel: ObservableObject {
             transcriptState = new == nil ? .absent : .ready
         }
         store?.replace(document)
+        followNarration(document)
         reproject()
     }
 
@@ -340,6 +353,7 @@ final class ReviewViewModel: ObservableObject {
             .sink { [weak self] document in
                 guard let self else { return }
                 followNarration(document)
+                followVoice(document)
                 if let previous = self.lastBuiltDocument,
                    self.onlyAffectsAnnotations(previous, document) {
                     self.lastBuiltDocument = document
@@ -363,6 +377,7 @@ final class ReviewViewModel: ObservableObject {
         waveformTask = Task { [weak self] in await self?.loadWaveforms() }
         transcriptTask = Task { [weak self] in await self?.loadTranscript() }
         filmstripTask = Task { [weak self] in await self?.loadFilmstrips() }
+        timeWords(of: store.document)
     }
 
     /// Thumbnails for the Screen and Camera lanes.
@@ -424,12 +439,92 @@ final class ReviewViewModel: ObservableObject {
                                   Timeline.seconds(clip.alignmentCorrection - first.alignmentCorrection)))
                 }
                 guard !Task.isCancelled else { return }
-                peaks[lane] = WaveformPeaks.placed(parts, duration: recordingDuration)
+                set(WaveformPeaks.placed(parts, duration: recordingDuration), for: lane)
                 continue
             }
             let extracted = await extractor.peaks(for: url, cacheURL: cacheURL, duration: first.duration)
             guard !Task.isCancelled else { return }
-            peaks[lane] = extracted
+            set(extracted, for: lane)
+        }
+        if let document = store?.document { composeVoice(document) }
+    }
+
+    private func set(_ extracted: WaveformPeaks, for lane: AudioLane) {
+        if lane == .microphone { microphonePeaks = extracted }
+        peaks[lane] = extracted
+    }
+
+    /// The narration changed: its words are heard again and the voice drawn again.
+    private func followVoice(_ document: SessionEdit) {
+        if document.withoutWordTimes.narration != lastBuiltDocument?.withoutWordTimes.narration {
+            composeVoice(document)
+        }
+        // Every time, since undo can bring back a line from before its words were heard.
+        timeWords(of: document)
+    }
+
+    /// The voice lane's waveform: the microphone with every narration clip where it plays.
+    private func composeVoice(_ document: SessionEdit) {
+        let previous = voiceTask
+        voiceTask = Task { [weak self] in
+            await previous?.value
+            guard let self, !document.narration.isEmpty else {
+                self?.peaks[.microphone] = self?.microphonePeaks
+                return
+            }
+            // The lane is drawn on the microphone's clock when there is one.
+            let start = probes.first { $0.kind == .microphone }.map { Timeline.seconds($0.alignmentCorrection) } ?? 0
+            var parts = microphonePeaks.map { [(peaks: $0, offset: 0.0)] } ?? []
+            for line in document.narration {
+                let clip = folder.narrationClipURL(for: line.id)
+                // A line spoken again has the same file name and a new length.
+                let key = "\(line.id) \(line.duration)"
+                if narrationPeaks[key] == nil, FileManager.default.fileExists(atPath: clip.path) {
+                    narrationPeaks[key] = await extractor.peaks(
+                        for: clip, cacheURL: clip.deletingPathExtension().appendingPathExtension("peaks"),
+                        duration: Timeline.time(seconds: line.duration))
+                }
+                guard !Task.isCancelled else { return }
+                if let own = narrationPeaks[key] { parts.append((own, line.at - start)) }
+            }
+            peaks[.microphone] = WaveformPeaks.placed(parts, duration: document.recordingDuration)
+        }
+    }
+
+    /// Hears when each narration word is said, one line at a time. Measured, not edited, so it takes
+    /// no undo step.
+    private func timeWords(of document: SessionEdit) {
+        guard let wordTimer, wordTask == nil else { return }
+        let waiting = document.narration.filter {
+            $0.wordTimes == nil && !untimeable.contains($0.id)
+                && FileManager.default.fileExists(atPath: folder.narrationClipURL(for: $0.id).path)
+        }
+        guard !waiting.isEmpty else { return }
+        wordTask = Task { [weak self] in
+            var timed: [UUID: (text: String, times: [TimeSpan])] = [:]
+            for line in waiting {
+                guard let self, !Task.isCancelled else { return }
+                do {
+                    let times = try await wordTimer.wordTimes(
+                        of: line.words, in: folder.narrationClipURL(for: line.id), duration: line.duration)
+                    timed[line.id] = (line.text, times)
+                } catch {
+                    untimeable.insert(line.id)
+                }
+            }
+            guard let self, !Task.isCancelled else { return }
+            store?.repair { document in
+                for index in document.narration.indices {
+                    let line = document.narration[index]
+                    if let heard = timed[line.id], heard.text == line.text {
+                        document.narration[index].wordTimes = heard.times
+                    }
+                }
+                return true
+            }
+            wordTask = nil
+            // Lines written while these were being heard.
+            if let document = store?.document { timeWords(of: document) }
         }
     }
 
@@ -440,7 +535,7 @@ final class ReviewViewModel: ObservableObject {
         var normalised = after
         normalised.markers = before.markers
         normalised.splitPoints = before.splitPoints
-        return normalised == before
+        return normalised.withoutWordTimes == before.withoutWordTimes
     }
 
     /// Returns once the preview, which is what an export writes, reflects every edit so far.
@@ -638,6 +733,8 @@ final class ReviewViewModel: ObservableObject {
         rebuildTask?.cancel()
         detailTask?.cancel()
         speechTask?.cancel()
+        wordTask?.cancel()
+        voiceTask?.cancel()
         cancellables.removeAll()
         store?.flush()
     }
@@ -972,6 +1069,7 @@ final class ReviewViewModel: ObservableObject {
                 // Closer detail is read from one file; a lane of several keeps the overview.
                 let clips = self.probes.filter { $0.kind.lane == lane }
                 guard let probe = clips.first, clips.count == 1 else { continue }
+                if lane == .microphone, self.store?.document.narration.isEmpty == false { continue }
 
                 // Source -> this lane's own audio file, the projection's only expression of it.
                 let fileStart = self.projection.audioFileTime(forSource: span.start, lane: lane)
@@ -1581,7 +1679,7 @@ final class ReviewViewModel: ObservableObject {
     /// change to it, whether the agent's, the person's or an undo.
     private func followNarration(_ document: SessionEdit) {
         guard let current = transcript, current.engine == NarrationTranscript.engine else { return }
-        let updated = NarrationTranscript.build(document.narration)
+        let updated = NarrationTranscript.build(document.narration, recordingDuration: document.recordingDuration)
         guard updated != current else { return }
         transcript = updated
         updated.write(to: folder.transcriptURL)
@@ -1659,35 +1757,37 @@ final class ReviewViewModel: ObservableObject {
         }
     }
 
-    /// Cuts the long pauses out of the voice track, in one operation.
+    /// Cuts the long pauses out of the voice, in one operation: quiet on the microphone, and the
+    /// gaps between narration lines.
     func removeSilences(options: SilenceDetector.Options = .default) {
-        guard probes.contains(where: { $0.kind == .microphone }) else {
-            lastNotice = "This video has no microphone recording to look for pauses in."
+        guard let document = store?.document else { return }
+        let hasMicrophone = probes.contains { $0.kind == .microphone }
+        guard hasMicrophone || !document.narration.isEmpty else {
+            lastNotice = "This video has no voice to look for pauses in."
             return
         }
-        guard let peaks = peaks[.microphone] else {
-            lastNotice = "The voice waveform is still loading — try again in a moment."
-            return
+        var quiet = [TimeSpan(start: 0, end: recordingDuration)]
+        if hasMicrophone {
+            guard let recorded = microphonePeaks else {
+                lastNotice = "The voice waveform is still loading — try again in a moment."
+                return
+            }
+            quiet = SilenceDetector.silences(
+                levels: recorded.rms.map(Double.init),
+                secondsPerBucket: 1 / Double(recorded.bucketsPerSecond),
+                coverage: recorded.coverage,
+                options: options
+            ).compactMap { span in
+                // Bucket time is the *audio file's* clock. Converted through the projection, never
+                // by subtracting an offset here — doing that by hand is how the waveform ended up
+                // drawing twice the lane offset out of position.
+                let start = max(0, projection.sourceTime(forAudioFile: span.start, lane: .microphone).seconds)
+                let end = min(recordingDuration, projection.sourceTime(forAudioFile: span.end, lane: .microphone).seconds)
+                return end > start ? TimeSpan(start: start, end: end) : nil
+            }
         }
-
-        let fileSpans = SilenceDetector.silences(
-            levels: peaks.rms.map(Double.init),
-            secondsPerBucket: 1 / Double(peaks.bucketsPerSecond),
-            coverage: peaks.coverage,
-            options: options
-        )
-
-        // Bucket time is the *audio file's* clock. Converted through the projection, never by
-        // subtracting an offset here — doing that by hand is how the waveform ended up drawing
-        // twice the lane offset out of position.
-        let spans = fileSpans.compactMap { span -> TimeSpan? in
-            let start = projection.sourceTime(forAudioFile: span.start, lane: .microphone)
-            let end = projection.sourceTime(forAudioFile: span.end, lane: .microphone)
-            let clampedStart = max(0, start.seconds)
-            let clampedEnd = min(recordingDuration, end.seconds)
-            guard clampedEnd > clampedStart else { return nil }
-            return TimeSpan(start: clampedStart, end: clampedEnd)
-        }
+        let spoken = NarrationLayout.place(document.narration, recordingDuration: recordingDuration).map(\.slot)
+        let spans = SilenceDetector.excluding(spoken, from: quiet, options: options)
 
         guard !spans.isEmpty else {
             lastNotice = "No pauses longer than \(Int(options.minimumDuration * 1000))ms to remove."

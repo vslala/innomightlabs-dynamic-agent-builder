@@ -143,6 +143,8 @@ struct ResolvedNarration: Equatable, Sendable {
     /// Session time the clip starts. The clip's own time zero sits here.
     let at: TimeInterval
     let duration: CMTime
+    /// Where the recording stops giving the line room; what is left plays through a hold there.
+    let slotEnd: TimeInterval
 }
 
 /// What the compositor draws over the screen: the magnified region and the rendered cursor.

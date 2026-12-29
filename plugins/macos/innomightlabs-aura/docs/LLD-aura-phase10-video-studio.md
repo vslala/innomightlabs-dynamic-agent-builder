@@ -149,6 +149,22 @@ flowchart LR
 Limits: one screen crop and one camera style apply to the whole video. Recording a scene again starts it with a fresh
 edit: cuts and zooms made by hand on the old take stay with that take.
 
+### Narration is the video's voice
+
+What the agent speaks is not baked into the picture: the take's `screen.mov` has no sound, and each line is its own
+clip placed by the edit (`NarrationLine`). It edits as a recorded voice does.
+
+- **One Voice track.** The waveform is the microphone's and every line's clip together; lines sit on it as blocks,
+  clicked to rewrite and dragged to move, without being spoken again. A dragged line stays between its neighbours.
+  Level and mute apply to the lines too.
+- **Room** (`NarrationLayout`, pure). A line has the time up to the next line, or the end. One longer than that holds
+  the picture there while it finishes (`TimeMap` holds, as speech replacement does), so a longer rewrite is never
+  refused and two lines never talk at once. Nothing is stored for this: it follows from the lines.
+- **Word times** (`WordTimer`). After a line is spoken its clip is transcribed on this Mac and matched to the written
+  words (`WordAlignment`), and saved on the line, so cutting a word is exact. Recordings made earlier get them when
+  opened. A line that holds the picture has its words fitted into its room, so cuts there are approximate.
+- **Remove silences** cuts the gaps between lines, and quiet on the microphone, taking the picture with it.
+
 ### Browser demo, sign-in and narration (built 2026-12-25)
 
 The Phase 9 recorder is merged. Departures from the design below:

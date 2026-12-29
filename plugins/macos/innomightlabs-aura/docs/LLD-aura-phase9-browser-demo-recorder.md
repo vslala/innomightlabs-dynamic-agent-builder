@@ -1006,6 +1006,9 @@ re-speaks it through the same speak-then-apply flow as transcript editing. If th
 the next line's `at`, a `TimeMap` hold is inserted at that point, with Phase 8's thresholds: confirm
 above `DurationFitter.confirmationThreshold`, refuse above `SpeechReplacement.maximumHold`.
 
+*Built 2026-12-27, on the Voice lane rather than a lane of its own, and without the confirm and refuse limits:
+see [Narration is the video's voice](LLD-aura-phase10-video-studio.md#narration-is-the-videos-voice).*
+
 ### Agent vocabulary and digest
 
 `SessionDigest` gains the take's steps: id, intent, start and end in session time. The agent can

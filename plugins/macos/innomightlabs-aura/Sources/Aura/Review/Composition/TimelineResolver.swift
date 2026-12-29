@@ -62,11 +62,14 @@ enum TimelineResolver {
         let effects = screenSegments == nil || (document.zooms.isEmpty && cursor == nil)
             ? nil
             : ResolvedDemoEffects(zooms: document.zooms, cursor: cursor, cursorStyle: document.cursorStyle, timeMap: timeMap)
-        let narration = document.narration.compactMap { line in
-            narrationClips[line.id].map {
-                ResolvedNarration(id: line.id, url: $0, at: line.at, duration: Timeline.time(seconds: line.duration))
+        let narration = NarrationLayout.place(document.narration, recordingDuration: document.recordingDuration)
+            .compactMap { placed in
+                narrationClips[placed.line.id].map {
+                    ResolvedNarration(
+                        id: placed.line.id, url: $0, at: placed.line.at,
+                        duration: Timeline.time(seconds: placed.line.duration), slotEnd: placed.slot.end)
+                }
             }
-        }
 
         return ResolvedTimeline(
             timeMap: timeMap,

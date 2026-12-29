@@ -409,7 +409,17 @@ struct SessionEdit: Codable, Equatable, Sendable {
     /// Includes the pauses in the picture that longer-than-the-original speech asks for, so
     /// `duration` is the length of what plays, not of what was recorded.
     var timeMap: TimeMap {
-        TimeMap(clips: clips, holds: speechReplacements.compactMap(\.timeMapHold))
+        TimeMap(
+            clips: clips,
+            holds: speechReplacements.compactMap(\.timeMapHold)
+                + NarrationLayout.holds(narration, recordingDuration: recordingDuration))
+    }
+
+    /// The edit as the person made it, without what is only measured from the clips.
+    var withoutWordTimes: SessionEdit {
+        var copy = self
+        for index in copy.narration.indices { copy.narration[index].wordTimes = nil }
+        return copy
     }
 
     /// Total played duration: the recording minus what was cut.

@@ -10,6 +10,12 @@ extension ReviewViewModel {
     /// - Returns: whether the document took the line.
     @discardableResult
     func renderNarration(_ draft: NarrationLine) async throws -> Bool {
+        // The same words somewhere else need no new clip.
+        if var line = store?.document.narration.first(where: { $0.id == draft.id }), line.text == draft.text,
+           FileManager.default.fileExists(atPath: folder.narrationClipURL(for: line.id).path) {
+            line.at = draft.at
+            return apply(.setNarration(line))
+        }
         let voice = try NarrationVoice.resolve()
         let spoken = try await SpeechReplacementRenderer.speakNaturally(
             text: draft.text, voice: voice.sample, using: voice.synthesizer
@@ -20,6 +26,7 @@ extension ReviewViewModel {
 
         var line = draft
         line.duration = duration
+        line.wordTimes = nil
         guard apply(.setNarration(line)) else { return false }
 
         let live = folder.narrationClipURL(for: line.id)
