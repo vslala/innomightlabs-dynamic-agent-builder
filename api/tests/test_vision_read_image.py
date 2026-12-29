@@ -47,6 +47,7 @@ class FakeVisionProvider:
         model: str | None = None,
         *,
         cache_key: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> AsyncIterator[LLMEvent]:
         self.calls.append({"messages": messages, "model": model, "tools": tools})
         self.active += 1

@@ -196,6 +196,7 @@ class GeminiProvider(LLMProvider):
         model: Optional[str] = None,
         *,
         cache_key: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> AsyncIterator[LLMEvent]:
         model_id = model or DEFAULT_MODEL_NAME
         client = self._build_client(credentials)
@@ -206,6 +207,9 @@ class GeminiProvider(LLMProvider):
             tools=gemini_tools,
             max_output_tokens=4096,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+            thinking_config=(
+                types.ThinkingConfig(thinking_level=cast(Any, reasoning_effort)) if reasoning_effort else None
+            ),
         )
 
         log.info(

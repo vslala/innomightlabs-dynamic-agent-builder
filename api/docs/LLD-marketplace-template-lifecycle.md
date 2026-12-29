@@ -145,7 +145,7 @@ The checks are a strategy list per kind (see `api/src/rate_limits/strategies.py`
 Each returns a list of `CompatibilityIssue(code, message, path)`, where the message says what to change.
 Every check is **owner-independent**: it asks whether the platform can still import this template,
 not whether *this* importer has the provider key or connector. Those importer checks stay where they
-are (`validate_provider_model`, `validate_install_config`, the strict graph validation in import).
+are (`validate_model_choice`, `validate_install_config`, the strict graph validation in import).
 
 | Kind | Check | Issue code | Example message |
 | --- | --- | --- | --- |

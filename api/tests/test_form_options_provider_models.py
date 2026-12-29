@@ -82,7 +82,7 @@ class TestAgentForm:
         model_field = _form_field(test_client, auth_headers, "agent_model")
         groups = {(option["value"], option["group"]) for option in model_field["options"]}
         assert {("gpt-5.5", "OpenAIAPI"), ("gpt-4.1", "OpenAIAPI"), (BEDROCK_MODEL, "Bedrock")} <= groups
-        assert model_field["options_filter"] == {"field": "agent_provider"}
+        assert model_field["options_filter"] == {"field": "agent_provider", "within": []}
 
     def test_bedrock_is_offered_only_once_it_is_set_up(
         self, test_client: TestClient, auth_headers: dict, openai_api_configured, without_bedrock

@@ -90,5 +90,3 @@ class Provider:
     refuses_model: Callable[[Exception], bool] = _never_refuses
     #: How this provider draws, if it can (the account's Image Generation setting picks the model).
     images: ImageGenerator | None = None
-    #: Applies an agent's thinking mode to a call's credentials, for providers that have the knob.
-    apply_thinking: Callable[[dict[str, Any], str | None], dict[str, Any]] | None = None

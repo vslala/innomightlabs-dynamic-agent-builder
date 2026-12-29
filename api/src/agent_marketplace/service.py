@@ -22,7 +22,7 @@ from src.agent_marketplace.repository import AgentMarketplaceRepository, get_age
 from src.accounts.owner import Owner
 from src.agents.models import Agent
 from src.agents.repository import AgentRepository
-from src.agents.service import validate_provider_model
+from src.agents.service import validate_model_choice
 from src.skills.models import AgentSkill
 from src.skills.repository import AgentSkillRepository, get_agent_skill_repository
 from src.skills.service import SkillService, get_skill_service
@@ -83,7 +83,7 @@ class AgentMarketplaceService:
 
         provider = request.agent_provider if template.allow_model_override and request.agent_provider else template.agent_provider
         model = request.agent_model if template.allow_model_override and request.agent_model else template.agent_model
-        validate_provider_model(owner, provider, model)
+        validate_model_choice(owner, provider, model)
 
         agent = Agent(
             agent_name=(request.agent_name or template.agent_name).strip(),

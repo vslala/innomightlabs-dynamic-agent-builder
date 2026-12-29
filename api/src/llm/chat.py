@@ -118,6 +118,7 @@ class LLMProvider(ABC):
         model: Optional[str] = None,
         *,
         cache_key: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> AsyncIterator[LLMEvent]:
         """
         Stream response events from the LLM.
@@ -131,6 +132,7 @@ class LLMProvider(ABC):
             cache_key: Names the conversation this call continues, so the vendor can reuse what it already read of
                 it (its prompt cache). None for a one-off call, which a vendor that charges for cache writes then
                 doesn't pay for.
+            reasoning_effort: One of the model's `ModelInfo.reasoning_efforts`. None leaves the model's default.
 
         Yields:
             LLMEvent objects representing text chunks, tool calls, or stop signal

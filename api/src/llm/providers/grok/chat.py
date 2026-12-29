@@ -25,8 +25,10 @@ class GrokProvider(LLMProvider):
         model: Optional[str] = None,
         *,
         cache_key: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> AsyncIterator[LLMEvent]:
         # The common body only: xAI has no `text.verbosity`.
-        body = responses_body(model or self.default_model, messages, tools, label=LABEL, cache_key=cache_key)
+        body = responses_body(model or self.default_model, messages, tools, label=LABEL, cache_key=cache_key,
+                              reasoning_effort=reasoning_effort)
         async for event in stream_chat(f"{GROK_API_BASE_URL}/responses", bearer_headers(credentials), body, label=LABEL):
             yield event

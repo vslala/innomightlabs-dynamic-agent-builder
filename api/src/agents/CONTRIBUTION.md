@@ -96,7 +96,7 @@ subclasses, mapped to 404/409/403/500 in `router.py`. A tool never raises into t
 
 **Forms and settings.** Agent forms live in `schemas.py` and are served hydrated by `hydrate_form_options`.
 Model options depend on provider through `FormOptionsFilter(field="agent_provider")`; options carry a `group`.
-`create_agent` re-validates with `validate_provider_model`. New env vars go in `src/config/settings.py`
+`create_agent` re-validates with `validate_model_choice`. New env vars go in `src/config/settings.py`
 (`chat_turn_*`, `openai_image_generation_*` are examples) plus the deploy config.
 
 **The loop.** `run_agentic_tool_loop` is a small state machine (`Step`: ASK_MODEL, RUN_TOOLS, SUMMARISE, DONE,

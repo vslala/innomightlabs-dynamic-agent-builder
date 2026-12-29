@@ -246,3 +246,12 @@ def test_a_models_reasoning_goes_back_before_the_call_it_led_to_and_to_no_other_
     assert [item.get("type", item.get("role")) for item in same] == ["reasoning", "assistant", "function_call"]
     assert same[0] == REASONING_ITEM
     assert [item.get("type", item.get("role")) for item in other] == ["assistant", "function_call"]
+
+
+def test_a_chosen_effort_is_asked_for_and_replaces_a_backends_own_reasoning_setting() -> None:
+    hello = chat_messages([{"role": "user", "content": "hi"}])
+
+    chosen = responses_body("gpt-6-luna", hello, None, label="Test", reasoning_effort="high", reasoning=None)
+
+    assert chosen["reasoning"] == {"effort": "high"}
+    assert "reasoning" not in responses_body("gpt-6-luna", hello, None, label="Test")

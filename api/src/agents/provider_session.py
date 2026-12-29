@@ -58,8 +58,5 @@ async def open_provider_session(
         provider_settings=provider_settings,
         provider_settings_repo=provider_settings_repo,
     )
-    # Thinking mode is a knob only some providers have; the others never see it in their credentials.
-    if chosen.apply_thinking:
-        credentials = chosen.apply_thinking(credentials, agent.agent_ollama_thinking)
-
-    return ProviderSession(provider=ModelFallbackProvider(chosen, provider_settings), credentials=credentials)
+    client = ModelFallbackProvider(chosen, provider_settings, reasoning_effort=agent.agent_reasoning_effort)
+    return ProviderSession(provider=client, credentials=credentials)

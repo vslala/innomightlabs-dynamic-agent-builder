@@ -6,7 +6,7 @@ import logging
 
 from google import genai
 
-from src.llm.models import ModelCapability, ModelInfo, chat_capabilities
+from src.llm.models import ModelCapability, ModelInfo, chat_capabilities, efforts_of_family
 from src.llm.providers.provider import stored_credentials
 from src.settings.models import ProviderSettings
 
@@ -19,6 +19,25 @@ NON_CHAT_MARKERS = ("embedding", "imagen", "tts", "aqa")
 #: aistudio.google.com/docs/image-generation on 2026-11-12 (`gemini-3-pro-image`, `gemini-3.1-flash-image`,
 #: `gemini-2.5-flash-image`, `gemini-nano-banana-2.1`). Imagen is shut down.
 IMAGE_MODEL_MARKERS = ("-image", "nano-banana")
+
+_TO_HIGH = ("low", "medium", "high")
+_FROM_MINIMAL = ("minimal", *_TO_HIGH)
+_TO_XHIGH = (*_TO_HIGH, "xhigh")
+#: The `thinking_level`s of each family; the listing doesn't say. ai.google.dev/gemini-api/docs/thinking, checked on
+#: 2026-12-29. Gemini 2.x takes a token budget instead, so it offers no choice.
+REASONING_EFFORTS: dict[str, tuple[str, ...]] = {
+    "gemini-4-carbon": _TO_HIGH,
+    "gemini-4-neon": _TO_XHIGH,
+    "gemini-4-hydrogen": _TO_XHIGH,
+    "gemini-helium": ("minimal", *_TO_XHIGH),
+    "gemini-3.8-flash": _TO_HIGH,
+    "gemini-3.6-flash": _FROM_MINIMAL,
+    "gemini-3.5-flash-lite": _FROM_MINIMAL,
+    "gemini-3.1-flash-lite": _FROM_MINIMAL,
+    "gemini-3.1-pro": _TO_HIGH,
+    "gemini-3-flash": _FROM_MINIMAL,
+    "gemini-3-pro": ("low", "high"),
+}
 
 #: Offered first, in this order; the rest follow alphabetically.
 PREFERRED_MODELS = ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash")
@@ -80,6 +99,7 @@ def _model_info(model: object) -> ModelInfo:
             if is_image_model(model_id)
             else chat_capabilities(reads_images=reads_images(model_id))
         ),
+        reasoning_efforts=[] if is_image_model(model_id) else efforts_of_family(REASONING_EFFORTS, model_id),
     )
 
 

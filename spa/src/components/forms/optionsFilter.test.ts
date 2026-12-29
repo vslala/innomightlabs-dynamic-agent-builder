@@ -63,3 +63,32 @@ describe("applyFieldChange", () => {
     expect(next).toEqual({ agent_provider: "OpenAI", agent_model: "gpt-5.5" });
   });
 });
+
+describe("a filter qualified by another field", () => {
+  const effort: FormInput = {
+    input_type: "select",
+    name: "agent_reasoning_effort",
+    label: "Reasoning effort",
+    value: "default",
+    options_filter: { field: "agent_model", within: ["agent_provider"] },
+    options: [
+      { value: "default", label: "Model default" },
+      { value: "high", label: "High", group: "OpenAIAPI/gpt-5.5" },
+      { value: "max", label: "Maximum", group: "OpenAI/gpt-5.5" },
+    ],
+  };
+  const chosen = { agent_provider: "OpenAI", agent_model: "gpt-5.5", agent_reasoning_effort: "max" };
+
+  it("offers the efforts of this provider's model, not another's of the same name", () => {
+    expect(withFilteredOptions(effort, chosen).options?.map((o) => o.value)).toEqual(["default", "max"]);
+  });
+
+  it.each([
+    ["agent_model", "gpt-4.1"],
+    ["agent_provider", "OpenAIAPI"],
+  ])("goes back to the default when %s changes", (name, value) => {
+    const next = applyFieldChange([provider, model, effort], chosen, name, value);
+
+    expect(next.agent_reasoning_effort).toBe("default");
+  });
+});

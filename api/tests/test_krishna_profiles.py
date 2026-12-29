@@ -47,7 +47,7 @@ class ToolCallingProvider:
     def __init__(self):
         self.offered: list[list] = []
 
-    async def stream_response(self, messages, credentials, tools=None, model=None, *, cache_key=None):
+    async def stream_response(self, messages, credentials, tools=None, model=None, *, cache_key=None, reasoning_effort=None):
         self.offered.append(tools)
         if len(self.offered) == 1:
             yield LLMEvent(

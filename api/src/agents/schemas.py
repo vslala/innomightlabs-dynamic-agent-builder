@@ -24,32 +24,6 @@ SESSION_TIMEOUT_OPTIONS = [
     SelectOption(value="0", label="No timeout (load all)"),
 ]
 
-# Thinking-mode choices for Ollama reasoning models (qwen3, deepseek-r1, ...).
-# Ignored for every other provider.
-OLLAMA_THINKING_OPTIONS = [
-    SelectOption(value="default", label="Provider default"),
-    SelectOption(value="enabled", label="Enabled"),
-    SelectOption(value="disabled", label="Disabled"),
-]
-
-
-def _ollama_thinking_field() -> FormInput:
-    return FormInput(
-        label="Ollama Thinking Mode",
-        name="agent_ollama_thinking",
-        input_type=FormInputType.CHOICE,
-        options=OLLAMA_THINKING_OPTIONS,
-        value="default",
-        attr={
-            "optional": "true",
-            "help_text": (
-                "Only applies to Ollama agents using a reasoning model (e.g. qwen3, "
-                "deepseek-r1). Ignored for every other provider."
-            ),
-        },
-    )
-
-
 def _agent_instructions_field() -> FormInput:
     return FormInput(
         label="Instructions",
@@ -64,6 +38,64 @@ def _agent_instructions_field() -> FormInput:
     )
 
 
+def _reasoning_effort_field() -> FormInput:
+    return FormInput(
+        label="Reasoning effort",
+        name="agent_reasoning_effort",
+        input_type=FormInputType.SELECT,
+        options_source=FormOptionsSource(type=FormOptionSourceType.AGENT_REASONING_EFFORTS),
+        options_filter=FormOptionsFilter(field="agent_model", within=["agent_provider"]),
+        value="default",
+        attr={
+            "optional": "true",
+            "help_text": (
+                "How long the model thinks before it answers: higher is slower and costs more. "
+                "A model that offers no choice lists only its default."
+            ),
+        },
+    )
+
+
+def _agent_fields() -> list[FormInput]:
+    """What an agent's owner chooses, when creating it and afterwards."""
+    return [
+        FormInput(
+            label="Architecture",
+            name="agent_architecture",
+            values=["krishna-mini", "krishna-memgpt"],
+            input_type=FormInputType.SELECT,
+        ),
+        _agent_instructions_field(),
+        FormInput(
+            label="Description (optional)",
+            name="agent_description",
+            input_type=FormInputType.TEXT_AREA,
+            attr={"optional": "true"},
+        ),
+        FormInput(
+            label="Provider Name",
+            name="agent_provider",
+            input_type=FormInputType.SELECT,
+            options_source=FormOptionsSource(type=FormOptionSourceType.AGENT_MODEL_PROVIDERS),
+        ),
+        FormInput(
+            label="Model",
+            name="agent_model",
+            input_type=FormInputType.SEARCH,
+            options_source=FormOptionsSource(type=FormOptionSourceType.AGENT_MODELS),
+            options_filter=FormOptionsFilter(field="agent_provider"),
+        ),
+        _reasoning_effort_field(),
+        FormInput(
+            label="Session Timeout",
+            name="session_timeout_minutes",
+            options=SESSION_TIMEOUT_OPTIONS,
+            value="60",  # Default value
+            input_type=FormInputType.SELECT,
+        ),
+    ]
+
+
 def get_create_agent_form() -> Form:
     """
     Get the form schema for creating an agent.
@@ -71,51 +103,8 @@ def get_create_agent_form() -> Form:
     Returns:
         Form schema with dynamic model option sources
     """
-    return Form(
-        form_name="Create Agent Form",
-        submit_path="/agents",
-        form_inputs=[
-            FormInput(
-                label="Agent Name",
-                name="agent_name",
-                input_type=FormInputType.TEXT,
-            ),
-            FormInput(
-                label="Architecture",
-                name="agent_architecture",
-                values=["krishna-mini", "krishna-memgpt"],
-                input_type=FormInputType.SELECT,
-            ),
-            _agent_instructions_field(),
-            FormInput(
-                label="Description (optional)",
-                name="agent_description",
-                input_type=FormInputType.TEXT_AREA,
-                attr={"optional": "true"},
-            ),
-            FormInput(
-                label="Provider Name",
-                name="agent_provider",
-                input_type=FormInputType.SELECT,
-                options_source=FormOptionsSource(type=FormOptionSourceType.AGENT_MODEL_PROVIDERS),
-            ),
-            FormInput(
-                label="Model",
-                name="agent_model",
-                input_type=FormInputType.SEARCH,
-                options_source=FormOptionsSource(type=FormOptionSourceType.AGENT_MODELS),
-                options_filter=FormOptionsFilter(field="agent_provider"),
-            ),
-            FormInput(
-                label="Session Timeout",
-                name="session_timeout_minutes",
-                options=SESSION_TIMEOUT_OPTIONS,
-                value="60",  # Default value
-                input_type=FormInputType.SELECT,
-            ),
-            _ollama_thinking_field(),
-        ],
-    )
+    name = FormInput(label="Agent Name", name="agent_name", input_type=FormInputType.TEXT)
+    return Form(form_name="Create Agent Form", submit_path="/agents", form_inputs=[name, *_agent_fields()])
 
 
 def get_update_agent_form(
@@ -127,42 +116,4 @@ def get_update_agent_form(
     Returns:
         Form schema with dynamic model option sources
     """
-    return Form(
-        form_name="Update Agent Form",
-        submit_path=f"/agents/{agent_id}",
-        form_inputs=[
-            FormInput(
-                label="Architecture",
-                name="agent_architecture",
-                values=["krishna-mini", "krishna-memgpt"],
-                input_type=FormInputType.SELECT,
-            ),
-            _agent_instructions_field(),
-            FormInput(
-                label="Description (optional)",
-                name="agent_description",
-                input_type=FormInputType.TEXT_AREA,
-                attr={"optional": "true"},
-            ),
-            FormInput(
-                label="Provider Name",
-                name="agent_provider",
-                input_type=FormInputType.SELECT,
-                options_source=FormOptionsSource(type=FormOptionSourceType.AGENT_MODEL_PROVIDERS),
-            ),
-            FormInput(
-                label="Model",
-                name="agent_model",
-                input_type=FormInputType.SEARCH,
-                options_source=FormOptionsSource(type=FormOptionSourceType.AGENT_MODELS),
-                options_filter=FormOptionsFilter(field="agent_provider"),
-            ),
-            FormInput(
-                label="Session Timeout",
-                name="session_timeout_minutes",
-                options=SESSION_TIMEOUT_OPTIONS,
-                input_type=FormInputType.SELECT,
-            ),
-            _ollama_thinking_field(),
-        ],
-    )
+    return Form(form_name="Update Agent Form", submit_path=f"/agents/{agent_id}", form_inputs=_agent_fields())

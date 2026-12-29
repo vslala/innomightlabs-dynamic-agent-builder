@@ -89,6 +89,7 @@ class AnthropicProvider(LLMProvider):
         model: Optional[str] = None,
         *,
         cache_key: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> AsyncIterator[LLMEvent]:
         """
         Stream response from Anthropic API directly.
@@ -124,6 +125,10 @@ class AnthropicProvider(LLMProvider):
         # Add system prompt if provided
         if request_input.system_prompt:
             request_params["system"] = request_input.system_prompt
+
+        if reasoning_effort:
+            # Not yet a parameter of the installed SDK
+            request_params["extra_body"] = {"output_config": {"effort": reasoning_effort}}
 
         # Add tools if provided
         if tools:

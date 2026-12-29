@@ -6,7 +6,7 @@ import pytest
 from src.llm.messages import ChatMessage, ReasoningBlock, ToolUseBlock
 from src.llm.providers import provider
 from src.llm.providers.ollama.chat import OllamaProvider
-from src.llm.providers.ollama.connection import OllamaConnection, merge_thinking_override
+from src.llm.providers.ollama.connection import OllamaConnection, reasoning_effort_of, think_value
 from tests.llm_doubles import chat_messages
 
 
@@ -67,28 +67,10 @@ class TestOllamaConnection:
             OllamaConnection.from_credentials({"endpoint_url": endpoint_url})
 
 
-class TestMergeThinkingOverride:
-    @pytest.mark.parametrize("thinking_mode,expected", [("enabled", True), ("disabled", False)])
-    def test_a_chosen_mode_adds_a_think_key(self, thinking_mode, expected):
-        merged = merge_thinking_override({"endpoint_url": "http://x"}, thinking_mode=thinking_mode)
-
-        assert merged == {"endpoint_url": "http://x", "think": expected}
-
-    @pytest.mark.parametrize("thinking_mode", [None, "default", "", "garbage"])
-    def test_anything_else_leaves_credentials_untouched(self, thinking_mode):
-        credentials = {"endpoint_url": "http://x"}
-
-        merged = merge_thinking_override(credentials, thinking_mode=thinking_mode)
-
-        assert merged == credentials
-        assert "think" not in merged
-
-    def test_does_not_mutate_the_input_dict(self):
-        credentials = {"endpoint_url": "http://x"}
-
-        merge_thinking_override(credentials, thinking_mode="enabled")
-
-        assert credentials == {"endpoint_url": "http://x"}
+@pytest.mark.parametrize(("effort", "think"), [("on", True), ("none", False), ("high", "high")])
+def test_an_effort_and_ollamas_think_value_stand_for_each_other(effort, think):
+    assert think_value(effort) == think
+    assert reasoning_effort_of(think) == effort
 
 
 class TestOllamaRequestConversion:
@@ -224,7 +206,8 @@ class TestOllamaEventExtraction:
 
 
 class TestOllamaStreaming:
-    async def test_a_credentials_think_flag_reaches_the_outgoing_request_body(self):
+    @pytest.mark.parametrize(("effort", "sent"), [("none", {"think": False}), ("high", {"think": "high"}), (None, {})])
+    async def test_the_chosen_effort_is_sent_as_think(self, effort, sent):
         seen_bodies: list[dict] = []
 
         def capture(request: httpx.Request) -> httpx.Response:
@@ -237,30 +220,12 @@ class TestOllamaStreaming:
         await _collect(
             provider,
             messages=chat_messages([{"role": "user", "content": "hi"}]),
-            credentials={**CREDENTIALS, "think": False},
+            credentials=CREDENTIALS,
             model="llama3.1:8b",
+            reasoning_effort=effort,
         )
 
-        assert seen_bodies[0]["think"] is False
-
-    async def test_a_non_bool_think_credential_is_ignored(self):
-        seen_bodies: list[dict] = []
-
-        def capture(request: httpx.Request) -> httpx.Response:
-            seen_bodies.append(json.loads(request.content))
-            response_body = json.dumps({"message": {"role": "assistant", "content": "ok"}, "done": True}) + "\n"
-            return httpx.Response(200, content=response_body.encode())
-
-        provider = OllamaProvider(transport=httpx.MockTransport(capture))
-
-        await _collect(
-            provider,
-            messages=chat_messages([{"role": "user", "content": "hi"}]),
-            credentials={**CREDENTIALS, "think": "yes please"},
-            model="llama3.1:8b",
-        )
-
-        assert "think" not in seen_bodies[0]
+        assert {key: value for key, value in seen_bodies[0].items() if key == "think"} == sent
 
     async def test_streams_text_then_usage_then_stop(self):
         transport = _stream_transport(

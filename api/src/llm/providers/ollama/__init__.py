@@ -5,7 +5,6 @@ from src.llm.providers.provider import Provider
 
 from .catalog import OllamaCatalog
 from .chat import OllamaProvider
-from .connection import merge_thinking_override
 
 OLLAMA = Provider(
     name="Ollama",
@@ -41,5 +40,4 @@ OLLAMA = Provider(
     chat=OllamaProvider(),
     catalog=OllamaCatalog(),
     refuses_model=lambda exc: "does not have model" in str(exc),
-    apply_thinking=merge_thinking_override,
 )

@@ -58,7 +58,7 @@ See [LLD-agent-context-cost](../../../docs/LLD-agent-context-cost.md) section 2.
 
 **One definition per provider.** Everything that differs by provider is a field of its `Provider`
 (`providers/provider.py`): name, title, settings form, chat client, catalog, how credentials load, the refusal rule, an
-OAuth sign-in, the thinking knob. `PROVIDERS` lists them; `provider(name)` and `find_provider(name)` find one. Settings,
+OAuth sign-in. `PROVIDERS` lists them; `provider(name)` and `find_provider(name)` find one. Settings,
 the model pickers, credential loading and the fallback all read from it, so no code outside `providers/` names a
 provider (`tests/test_providers_registry.py` and the SPA's `noHardcodedProviders.test.ts` fail if one does). A new
 need that differs by provider becomes a field, not an `if`.
@@ -92,6 +92,12 @@ chat models are `CHAT` and `IMAGE_GENERATION`: they host the Responses drawing t
 models, Image Reading `CHAT` + `IMAGE_UNDERSTANDING`, Image Generation `IMAGE_GENERATION`, and a fallback substitute
 must be `CHAT`. A model that only draws stays in the catalog, tagged, rather than being filtered out. Only a provider
 with `images` may tag `IMAGE_GENERATION` (`tests/test_providers_registry.py` checks it).
+
+**Reasoning effort.** A catalog lists the levels each model accepts in `ModelInfo.reasoning_efforts`, from the vendor's
+field where there is one and otherwise from a dated table (`efforts_of_family`). The chat client sends the
+`reasoning_effort` it is given; the agent forms, validation and storage are generic. Offer a level only if the API takes
+it for that model: a wrong one fails every call the agent makes. See
+[LLD-llm-providers-and-image-models](../../../docs/LLD-llm-providers-and-image-models.md) section 4.3.
 
 **Stored models go stale.** Vendors retire models and gate them per account, so wrap a provider that runs a stored
 model in `ModelFallbackProvider(provider(name), provider_settings)`. It tries the stored model, and on a vendor refusal

@@ -27,7 +27,7 @@ from src.llm.messages import (
     readable_by,
     reasoning_maker,
 )
-from src.llm.providers.ollama.connection import OllamaConnection
+from src.llm.providers.ollama.connection import OllamaConnection, think_value
 from src.llm.tools import normalize_tool_definitions
 from src.llm.chat import LLMEvent, LLMProvider, StopReason, stop_reason_of
 
@@ -47,7 +47,7 @@ class OllamaRequestInput:
     model: str
     messages: list[dict[str, Any]]
     tools: list[dict[str, Any]]
-    think: Optional[bool] = None
+    think: bool | str | None = None
 
 
 class OllamaProvider(LLMProvider):
@@ -117,7 +117,7 @@ class OllamaProvider(LLMProvider):
         model_id: str,
         messages: list[ChatMessage],
         tools: Optional[list[dict]],
-        think: Optional[bool] = None,
+        think: bool | str | None = None,
     ) -> OllamaRequestInput:
         return OllamaRequestInput(
             model=model_id,
@@ -202,6 +202,7 @@ class OllamaProvider(LLMProvider):
         model: Optional[str] = None,
         *,
         cache_key: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> AsyncIterator[LLMEvent]:
         model_id = (model or "").strip()
         if not model_id:
@@ -212,10 +213,8 @@ class OllamaProvider(LLMProvider):
             )
 
         connection = OllamaConnection.from_credentials(credentials)
-        think = credentials.get("think")
-        body = self._request_body(
-            self._request_input(model_id, messages, tools, think=think if isinstance(think, bool) else None)
-        )
+        think = think_value(reasoning_effort) if reasoning_effort else None
+        body = self._request_body(self._request_input(model_id, messages, tools, think=think))
 
         log.info(
             "Calling Ollama at %s with model %s, %d messages, %d tools",

@@ -321,7 +321,7 @@ def import_agent(template_id: str, user_email: str, request: ImportMarketplaceAg
 
     agent_provider = request.agent_provider or template.agent_provider
     agent_model = request.agent_model or template.agent_model
-    agent_service.validate_provider_model(agent_provider, agent_model)
+    agent_service.validate_model_choice(agent_provider, agent_model)
 
     agent = Agent(
         agent_name=request.agent_name or template.agent_name,

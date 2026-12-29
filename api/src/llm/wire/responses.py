@@ -49,6 +49,7 @@ def responses_body(
     *,
     label: str,
     cache_key: str | None = None,
+    reasoning_effort: str | None = None,
     **extra: Any,
 ) -> dict[str, Any]:
     """A streamed, unstored request. `label` names the backend, as `stream_chat` takes it; `extra` carries what one
@@ -61,6 +62,7 @@ def responses_body(
     Without it xAI may send a call to a server that never read its earlier prefix, and the call pays for all of it."""
     instructions, items = responses_input(readable_by(messages, reasoning_maker(label, model)))
     cache_routing = {"prompt_cache_key": cache_key} if cache_key else {}
+    reasoning = {"reasoning": {"effort": reasoning_effort}} if reasoning_effort else {}
     return {
         "model": model,
         "instructions": instructions,
@@ -75,6 +77,7 @@ def responses_body(
         "stream": True,
         **cache_routing,
         **extra,
+        **reasoning,
     }
 
 

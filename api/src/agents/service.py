@@ -35,7 +35,7 @@ class AgentService:
             agent_model=request.agent_model,
             agent_persona=request.agent_persona,
             agent_description=request.agent_description,
-            agent_ollama_thinking=request.agent_ollama_thinking,
+            agent_reasoning_effort=request.agent_reasoning_effort,
             account_id=owner.account_id,
             owner_id=owner.user_id,
             created_by=owner.user_id,
@@ -73,11 +73,16 @@ class AgentService:
         log.info(f"Deleted agent {agent_id} from account {agent.account_id}")
 
 
-def validate_provider_model(owner: Owner, provider: str, model: Optional[str]) -> None:
-    """Raises ValueError when the provider or model isn't one the create-agent form offers in the owner's account."""
+def validate_model_choice(
+    owner: Owner, provider: str, model: Optional[str], reasoning_effort: Optional[str] = None
+) -> None:
+    """Raises ValueError when the provider, model or reasoning effort isn't one the create-agent form offers in the
+    owner's account."""
     values = {"agent_provider": provider}
     if model:
         values["agent_model"] = model
+    if reasoning_effort:
+        values["agent_reasoning_effort"] = reasoning_effort
     validate_form_options(
         get_create_agent_form().form_inputs,
         values,

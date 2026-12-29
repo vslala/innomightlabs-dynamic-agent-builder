@@ -1,6 +1,6 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 from datetime import datetime, timezone
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 from uuid import uuid4
 
 from src.accounts.owner import member_partition
@@ -9,6 +9,11 @@ from src.iam.actions import ResourceRef
 # How the caller reaches an agent: they own it, it was shared with them, or they see it as an admin
 # (metadata only: no persona)
 AgentAccess = Literal["owner", "shared", "admin"]
+
+#: One of the model's `ModelInfo.reasoning_efforts`, or None for the model's own default (forms send "default" or "").
+ReasoningEffort = Annotated[Optional[str], BeforeValidator(lambda value: None if value in ("", "default") else value)]
+#: How agents saved their Ollama thinking choice before `agent_reasoning_effort`.
+_STORED_OLLAMA_THINKING = {"enabled": "on", "disabled": "none"}
 
 
 class CreateAgentRequest(BaseModel):
@@ -20,8 +25,7 @@ class CreateAgentRequest(BaseModel):
     agent_persona: str
     agent_description: Optional[str] = None  # Short human-readable description
     session_timeout_minutes: Optional[int] = None  # None = use default (60 minutes)
-    # Ollama only: "enabled" | "disabled" | None (let the model use its own default)
-    agent_ollama_thinking: Optional[str] = None
+    agent_reasoning_effort: ReasoningEffort = None
 
 
 class AgentResponse(BaseModel):
@@ -36,7 +40,7 @@ class AgentResponse(BaseModel):
     capabilities: list[str] = Field(default_factory=list)
     session_timeout_minutes: int = 60  # Default 60 minutes
     is_agent2agent_enabled: bool = False
-    agent_ollama_thinking: str = "default"
+    agent_reasoning_effort: str = "default"
     account_id: str
     owner_id: str
     created_by: str
@@ -66,8 +70,7 @@ class Agent(BaseModel):
     agent_description: Optional[str] = None  # Short human-readable description
     session_timeout_minutes: int = 60  # Session timeout in minutes, 0 = no timeout
     is_agent2agent_enabled: bool = False
-    # Ollama only: "enabled" | "disabled" | None (let the model use its own default)
-    agent_ollama_thinking: Optional[str] = None
+    agent_reasoning_effort: ReasoningEffort = None
     account_id: str
     # The member it belongs to (a user_id). Authorization follows it; a transfer changes it.
     owner_id: str
@@ -95,6 +98,17 @@ class Agent(BaseModel):
         """Sort key: Agent#{agent_id} - unique identifier for the agent"""
         return f"Agent#{self.agent_id}"
 
+    def updated(self, changes: dict[str, Any]) -> "Agent":
+        """This agent with `changes`, validated. A reasoning effort is chosen for one model, so changing the model
+        without choosing again goes back to the new model's default."""
+        new_model = any(
+            changes.get(field, getattr(self, field)) != getattr(self, field)
+            for field in ("agent_provider", "agent_model")
+        )
+        if new_model:
+            changes = {"agent_reasoning_effort": None, **changes}
+        return Agent.model_validate({**self.model_dump(), **changes})
+
     def to_dynamo_item(self) -> dict:
         """Convert to DynamoDB item format"""
         item = {
@@ -109,7 +123,7 @@ class Agent(BaseModel):
             "agent_description": self.agent_description,
             "session_timeout_minutes": self.session_timeout_minutes,
             "is_agent2agent_enabled": self.is_agent2agent_enabled,
-            "agent_ollama_thinking": self.agent_ollama_thinking,
+            "agent_reasoning_effort": self.agent_reasoning_effort,
             "account_id": self.account_id,
             "owner_id": self.owner_id,
             "created_by": self.created_by,
@@ -144,7 +158,8 @@ class Agent(BaseModel):
             agent_description=item.get("agent_description"),
             session_timeout_minutes=item.get("session_timeout_minutes", 60),
             is_agent2agent_enabled=bool(item.get("is_agent2agent_enabled", False)),
-            agent_ollama_thinking=item.get("agent_ollama_thinking"),
+            agent_reasoning_effort=item.get("agent_reasoning_effort")
+            or _STORED_OLLAMA_THINKING.get(item.get("agent_ollama_thinking", "")),
             account_id=item["account_id"],
             owner_id=item["owner_id"],
             created_by=item["created_by"],
@@ -166,7 +181,7 @@ class Agent(BaseModel):
             capabilities=capabilities or [],
             session_timeout_minutes=self.session_timeout_minutes,
             is_agent2agent_enabled=self.is_agent2agent_enabled,
-            agent_ollama_thinking=self.agent_ollama_thinking or "default",
+            agent_reasoning_effort=self.agent_reasoning_effort or "default",
             account_id=self.account_id,
             owner_id=self.owner_id,
             created_by=self.created_by,

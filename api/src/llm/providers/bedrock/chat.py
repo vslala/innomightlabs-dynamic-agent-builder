@@ -90,6 +90,7 @@ class BedrockProvider(LLMProvider):
         model: Optional[str] = None,
         *,
         cache_key: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,  # none of the Claude families offered here takes one
     ) -> AsyncIterator[LLMEvent]:
         """
         Stream response from Bedrock using the Converse API.

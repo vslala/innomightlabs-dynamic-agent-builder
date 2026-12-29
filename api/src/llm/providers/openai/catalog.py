@@ -21,6 +21,8 @@ log = logging.getLogger(__name__)
 #: How long one account's catalog is reused: it changes when OpenAI ships a model, not per request.
 CATALOG_TTL_SECONDS = 3600
 CATALOG_TIMEOUT_SECONDS = 10
+#: What the Responses API takes. The listing also names "ultra", a Codex CLI mode the API refuses.
+API_REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
 class OpenAICatalog:
@@ -68,7 +70,7 @@ class OpenAICatalog:
             raise ValueError("Codex model catalog returned an unexpected payload shape")
 
         models = [
-            openai_model(str(entry["slug"]), entry.get("display_name"), reads_images(entry))
+            openai_model(str(entry["slug"]), entry.get("display_name"), reads_images(entry), reasoning_efforts(entry))
             for entry in sorted(
                 (entry for entry in entries if _is_listed(entry)),
                 key=lambda entry: entry.get("priority") if isinstance(entry.get("priority"), int) else 1_000,
@@ -79,7 +81,7 @@ class OpenAICatalog:
         return models
 
 
-def openai_model(slug: str, display_name: Any = None, reads: bool = True) -> ModelInfo:
+def openai_model(slug: str, display_name: Any = None, reads: bool = True, efforts: list[str] | None = None) -> ModelInfo:
     return ModelInfo(
         model_id=slug,
         model_name=slug,
@@ -87,6 +89,7 @@ def openai_model(slug: str, display_name: Any = None, reads: bool = True) -> Mod
         provider="openai",
         # Every chat model hosts the Responses `image_generation` tool, so every one draws.
         capabilities=chat_capabilities(reads_images=reads, draws=True),
+        reasoning_efforts=efforts or [],
     )
 
 
@@ -104,3 +107,9 @@ def _is_listed(entry: object) -> bool:
 def reads_images(entry: Mapping[str, Any]) -> bool:
     """The catalog's `input_modalities`; Codex itself treats a missing field as text and image."""
     return "image" in (entry.get("input_modalities") or ["text", "image"])
+
+
+def reasoning_efforts(entry: Mapping[str, Any]) -> list[str]:
+    """The catalog's `supported_reasoning_levels`, each `{"effort": ...}`, that the API itself takes."""
+    levels = entry.get("supported_reasoning_levels") or []
+    return [level["effort"] for level in levels if level.get("effort") in API_REASONING_EFFORTS]

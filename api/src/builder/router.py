@@ -28,7 +28,7 @@ from src.accounts.owner import Owner
 from src.agents.turn_request import TurnRequest
 from src.iam.dependencies import get_owner, get_principal
 from src.agents.schemas import get_create_agent_form
-from src.agents.service import validate_provider_model
+from src.agents.service import validate_model_choice
 from src.agents.turns import ConversationTurn, ConversationTurnRepository, ConversationTurnResponse
 from src.agents.turns import live_transcript, start_turn, stop_turn
 from src.builder.ila import ILA_AGENT_ID, GREETING, ila_agent, ila_architecture
@@ -249,7 +249,7 @@ def _validated_model(owner: Owner, body: CreateBuilderSessionRequest) -> str | N
     """The model to save: the provider and model must be ones the account has set up."""
     model = body.agent_model or None
     try:
-        validate_provider_model(owner, body.agent_provider, model)
+        validate_model_choice(owner, body.agent_provider, model)
     except ValueError:
         raise HTTPException(
             status_code=400,

@@ -53,9 +53,12 @@ class ModelFallbackProvider(LLMProvider):
         provider_settings: ProviderSettings,
         *,
         capabilities: Sequence[ModelCapability] = (),
+        reasoning_effort: Optional[str] = None,
     ):
         self.provider = provider
         self.provider_settings = provider_settings
+        #: Chosen for the requested model, so a substitute runs at its own default
+        self.reasoning_effort = reasoning_effort
         # A substitute takes over a conversation, so it must chat, whatever else the caller needs
         self.capabilities = (ModelCapability.CHAT, *capabilities)
 
@@ -67,15 +70,17 @@ class ModelFallbackProvider(LLMProvider):
         model: Optional[str] = None,
         *,
         cache_key: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> AsyncIterator[LLMEvent]:
         key = (self.provider.name, self.provider_settings.account_id, model or "")
         remembered = _substitutes.get(key)
         attempt = remembered[1] if remembered and remembered[0] > time.monotonic() else model
 
+        effort = (reasoning_effort or self.reasoning_effort) if attempt == model else None
         yielded = False
         try:
             async for event in self.provider.chat.stream_response(
-                messages, credentials, tools, attempt, cache_key=cache_key
+                messages, credentials, tools, attempt, cache_key=cache_key, reasoning_effort=effort
             ):
                 yielded = True
                 yield event

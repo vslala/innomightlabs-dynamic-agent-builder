@@ -30,7 +30,7 @@ src/agent_marketplace/
   the template. Skills that need OAuth are marked `enabled_on_import=False`.
 - **Import is all or nothing.** The agent is saved first; if any skill install fails, installed skills are uninstalled
   and the agent is deleted, then the error is re-raised. Provider/model overrides are honoured only when the template has
-  `allow_model_override`, and always go through `validate_provider_model`.
+  `allow_model_override`, and always go through `validate_model_choice`.
 
 ## How to add a field to a template
 

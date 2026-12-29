@@ -17,17 +17,16 @@ from src.conversations.models import Conversation
 from src.llm.events import SSEEvent, SSEEventType
 from src.skills.models import ActorKind
 from tests.mock_data import agent_fields, conversation_fields
-from tests.llm_doubles import use_provider
 
 
-def _agent(provider: str = "Anthropic", thinking: str | None = None) -> Agent:
+def _agent(provider: str = "Anthropic", effort: str | None = None) -> Agent:
     return Agent(
         agent_name="Test Agent",
         agent_architecture="krishna-memgpt",
         agent_provider=provider,
         agent_model="claude-sonnet-4",
         agent_persona="Helpful",
-        agent_ollama_thinking=thinking,
+        agent_reasoning_effort=effort,
         **agent_fields("owner@example.com"),
     )
 
@@ -53,31 +52,16 @@ async def test_open_provider_session_raises_when_the_provider_is_not_configured(
     assert "Settings > Provider Configuration" in str(caught.value)
 
 
-async def test_open_provider_session_applies_the_thinking_override_only_where_the_provider_has_one(monkeypatch):
-    seen: list[dict] = []
-
+async def test_the_session_carries_the_agents_reasoning_effort_apart_from_the_credentials(monkeypatch):
     async def fake_load(**kwargs):
         return {"base": "creds"}
 
-    def fake_merge(credentials, thinking_mode):
-        seen.append({"thinking_mode": thinking_mode})
-        return {**credentials, "think": thinking_mode}
-
     monkeypatch.setattr("src.agents.provider_session.load_provider_credentials", fake_load)
-    use_provider(monkeypatch, "Ollama", apply_thinking=fake_merge)
 
-    ollama = await open_provider_session(
-        _agent(provider="Ollama", thinking="enabled"),
-        provider_settings_repo=SettingsRepo(),
-    )
-    anthropic = await open_provider_session(
-        _agent(provider="Anthropic", thinking="enabled"),
-        provider_settings_repo=SettingsRepo(),
-    )
+    session = await open_provider_session(_agent(effort="high"), provider_settings_repo=SettingsRepo())
 
-    assert ollama.credentials == {"base": "creds", "think": "enabled"}
-    assert anthropic.credentials == {"base": "creds"}
-    assert seen == [{"thinking_mode": "enabled"}]
+    assert session.credentials == {"base": "creds"}
+    assert session.provider.reasoning_effort == "high"
 
 
 class RaisingArchitecture(AgentArchitecture):

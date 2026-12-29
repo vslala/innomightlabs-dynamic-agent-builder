@@ -3,7 +3,7 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from typing import Annotated, Any, cast
 from dataclasses import dataclass
 import logging
@@ -24,7 +24,7 @@ from src.accounts.owner import Owner, member_partition
 from src.agents.access import access_to, owner_of, require_agent, visible_agents
 from src.agents.models import Agent, CreateAgentRequest, AgentResponse
 from src.agents.repository import AgentRepository
-from src.agents.service import AgentService, validate_provider_model
+from src.agents.service import AgentService, validate_model_choice
 from src.agents.schemas import get_create_agent_form, get_update_agent_form
 from src.agents.turns import (
     ConversationTurn,
@@ -198,16 +198,20 @@ async def create_agent(
         log.info(f"Agent '{create_request.agent_name}' already exists for {owner.user_id}, returning existing")
         return existing_agent.to_response(capabilities=account_capabilities(existing_agent.account_id))
 
-    _require_provider_model(owner, create_request.agent_provider, create_request.agent_model)
+    _require_model_choice(
+        owner, create_request.agent_provider, create_request.agent_model, create_request.agent_reasoning_effort
+    )
     created = AgentService(repo).create(create_request, owner)
     return created.to_response(capabilities=account_capabilities(created.account_id))
 
 
-def _require_provider_model(owner: Owner, provider: str, model: str | None) -> None:
+def _require_model_choice(owner: Owner, provider: str, model: str | None, reasoning_effort: str | None) -> None:
     try:
-        validate_provider_model(owner, provider, model or None)
+        validate_model_choice(owner, provider, model or None, reasoning_effort)
     except ValueError:
         offered = f"{model} on {provider}" if model else provider
+        if reasoning_effort:
+            offered = f"{offered} with reasoning effort '{reasoning_effort}'"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"{offered} isn't available. Choose a provider your account has set up in Settings, and one of its models.",
@@ -408,20 +412,19 @@ async def update_agent(
         # No valid fields to update, return current agent (idempotent)
         return agent.to_response(capabilities=account_capabilities(agent.account_id))
 
-    # Only a changed pair is checked: an older agent keeps working while its provider stops listing its model.
-    provider = filtered_data.get("agent_provider", agent.agent_provider)
-    model = filtered_data.get("agent_model", agent.agent_model)
-    if (provider, model) != (agent.agent_provider, agent.agent_model):
-        _require_provider_model(owner, provider, model)
+    try:
+        updated = agent.updated(encrypt_secret_fields(update_form, filtered_data))
+    except ValidationError as exc:
+        invalid = ", ".join(str(error["loc"][0]) for error in exc.errors())
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid value for {invalid}")
 
-    # Encrypt secret fields based on form schema
-    encrypted_data = encrypt_secret_fields(update_form, filtered_data)
+    # Only a new choice is checked: an older agent keeps working while its provider stops listing its model.
+    new_model = (updated.agent_provider, updated.agent_model) != (agent.agent_provider, agent.agent_model)
+    new_effort = updated.agent_reasoning_effort not in (None, agent.agent_reasoning_effort)
+    if new_model or new_effort:
+        _require_model_choice(owner, updated.agent_provider, updated.agent_model, updated.agent_reasoning_effort)
 
-    # Apply updates to agent
-    for field_name, value in encrypted_data.items():
-        setattr(agent, field_name, value)
-
-    saved_agent = repo.save(agent)
+    saved_agent = repo.save(updated)
     dream_service = DreamService()
     dream_settings = DreamRepository().find_settings(saved_agent.account_id)
     if saved_agent.agent_architecture == "krishna-memgpt" and dream_settings:

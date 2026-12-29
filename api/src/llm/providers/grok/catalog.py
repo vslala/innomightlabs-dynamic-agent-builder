@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 
 from src.config import settings
-from src.llm.models import ModelCapability, ModelInfo, chat_capabilities
+from src.llm.models import ModelCapability, ModelInfo, chat_capabilities, efforts_of_family
 from src.llm.providers.grok.chat import GROK_API_BASE_URL
 from src.llm.providers.provider import stored_credentials
 from src.settings.models import ProviderSettings
@@ -17,6 +17,14 @@ from src.settings.models import ProviderSettings
 log = logging.getLogger(__name__)
 
 CATALOG_TIMEOUT_SECONDS = 10
+
+#: The listing doesn't say: docs.x.ai/developers/model-capabilities/text/reasoning, checked on 2026-12-29.
+REASONING_EFFORTS: dict[str, tuple[str, ...]] = {
+    "grok-4.7": ("low", "medium", "high", "xhigh"),
+    "grok-4.6": ("low", "medium", "high", "xhigh"),
+    "grok-4.5": ("low", "medium", "high"),
+    "grok-4.3": ("none", "low", "medium"),
+}
 
 
 class GrokCatalog:
@@ -66,4 +74,11 @@ def _created(entry: Mapping[str, Any]) -> int:
 
 def _model(entry: Mapping[str, Any], capabilities: list[ModelCapability]) -> ModelInfo:
     slug = str(entry["id"])
-    return ModelInfo(model_id=slug, model_name=slug, display_name=f"[Grok] {slug}", provider="grok", capabilities=capabilities)
+    return ModelInfo(
+        model_id=slug,
+        model_name=slug,
+        display_name=f"[Grok] {slug}",
+        provider="grok",
+        capabilities=capabilities,
+        reasoning_efforts=efforts_of_family(REASONING_EFFORTS, slug) if ModelCapability.CHAT in capabilities else [],
+    )

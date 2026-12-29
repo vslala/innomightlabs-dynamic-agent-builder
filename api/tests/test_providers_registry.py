@@ -37,7 +37,7 @@ def test_an_unknown_provider_is_refused_with_the_ones_there_are():
 
 
 def test_no_code_outside_the_provider_packages_names_a_provider():
-    """A provider-specific need becomes a `Provider` field (as `oauth` and `apply_thinking` did), not an `if`."""
+    """A provider-specific need becomes a `Provider` field (as `oauth` did), not an `if`."""
     names = {p.name for p in PROVIDERS}
     found = [
         f"{path.relative_to(SRC.parent)}:{node.lineno} {node.value!r}"

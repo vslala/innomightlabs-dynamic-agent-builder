@@ -246,3 +246,12 @@ async def test_claudes_thinking_is_kept_bound_and_sent_back_only_to_the_model_th
         ):
             pass
         assert request["messages"][0]["content"][:-1] == [block.model_dump(mode="json") for block in sent_back]
+
+
+async def test_a_chosen_effort_is_sent_as_output_config(monkeypatch):
+    request = _stream_events(monkeypatch)
+    await _events_of_a_call()
+    assert "extra_body" not in request
+
+    await _events_of_a_call(reasoning_effort="low")
+    assert request["extra_body"] == {"output_config": {"effort": "low"}}

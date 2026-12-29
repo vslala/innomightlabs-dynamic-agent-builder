@@ -36,6 +36,7 @@ class ScriptedProvider(LLMProvider):
         self.stream_before_failing = stream_before_failing
         self.calls: list[Optional[str]] = []
         self.cache_keys: list[Optional[str]] = []
+        self.efforts: list[Optional[str]] = []
 
     async def stream_response(
         self,
@@ -45,8 +46,10 @@ class ScriptedProvider(LLMProvider):
         model: Optional[str] = None,
         *,
         cache_key: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> AsyncIterator[LLMEvent]:
         self.calls.append(model)
+        self.efforts.append(reasoning_effort)
         self.cache_keys.append(cache_key)
         if model in self.refuse:
             if self.stream_before_failing:
@@ -190,3 +193,11 @@ async def test_a_model_that_only_draws_never_stands_in_for_a_chat_model(fallback
     chat = fallback(inner, catalog=ListedModels([drawing_only, _model("gpt-5.4-mini")]))
 
     assert await _texts(chat, "gpt-5.5") == ["answer from gpt-5.4-mini"]
+
+
+async def test_the_effort_goes_with_the_model_it_was_chosen_for_not_its_substitute(fallback):
+    inner = ScriptedProvider(refuse={"gpt-5.5": CODEX_REFUSAL})
+
+    await _texts(fallback(inner, reasoning_effort="high"), "gpt-5.5")
+
+    assert inner.efforts == ["high", None]

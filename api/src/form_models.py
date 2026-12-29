@@ -43,9 +43,16 @@ class FormOptionsFilter(BaseModel):
     """
 
     field: str = Field(description="Dashboard forms only: the field whose value picks the options' group.")
+    within: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Fields that qualify `field`, outermost first. The group is then all their values joined with '/', so "
+            "two providers' models of one name don't share options."
+        ),
+    )
 
     def apply(self, options: list[SelectOption], values: Mapping[str, Any]) -> list[SelectOption]:
-        selected = values.get(self.field)
+        selected = "/".join(str(values.get(name) or "") for name in (*self.within, self.field))
         return [option for option in options if option.group is None or option.group == selected]
 
 

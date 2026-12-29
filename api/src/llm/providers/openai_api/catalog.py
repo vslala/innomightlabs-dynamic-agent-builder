@@ -37,6 +37,21 @@ REFUSED_MODELS = frozenset({"gpt-4", "gpt-4-turbo"})
 #: A chat family (`gpt-5.5`, `o4-mini`), not a dated snapshot of one (`gpt-4o-2024-08-06`, `gpt-3.5-turbo-0125`).
 CHAT_MODEL = re.compile(r"^(gpt-|o\d)(?!.*-\d{4}(-\d{2}-\d{2})?$)")
 
+_TO_XHIGH = ("none", "low", "medium", "high", "xhigh")
+_TO_MAX = (*_TO_XHIGH, "max")
+_ALWAYS_REASONS = ("low", "medium", "high", "xhigh", "max")
+#: `/v1/models` doesn't say, so this is each model page's `reasoning.effort` list, checked on 2026-12-29. Exact ids: a
+#: model not here offers no choice and runs at its own default.
+REASONING_EFFORTS: dict[str, tuple[str, ...]] = {
+    "gpt-5": ("minimal", "low", "medium", "high"),
+    "gpt-5.1": ("none", "low", "medium", "high"),
+    **dict.fromkeys(("gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano"), _TO_XHIGH),
+    "gpt-5.5": _TO_XHIGH,
+    **dict.fromkeys(("gpt-5.6", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"), _TO_MAX),
+    **dict.fromkeys(("gpt-6-luna", "gpt-6-sol", "gpt-6.1-terra"), _TO_MAX),
+    **dict.fromkeys(("gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"), _ALWAYS_REASONS),
+}
+
 
 class OpenAIAPICatalog:
     def list_models(self, provider_settings: ProviderSettings) -> list[ModelInfo]:
@@ -98,5 +113,10 @@ def _newest_first(entries: list) -> list[dict]:
 
 def _model(slug: str, capabilities: list[ModelCapability]) -> ModelInfo:
     return ModelInfo(
-        model_id=slug, model_name=slug, display_name=f"[OpenAI API] {slug}", provider="openai_api", capabilities=capabilities
+        model_id=slug,
+        model_name=slug,
+        display_name=f"[OpenAI API] {slug}",
+        provider="openai_api",
+        capabilities=capabilities,
+        reasoning_efforts=list(REASONING_EFFORTS.get(slug, ())),
     )

@@ -210,7 +210,6 @@ classDiagram
         +name: str
         +title: str
         +oauth: OAuthSignIn | None
-        +apply_thinking(credentials, mode) dict
         +settings_form: Form
         +chat: LLMProvider
         +catalog: ModelCatalog
@@ -220,7 +219,7 @@ classDiagram
     }
     class LLMProvider {
         <<interface>>
-        +stream_response(messages, credentials, tools, model) LLMEvent*
+        +stream_response(messages, credentials, tools, model, reasoning_effort) LLMEvent*
     }
     class ModelCatalog {
         <<interface>>
@@ -334,23 +333,40 @@ class Provider:
     refuses_model: Callable[[Exception], bool] = lambda exc: False
     #: How this provider draws, if it can. Which of its models draw is the catalog's answer (IMAGE_GENERATION).
     images: ImageGenerator | None = None
-    #: Applies an agent's thinking mode to the call's credentials, for providers that have the knob (Ollama).
-    apply_thinking: Callable[[dict[str, Any], str | None], dict[str, Any]] | None = None
 ```
 
 `OAuthSignIn` takes over the SPA's three `=== "OpenAI"` branches. `GET /settings/providers` returns `title` and
 `oauth` beside `form`, and `Settings.tsx` posts to `oauth.start_path` and then to `form.submit_path`, with no
-OpenAI-specific service methods. `apply_thinking` replaces the `== "Ollama"` branch in `provider_session.py`:
+OpenAI-specific service methods.
 
-```python
-p = provider(agent.agent_provider)
-credentials = await p.credentials.load(provider_settings, provider_settings_repo)
-if p.apply_thinking:
-    credentials = p.apply_thinking(credentials, agent.agent_ollama_thinking)
-```
+**Reasoning effort** (2026-12-29, replaces the Ollama-only thinking mode). An agent's owner picks how hard its model
+thinks, and nothing outside `providers/` knows what a vendor calls it:
 
-(The persisted field `agent_ollama_thinking` keeps its name, since renaming it would mean a data migration that
-nobody needs.)
+- Each catalog fills `ModelInfo.reasoning_efforts`: the levels that model accepts, weakest first, in the vendor's
+  words. `"none"` switches reasoning off; `"on"` is a model that only switches. No levels means no choice.
+- The agent forms have one `agent_reasoning_effort` field. Its options are grouped `provider/model`, and
+  `options_filter` names both fields (`field="agent_model", within=["agent_provider"]`), because two providers list
+  models of one name with different levels. The API validates a new choice against the same options.
+- The agent stores the level or nothing (the model's default). `Agent.updated` drops it when the provider or model
+  changes without a new one.
+- `ModelFallbackProvider` carries it to `stream_response`, and leaves it off a substitute model, which may not take it.
+- Agents saved with `agent_ollama_thinking` load as `on` / `none`; no migration.
+
+| Provider | Where the levels come from | Sent as |
+| --- | --- | --- |
+| OpenAI (ChatGPT) | Codex catalog `supported_reasoning_levels`, less `ultra`, which the API refuses | `reasoning.effort` |
+| OpenAI (API key) | Table by exact model id (the listing has no field) | `reasoning.effort` |
+| Grok | Table by family | `reasoning.effort` |
+| Anthropic | `GET /v1/models` `capabilities.effort` | `output_config.effort` |
+| Gemini | Table by family; 2.x takes a token budget, so no choice | `thinking_config.thinking_level` |
+| Ollama | `/api/show` `thinking.values`; an older server's `thinking` capability gives off and on | `think` |
+| Bedrock | None: the Claude families offered there predate effort | not sent |
+
+Vendor tables were checked on 2026-12-29 against the [OpenAI](https://developers.openai.com/api/docs/guides/reasoning),
+[xAI](https://docs.x.ai/developers/model-capabilities/text/reasoning),
+[Gemini](https://ai.google.dev/gemini-api/docs/thinking),
+[Claude](https://platform.claude.com/docs/en/build-with-claude/effort) and
+[Ollama](https://docs.ollama.com/capabilities/thinking) docs.
 
 ```python
 # api/src/llm/providers/__init__.py
@@ -722,7 +738,7 @@ Some literals stay on purpose, and each has a reason:
 
 - `api/tests/test_no_hardcoded_providers.py`: scan `api/src/**/*.py` outside `src/llm/providers/` for a string
   literal equal to any `PROVIDERS[*].name`, and fail with the file and line. A provider-specific need becomes a
-  `Provider` field, as `oauth` and `apply_thinking` did.
+  `Provider` field, as `oauth` did.
 - `spa/src/pages/dashboard/noHardcodedProviders.test.ts`: the same scan over `spa/src` for the names the API serves
   (a fixed list in the test, checked against a recorded `/settings/providers` fixture).
 - `tests/test_providers_registry.py` (§7): the drawing invariant, unique names, forms that match their names.
@@ -778,7 +794,7 @@ Out of scope:
 | `api/src/blueprints/account_pages.py` | `ModelCapability` import |
 | `api/src/config/settings.py` | `grok_models`, `grok_image_models` |
 | `api/scripts/backfill_image_generation_settings.py` | New, dry run by default |
-| `api/src/agents/provider_session.py` | `Provider.credentials` and `apply_thinking`; no `"Ollama"` branch |
+| `api/src/agents/provider_session.py` | `Provider.credentials` and the agent's reasoning effort; no `"Ollama"` branch |
 | `api/src/agents/schemas.py` | Provider and model inputs from option sources; `DEFAULT_MODEL_OPTIONS` deleted |
 | `api/src/auth/router.py` | `OPENAI.name` |
 | `spa/src/pages/dashboard/providerLabels.ts` (+ test), `Settings.tsx`, `services/settings/ProviderSettingsService.ts`, Settings types | Title and OAuth sign-in from the API; generic connect (`oauth.start_path`, `form.submit_path`); OpenAI-specific service methods removed |

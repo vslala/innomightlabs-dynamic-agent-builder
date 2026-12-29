@@ -34,9 +34,11 @@ class OpenAIProvider(LLMProvider):
         model: Optional[str] = None,
         *,
         cache_key: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> AsyncIterator[LLMEvent]:
         body = responses_body(
-            model or self.default_model, messages, tools, label=LABEL, cache_key=cache_key, **CODEX_EXTRAS
+            model or self.default_model, messages, tools, label=LABEL, cache_key=cache_key,
+            reasoning_effort=reasoning_effort, **CODEX_EXTRAS
         )
         headers = codex_headers(OpenAICredentials.model_validate(credentials), session_id=cache_key)
         async for event in stream_chat(settings.openai_oauth_responses_url, headers, body, label=LABEL):

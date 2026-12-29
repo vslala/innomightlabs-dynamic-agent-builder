@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+import pytest
 from google.genai import types
 
 from src.crypto import encrypt
@@ -242,3 +243,30 @@ def test_gemini_leaves_out_another_models_reasoning():
     [content] = GeminiProvider()._convert_messages([reply]).messages
 
     assert [part.text for part in content.parts] == ["Looking."]
+
+
+@pytest.mark.parametrize(("effort", "level"), [("low", "LOW"), ("xhigh", "xhigh"), (None, None)])
+async def test_a_chosen_effort_is_sent_as_the_thinking_level(monkeypatch, effort, level):
+    sent: list = []
+
+    class FakeAioModels:
+        def generate_content_stream(self, *, model, contents, config):
+            sent.append(config.thinking_config)
+
+            async def _gen():
+                return
+                yield
+
+            return _gen()
+
+    monkeypatch.setattr("google.genai.Client", lambda api_key: SimpleNamespace(aio=SimpleNamespace(models=FakeAioModels())))
+
+    async for _ in GeminiProvider().stream_response(
+        messages=chat_messages([{"role": "user", "content": "hi"}]),
+        credentials={"api_key": "k"},
+        model="gemini-3.8-flash",
+        reasoning_effort=effort,
+    ):
+        pass
+
+    assert (sent[0].thinking_level.value if sent[0] else None) == level

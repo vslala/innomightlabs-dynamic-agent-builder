@@ -8,7 +8,7 @@ from src.agents.access import owner_of
 from src.agents.models import Agent, CreateAgentRequest
 from src.agents.repository import AgentRepository
 from src.agents.instructions import macro_arguments
-from src.agents.service import AgentService, validate_provider_model
+from src.agents.service import AgentService, validate_model_choice
 from src.blueprints.commands import Command, Reversibility, Undo, Use, undo_action
 from src.blueprints.issues import BlueprintIssue
 from src.blueprints.kinds.lead_form import missing_lead_forms
@@ -223,7 +223,9 @@ class SaveAgent(Command):
 
     def prepare(self, ctx: ApplyContext) -> Optional[Undo]:
         current = _owned_agent(self.agent_id, ctx.owner)
-        before = {key: getattr(current, key) for key in self.fields} if current else {}
+        # A model change resets the reasoning effort, so undoing it has to put that back too
+        kept = [*self.fields, "agent_reasoning_effort"]
+        before = {key: getattr(current, key) for key in kept} if current else {}
         return Undo("restore_agent", {"agent_id": self.agent_id, "fields": before})
 
     def run(self, ctx: ApplyContext) -> None:
@@ -234,7 +236,7 @@ def _save_agent(agent_id: str, fields: dict[str, Any], owner: Owner) -> Agent:
     current = _owned_agent(agent_id, owner)
     if current is None:
         raise RuntimeError("The agent was deleted since the plan. Plan again.")
-    return AgentRepository().save(current.model_copy(update=fields))
+    return AgentRepository().save(current.updated(fields))
 
 
 @undo_action("restore_agent")
@@ -662,7 +664,7 @@ class AgentKind(ManagedKind[AgentSpec]):
 
         provider_ready = get_provider_settings_repository().find_by_provider(ctx.owner.account_id, spec.provider)
         try:
-            validate_provider_model(ctx.owner, spec.provider, None)
+            validate_model_choice(ctx.owner, spec.provider, None)
         except ValueError:
             provider_ready = None
         if not provider_ready:
@@ -673,7 +675,7 @@ class AgentKind(ManagedKind[AgentSpec]):
             ))
         elif spec.model:
             try:
-                validate_provider_model(ctx.owner, spec.provider, spec.model)
+                validate_model_choice(ctx.owner, spec.provider, spec.model)
             except ValueError:
                 issues.append(BlueprintIssue(
                     path=f"{path}.model",

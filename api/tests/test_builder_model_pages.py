@@ -4,7 +4,7 @@ only), and their models are asked of the providers only when she opens the page.
 import pytest
 
 from src.agents.architectures.vishwakarma_prompt import build_vishwakarma_system_prompt
-from src.agents.service import validate_provider_model
+from src.agents.service import validate_model_choice
 from src.blueprints.account_pages import MODELS_PAGE
 from src.blueprints.book import blueprint_book
 from src.builder.models import BuilderSession
@@ -103,9 +103,9 @@ def test_every_model_on_the_page_is_one_the_plan_accepts(listing):
     for provider, models in (("Bedrock", ["claude-sonnet", "nova-micro"]), ("Anthropic", ["claude-haiku"])):
         for model in models:
             assert f"`{model}`" in page.body
-            validate_provider_model(TEST_OWNER, provider, model)
+            validate_model_choice(TEST_OWNER, provider, model)
     with pytest.raises(ValueError):
-        validate_provider_model(TEST_OWNER, "Anthropic", "nova-micro")
+        validate_model_choice(TEST_OWNER, "Anthropic", "nova-micro")
 
 
 def test_a_provider_that_cant_list_its_models_now_says_so(listing):

@@ -26,6 +26,8 @@ class FormOptionSourceType:
     KRISHNA_MINI_AGENTS = "krishna_mini_agents"
     AGENT_MODEL_PROVIDERS = "agent_model_providers"
     AGENT_MODELS = "agent_models"
+    #: Each model's reasoning efforts, grouped by "provider/model".
+    AGENT_REASONING_EFFORTS = "agent_reasoning_efforts"
     #: The models that read images, of the account's connected providers.
     VISION_MODELS = "vision_models"
     #: Models that can draw: what the account's Image Generation setting chooses from.
@@ -141,6 +143,23 @@ class AgentModelsOptionsResolver:
         return load_agent_model_choices(context).models
 
 
+_EFFORT_LABELS = {"none": "Off", "on": "On", "xhigh": "Extra high", "max": "Maximum"}
+
+
+class AgentReasoningEffortsOptionsResolver:
+    def resolve(self, context: FormOptionsContext) -> list[SelectOption]:
+        offered = [
+            SelectOption(
+                value=effort,
+                label=_EFFORT_LABELS.get(effort, effort.capitalize()),
+                group=f"{provider}/{model.model_name}",
+            )
+            for provider, model in load_agent_model_choices(context).catalog
+            for effort in model.reasoning_efforts
+        ]
+        return [SelectOption(value="default", label="Model default"), *offered]
+
+
 class ImageGenerationModelsOptionsResolver:
     def resolve(self, context: FormOptionsContext) -> list[SelectOption]:
         return load_agent_model_choices(context).image_generation_models
@@ -241,6 +260,7 @@ FORM_OPTIONS_RESOLVERS: dict[str, FormOptionsResolver] = {
     FormOptionSourceType.KRISHNA_MINI_AGENTS: KrishnaMiniAgentsOptionsResolver(),
     FormOptionSourceType.AGENT_MODEL_PROVIDERS: AgentModelProvidersOptionsResolver(),
     FormOptionSourceType.AGENT_MODELS: AgentModelsOptionsResolver(),
+    FormOptionSourceType.AGENT_REASONING_EFFORTS: AgentReasoningEffortsOptionsResolver(),
     FormOptionSourceType.VISION_MODELS: VisionModelsOptionsResolver(),
     FormOptionSourceType.IMAGE_GENERATION_MODELS: ImageGenerationModelsOptionsResolver(),
     FormOptionSourceType.MAIL_ACCOUNTS: MailAccountsOptionsResolver(),

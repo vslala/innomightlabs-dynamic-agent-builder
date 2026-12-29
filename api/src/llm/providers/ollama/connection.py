@@ -68,18 +68,15 @@ def _clean_str(value: Any) -> str | None:
     return value.strip() or None if isinstance(value, str) else None
 
 
-def merge_thinking_override(credentials: Mapping[str, Any], thinking_mode: str | None) -> dict[str, Any]:
-    """Merge a per-agent thinking-mode choice into decrypted Ollama credentials.
+#: Ollama's `think` is a boolean for a model that only switches thinking on or off, and a level name for the rest.
+_SWITCHES: dict[str, bool] = {"none": False, "on": True}
 
-    Whether a reasoning model (qwen3, deepseek-r1, ...) spends tokens thinking
-    is a per-agent product decision -- one agent may want fast answers, another
-    quality reasoning -- not part of the shared connection credentials. It is
-    merged in here, at call time, rather than stored on `ProviderSettings`.
 
-    `thinking_mode` is the agent's raw stored choice: "enabled", "disabled", or
-    anything else (including None/"default") for "don't send a `think` key at
-    all, let the model use its own default".
-    """
-    if thinking_mode not in ("enabled", "disabled"):
-        return dict(credentials)
-    return {**credentials, "think": thinking_mode == "enabled"}
+def think_value(reasoning_effort: str) -> bool | str:
+    """The `think` to send for an agent's chosen effort."""
+    return _SWITCHES.get(reasoning_effort, reasoning_effort)
+
+
+def reasoning_effort_of(think: object) -> str:
+    """The effort that stands for one of a model's `think` values."""
+    return next((effort for effort, switch in _SWITCHES.items() if think is switch), str(think))

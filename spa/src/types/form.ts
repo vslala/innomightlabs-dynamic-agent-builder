@@ -25,9 +25,13 @@ export interface SelectOption {
   group?: string | null;
 }
 
-/** Offer only the options whose `group` is the current value of `field`. */
+/**
+ * Offer only the options whose `group` is the current value of `field`. With `within`, the group is the values of
+ * those fields and then of `field`, joined with "/".
+ */
 export interface FormOptionsFilter {
   field: string;
+  within?: string[];
 }
 
 export interface FormOptionsSource {
