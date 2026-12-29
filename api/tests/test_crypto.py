@@ -3,8 +3,9 @@ Tests for encryption utilities.
 """
 
 import pytest
+from cryptography.fernet import InvalidToken
 
-from src.crypto import encrypt, decrypt, encrypt_secret_fields, decrypt_secret_fields
+from src.crypto import _get_fernet, encrypt, decrypt, encrypt_secret_fields, decrypt_secret_fields
 from src.form_models import Form, FormInput, FormInputType
 
 
@@ -119,3 +120,14 @@ class TestEncryptSecretFields:
         assert encrypted["name"] == "Test Agent"
         assert "api_key" not in encrypted
         assert "secret_token" not in encrypted
+
+
+def test_a_key_is_derived_once_per_secret(monkeypatch):
+    monkeypatch.setenv("ENCRYPTION_KEY", "first")
+    encrypted = encrypt("value")
+
+    assert _get_fernet() is _get_fernet()
+
+    monkeypatch.setenv("ENCRYPTION_KEY", "second")
+    with pytest.raises(InvalidToken):
+        decrypt(encrypted)

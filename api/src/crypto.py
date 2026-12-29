@@ -4,6 +4,7 @@ Encryption utilities for securing sensitive data.
 
 import base64
 import os
+from functools import lru_cache
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
@@ -20,7 +21,12 @@ def _get_fernet() -> Fernet:
 
     Derives a valid Fernet key from the JWT_SECRET using PBKDF2.
     """
-    secret = os.getenv("ENCRYPTION_KEY", os.getenv("JWT_SECRET", "dev-secret"))
+    return _derive_fernet(os.getenv("ENCRYPTION_KEY", os.getenv("JWT_SECRET", "dev-secret")))
+
+
+@lru_cache(maxsize=4)
+def _derive_fernet(secret: str) -> Fernet:
+    """The derivation is slow by design, so each secret is derived once rather than on every encrypt and decrypt."""
     salt = b"innomightlabs_salt"  # Static salt for deterministic key derivation
     kdf = PBKDF2HMAC(
         algorithm=hashes.SHA256(),
