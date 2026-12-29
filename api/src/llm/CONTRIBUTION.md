@@ -44,11 +44,17 @@ src/llm/
 ## Conventions
 
 **Provider contract.** A provider implements `async stream_response(messages, credentials, tools, model)` and yields
-`LLMEvent`s: `text`, `tool_use`, `usage`, and one `stop` whose `content` is a `StopReason` (`end_turn`,
+`LLMEvent`s: `text`, `tool_use`, `reasoning`, `usage`, and one `stop` whose `content` is a `StopReason` (`end_turn`,
 `max_tokens`, `content_filter`). Map the vendor's reasons with `stop_reason_of(raw, known)`; anything that is not a
 limit is `end_turn`. Usage is its own event because some vendors report it after the stop (Bedrock).
-Messages arrive in the agent loop's Bedrock-style blocks (`toolUse`, `toolResult`); convert them with `messages.py` and
-`tools.py` rather than hand-parsing in each provider. The first `system` message is the system prompt.
+Messages arrive as `ChatMessage`s of typed blocks; render them with `messages.py` and `tools.py`. The first `system`
+message is the system prompt.
+
+**Reasoning goes back to the model.** A provider yields what the model thought as a `reasoning` event
+(`LLMEvent.thought`), in the vendor's own shape, and renders its own `ReasoningBlock`s unchanged; `readable_by` leaves
+other models' out. Mark it `bound` when the vendor refuses it after the system prompt, the tools or an earlier message
+changed (Claude): the loop then drops it on any such change. Gemini's reasoning is the `thought_signature` on a tool call.
+See [LLD-agent-context-cost](../../../docs/LLD-agent-context-cost.md) section 2.6.
 
 **One definition per provider.** Everything that differs by provider is a field of its `Provider`
 (`providers/provider.py`): name, title, settings form, chat client, catalog, how credentials load, the refusal rule, an

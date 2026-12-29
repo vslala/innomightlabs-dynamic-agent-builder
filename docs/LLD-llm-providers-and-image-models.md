@@ -9,6 +9,10 @@
 
 ## Implementation notes
 
+**Reasoning replay (2026-12-29).** `include: ["reasoning.encrypted_content"]` moved from `CODEX_EXTRAS` into
+`responses_body`, which now also takes the backend's `label`: xAI returns encrypted reasoning too, and every Responses
+provider sends it back. See [LLD-agent-context-cost.md](LLD-agent-context-cost.md) section 2.6.
+
 **Phase 0 (2026-11-13).** The four service entry points became `_generate_chat_turn` and `_stream_chat_turn` (prompt
 saved, then the drawing) and `stream_for_agent_turn` (the skill: only the drawing's events). All three resolve
 `_artist_for`. `generate_for_agent_turn` had no callers and was deleted, and so was `_ensure_signed_image_urls`, which

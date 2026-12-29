@@ -12,6 +12,7 @@ from src.llm.providers.openai.chat import CODEX_EXTRAS, DEFAULT_MODEL_NAME
 from src.llm.wire.responses import bearer_headers, responses_body, stream_chat
 
 OPENAI_API_BASE_URL = "https://api.openai.com/v1"
+LABEL = "OpenAI API"
 
 
 class OpenAIAPIProvider(LLMProvider):
@@ -26,9 +27,11 @@ class OpenAIAPIProvider(LLMProvider):
         *,
         cache_key: Optional[str] = None,
     ) -> AsyncIterator[LLMEvent]:
-        # The public API accepts the Codex reasoning fields and carries reasoning between turns the same way.
-        body = responses_body(model or self.default_model, messages, tools, cache_key=cache_key, **CODEX_EXTRAS)
+        # The public API accepts the Codex fields too.
+        body = responses_body(
+            model or self.default_model, messages, tools, label=LABEL, cache_key=cache_key, **CODEX_EXTRAS
+        )
         async for event in stream_chat(
-            f"{OPENAI_API_BASE_URL}/responses", bearer_headers(credentials), body, label="OpenAI API"
+            f"{OPENAI_API_BASE_URL}/responses", bearer_headers(credentials), body, label=LABEL
         ):
             yield event

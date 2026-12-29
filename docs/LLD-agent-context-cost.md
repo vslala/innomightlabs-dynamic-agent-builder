@@ -111,6 +111,32 @@ Agent turn conversation=c5dcdd7c-… calls=51 prompt_tokens=9012345 cache_read_t
 2. `cache_read_tokens / prompt_tokens` is the cache's share.
 3. Expect most of the input to be cache hits on Grok and OpenAI. Zero means the key isn't reaching the vendor, or the prefix changes between calls.
 
+### 2.6 Reasoning goes back to the model
+
+Added 2026-12-29. A reasoning model thinks before it calls a tool. We asked the Responses API for that reasoning and then dropped it, as we did Claude's thinking and Ollama's, so on every call of a turn the model started again from the tool results alone.
+
+`ReasoningBlock` (`src/llm/messages.py`) holds it in the vendor's own shape, tagged with the vendor and model that made it, in its place among the reply's text and tool calls.
+
+| Vendor | Kept | Bound to the prefix |
+| --- | --- | --- |
+| OpenAI API, ChatGPT sign-in, xAI | `reasoning` output items with `encrypted_content`, asked for with `include` | No |
+| Anthropic, Bedrock | `thinking` and `redacted_thinking` (Converse: `reasoningContent`) | Yes |
+| Ollama | `message.thinking`, on the assistant message | No |
+| Gemini | Already sent back: the thought signature on each tool call | No |
+
+Claude's newer models refuse a request whose thinking blocks follow a system prompt, tool list or earlier message that has changed ([preserved thinking](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking), checked 2026-12-29). So bound reasoning is dropped when a tool refreshes the system prompt, when the summary call takes the tools away, and when a paused turn resumes on a freshly built prompt.
+
+```mermaid
+flowchart LR
+    reply["Model reply: reasoning, text, tool calls"] -->|kept in order| context["Turn context (only grows)"]
+    context -->|next call| model["Same model"]
+    change["Prompt refresh, tools off, resume"] -->|drops bound reasoning| context
+```
+
+Caption: unbound reasoning stays through every change.
+
+Measure it with the benchmark: `compare baseline-luna-5 <label>` (`api/benchmarks/README.md`). Only the ChatGPT sign-in is measured; the other vendors are tested against faked streams.
+
 ## 3. Phase 2: a tool index for MCP, and the tools the agent used
 
 ### 3.1 Follow the skills

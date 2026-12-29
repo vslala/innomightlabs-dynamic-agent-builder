@@ -25,11 +25,11 @@ from src.agents.tool_runtime import ToolExecutionOutcome, build_default_tool_reg
 from src.agents.tool_runtime.specs import ToolCategory
 from src.consent.continuation import ConsentContinuation, decision_line
 from src.consent.gate import ConsentGate, SkillActions
-from src.consent.models import ConsentRequest, ConsentScope, ConsentStatus, SkillActionSubject, StandingConsent, TurnCheckpoint, decode_exchange, skill_key
+from src.consent.models import ConsentRequest, ConsentScope, ConsentStatus, SkillActionSubject, StandingConsent, TurnCheckpoint, decode_exchange, encode_exchange, skill_key
 from src.consent.payloads import is_consent_request
 from src.consent.preview import ConsentPreview, TextBlock
 from src.consent.repository import ConsentRepository, ConsentStateChanged
-from src.llm.messages import ChatMessage, ToolResultBlock, ToolUseBlock
+from src.llm.messages import ChatMessage, ReasoningBlock, ToolResultBlock, ToolUseBlock
 from src.llm.messages import TextBlock as Said
 from src.messages.models import Message
 from src.messages.repositories.in_memory import InMemoryMessageRepository
@@ -375,6 +375,26 @@ def test_a_resumed_turn_carries_on_from_its_exchange():
     assert seen[2] == tool_use
     # The decision as the call's result, then the instruction to carry on
     assert seen[3].content == [*results.content, Said(text=POST_TOOL_CONTINUATION_PROMPT)]
+
+
+def test_a_resumed_turn_leaves_bound_reasoning_behind_as_its_prompt_is_built_afresh():
+    provider = _Provider()
+    provider.contexts.append([])
+    tool_use, results = _exchange("ask", "x", '{"consent": "approved"}')
+    bound = ReasoningBlock(maker="anthropic/claude", data={"n": 1}, bound=True)
+    unbound = ReasoningBlock(maker="openai/gpt", data={"n": 2})
+    tool_use.content[:0] = [bound, unbound]
+
+    _loop(provider, _Router(), [ChatMessage.of("system", "s")], resume_exchange=[tool_use, results])
+
+    assert provider.contexts[1][1].content[:-1] == [unbound]
+
+
+def test_a_paused_exchange_is_stored_with_its_reasoning():
+    reasoning = ReasoningBlock(maker="openai/gpt", data={"type": "reasoning", "summary": [], "encrypted_content": "x"})
+    exchange = [ChatMessage(role="assistant", content=[reasoning])]
+
+    assert decode_exchange(json.loads(json.dumps(encode_exchange(exchange)))) == exchange
 
 
 # --- running what was approved --------------------------------------------------------------------

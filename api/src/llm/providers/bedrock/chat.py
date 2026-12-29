@@ -4,6 +4,7 @@ Amazon Bedrock LLM Provider.
 Uses the Bedrock Converse API with AWS access key authentication.
 """
 
+import base64
 import logging
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, Optional
@@ -14,8 +15,11 @@ from src.llm.messages import (
     ChatMessage,
     ContentBlock,
     ImageBlock,
+    ReasoningBlock,
     TextBlock,
     ToolUseBlock,
+    readable_by,
+    reasoning_maker,
     split_system_messages,
 )
 from src.llm.tools import normalize_tool_definitions
@@ -113,7 +117,8 @@ class BedrockProvider(LLMProvider):
             aws_secret_access_key=secret_key,
         )
 
-        converted_messages = self._convert_messages(messages)
+        maker = reasoning_maker("bedrock", model_id)
+        converted_messages = self._convert_messages(readable_by(messages, maker))
 
         # Build request parameters
         request_params: dict[str, Any] = {
@@ -142,6 +147,7 @@ class BedrockProvider(LLMProvider):
             current_tool_id = None
             current_tool_name = None
             current_tool_input_json = ""
+            thinking = _Thinking()
 
             # Process streaming response
             stream = response.get("stream")
@@ -165,6 +171,9 @@ class BedrockProvider(LLMProvider):
                         if "text" in delta:
                             yield LLMEvent(type="text", content=delta["text"])
 
+                        if "reasoningContent" in delta:
+                            thinking.add(delta["reasoningContent"])
+
                         # Tool input JSON chunk
                         if "toolUse" in delta:
                             input_chunk = delta["toolUse"].get("input", "")
@@ -172,6 +181,9 @@ class BedrockProvider(LLMProvider):
 
                     # Handle content block stop (emit tool_use event if tool)
                     if "contentBlockStop" in event:
+                        if data := thinking.take():
+                            yield LLMEvent.thought(maker, data, bound=True)
+
                         if current_tool_id and current_tool_name:
                             yield LLMEvent.tool_call(current_tool_id, current_tool_name, current_tool_input_json)
 
@@ -217,6 +229,8 @@ class BedrockProvider(LLMProvider):
     def _convert_content_block(self, block: ContentBlock) -> dict[str, Any]:
         if isinstance(block, TextBlock):
             return {"text": block.text}
+        if isinstance(block, ReasoningBlock):
+            return {"reasoningContent": _reasoning_content(block.data)}
         if isinstance(block, ImageBlock):
             return {"image": {"format": block.format, "source": {"bytes": block.data}}}
         if isinstance(block, ToolUseBlock):
@@ -234,6 +248,35 @@ class BedrockProvider(LLMProvider):
                 "content": [{"text": block.content}],
             }
         }
+
+
+class _Thinking:
+    """One reasoning block as Converse streams it: the text and its signature, or the thinking redacted to bytes."""
+
+    def __init__(self) -> None:
+        self.text = ""
+        self.signature = ""
+        self.redacted = b""
+
+    def add(self, delta: dict[str, Any]) -> None:
+        self.text += delta.get("text", "")
+        self.signature += delta.get("signature", "")
+        self.redacted += delta.get("redactedContent", b"")
+
+    def take(self) -> dict[str, Any] | None:
+        """The finished block as JSON can hold it, clearing it for the next; None when this wasn't one."""
+        text, signature, redacted = self.text, self.signature, self.redacted
+        self.text, self.signature, self.redacted = "", "", b""
+        if redacted:
+            return {"redactedContent": base64.b64encode(redacted).decode("ascii")}
+        # Claude refuses thinking it can't check the signature of
+        return {"reasoningText": {"text": text, "signature": signature}} if signature else None
+
+
+def _reasoning_content(data: dict[str, Any]) -> dict[str, Any]:
+    if "redactedContent" in data:
+        return {"redactedContent": base64.b64decode(data["redactedContent"])}
+    return dict(data)
 
 
 def usage_event(usage: dict[str, Any]) -> LLMEvent:

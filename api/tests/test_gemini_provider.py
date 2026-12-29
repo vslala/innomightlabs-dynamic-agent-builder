@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from google.genai import types
 
 from src.crypto import encrypt
+from src.llm.messages import ChatMessage, ReasoningBlock, TextBlock
 from src.llm.providers import provider as provider_named
 from src.llm.chat import LLMEvent
 from src.llm.providers.gemini.catalog import GeminiCatalog
@@ -230,3 +231,14 @@ def test_gemini_models_fallback_when_live_list_fails(monkeypatch):
     models = GeminiCatalog().list_models(provider_settings)
 
     assert [model.model_name for model in models] == ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-image"]
+
+
+def test_gemini_leaves_out_another_models_reasoning():
+    reply = ChatMessage(
+        role="assistant",
+        content=[ReasoningBlock(maker="openai/gpt", data={}), TextBlock(text="Looking.")],
+    )
+
+    [content] = GeminiProvider()._convert_messages([reply]).messages
+
+    assert [part.text for part in content.parts] == ["Looking."]

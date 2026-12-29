@@ -21,8 +21,10 @@ from typing import Any, AsyncIterator, Optional, Protocol
 from src.agents.async_jobs import extract_async_job_status
 from src.agents.runtime_state import AgentTurnState
 from src.agents.loop_context import (
-    append_assistant_tool_uses,
+    add_to_reply,
+    append_assistant_reply,
     append_user_tool_results,
+    drop_bound_reasoning,
     tool_result_block,
 )
 from src.agents.tool_display import derive_display_tool
@@ -31,7 +33,7 @@ from src.agents.turn_runtime import AgentTurnRuntime, emit_turn_event, use_turn_
 from src.common import MAX_TOOL_ITERATIONS
 from src.llm.events import SSEEvent, SSEEventType
 from src.llm.chat import LLMEvent
-from src.llm.messages import ChatMessage, TextBlock, ToolResultBlock
+from src.llm.messages import ChatMessage, ContentBlock, ReasoningBlock, TextBlock, ToolResultBlock
 from src.token_usage.models import TokenUsageRecord
 from src.token_usage.service import TokenUsageService
 
@@ -212,6 +214,8 @@ class _ModelCall:
 
     text: str = ""
     tool_calls: list[LLMEvent] = field(default_factory=list)
+    #: The reply as the next call is sent it: reasoning, text and tool calls in the model's order.
+    reply: list[ContentBlock] = field(default_factory=list)
     stop_reason: str = "end_turn"
 
 
@@ -261,6 +265,8 @@ async def run_agentic_tool_loop(
     if resume_exchange:
         # A copy: the nudge below rides on its last message, and the caller's exchange is theirs
         context.extend(copy.deepcopy(resume_exchange))
+        # This turn's prompt and history are built afresh, so the model sees something new before its reasoning
+        drop_bound_reasoning(context)
         turn.tools_ran = True
         turn.nudge(POST_TOOL_CONTINUATION_PROMPT)
     step, call = Step.ASK_MODEL, _ModelCall()
@@ -335,15 +341,17 @@ class _Turn:
         async for event in self.provider.stream_response(
             self.context, self.credentials, tools, self.model, cache_key=self.state.conversation_id
         ):
+            if event.type == "tool_use" and answer_only:
+                log.warning("Ignoring tool call %s made while tools were off", event.tool_name)
+                continue
+            add_to_reply(call.reply, event)
+
             if event.type == "text" and event.content:
                 call.text += event.content
                 self.full_text += event.content
                 yield _text_event(event.content)
 
             elif event.type == "tool_use":
-                if answer_only:
-                    log.warning("Ignoring tool call %s made while tools were off", event.tool_name)
-                    continue
                 call.tool_calls.append(event)
                 yield _tool_call_start_event(event)
 
@@ -354,12 +362,14 @@ class _Turn:
                 call.stop_reason = event.content or "end_turn"
 
         log.info(
-            "Agent loop call=%d step=%s stop=%s text_chars=%d tool_calls=%d context_messages=%d context_chars=%d %s",
+            "Agent loop call=%d step=%s stop=%s text_chars=%d tool_calls=%d reasoning=%d context_messages=%d "
+            "context_chars=%d %s",
             self.model_calls,
             step.name,
             call.stop_reason,
             len(call.text),
             len(call.tool_calls),
+            sum(isinstance(block, ReasoningBlock) for block in call.reply),
             len(self.context),
             _context_chars(self.context),
             TokenTally.of(usage_event),
@@ -373,7 +383,7 @@ class _Turn:
 
     async def run_tools(self, call: _ModelCall) -> AsyncIterator[LoopYield]:
         """Run the call's tools one after another, in the order the model asked for them."""
-        append_assistant_tool_uses(self.context, iteration_text=call.text, tool_events=call.tool_calls)
+        append_assistant_reply(self.context, call.reply)
 
         tool_results: list[ToolResultBlock] = []
         refresh_prompt = False
@@ -419,6 +429,7 @@ class _Turn:
 
     def ask_for_answer(self, prompt: str) -> None:
         """Ask for words in place of more tool calls: `prompt` takes over from the instruction to carry on."""
+        drop_bound_reasoning(self.context)  # The tools are off from here
         newest = self.context[-1]
         carry_on = TextBlock(text=POST_TOOL_CONTINUATION_PROMPT)
         newest.content = [block for block in newest.content if block != carry_on]

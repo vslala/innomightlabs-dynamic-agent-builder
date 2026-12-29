@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, AsyncIterator
 
 from src.agents.agentic_loop import PromptRefreshNeeded, TurnComplete, TurnPaused, run_agentic_tool_loop
+from src.agents.loop_context import replace_system_prompt
 from src.agents.provider_session import open_provider_session
 from src.agents.runtime_state import AgentTurnState
 from src.agents.tool_audit import ToolCallAuditLog
@@ -109,7 +110,7 @@ class LoopArchitecture(AgentArchitecture):
                 continue
             if isinstance(item, PromptRefreshNeeded):
                 # A tool changed what the prompt shows, so the next call must not see the old one
-                context[0] = ChatMessage.of("system", turn.refresh_prompt())
+                replace_system_prompt(context, turn.refresh_prompt())
                 continue
 
             yield item

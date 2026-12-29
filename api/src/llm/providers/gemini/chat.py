@@ -15,6 +15,7 @@ from src.llm.messages import (
     ContentBlock,
     ImageBlock,
     ChatMessage,
+    ReasoningBlock,
     TextBlock,
     ToolUseBlock,
     split_system_messages,
@@ -100,6 +101,9 @@ class GeminiProvider(LLMProvider):
     ) -> list[types.Part]:
         if isinstance(block, TextBlock):
             return [types.Part.from_text(text=block.text)]
+
+        if isinstance(block, ReasoningBlock):
+            return []  # Another model's: Gemini's own rides on its tool calls as `thought_signature`
 
         if isinstance(block, ImageBlock):
             return [types.Part.from_bytes(data=block.data, mime_type=block.media_type)]

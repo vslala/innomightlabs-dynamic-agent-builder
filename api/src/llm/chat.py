@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import AsyncIterator, Literal, Optional
 
-from src.llm.messages import ChatMessage
+from src.llm.messages import ChatMessage, ReasoningBlock
 
 
 #: Why the model stopped, in the loop's words. Each provider maps its own reasons onto these.
@@ -27,6 +27,8 @@ class LLMEvent:
     Types:
     - "text": Text content chunk
     - "tool_use": Tool call request from the model
+    - "reasoning": A finished piece of the model's thinking, in `reasoning`, to send
+      back with the rest of this reply on the turn's later calls
     - "stop": Stream completed. `content` is a `StopReason`, so the loop can tell a
       finished answer from one the model was cut off from giving.
     - "usage": Token usage for the call. A dedicated event type (rather than
@@ -35,12 +37,13 @@ class LLMEvent:
       metadata/usage event arrives *after* messageStop in the wire protocol.
     """
 
-    type: Literal["text", "tool_use", "stop", "usage"]
+    type: Literal["text", "tool_use", "reasoning", "stop", "usage"]
     content: str = ""
     tool_use_id: str = ""
     tool_name: str = ""
     tool_input: dict = field(default_factory=dict)
     thought_signature: bytes | None = None
+    reasoning: ReasoningBlock | None = None
     #: Every input token of the call, however the vendor splits them: it reports cache hits and writes apart.
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -49,6 +52,10 @@ class LLMEvent:
     cache_write_tokens: int = 0
     #: Why a tool call's arguments couldn't be read. The loop doesn't run such a call; it tells the model instead.
     tool_input_error: str = ""
+
+    @classmethod
+    def thought(cls, maker: str, data: dict, *, bound: bool = False) -> "LLMEvent":
+        return cls(type="reasoning", reasoning=ReasoningBlock(maker=maker, data=data, bound=bound))
 
     @classmethod
     def tool_call(

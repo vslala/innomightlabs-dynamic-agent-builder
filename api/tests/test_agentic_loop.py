@@ -22,7 +22,7 @@ from src.agents.turn_runtime import emit_turn_event
 from src.agents.tool_execution import ToolExecutionOutcome
 from src.llm.chat import LLMEvent
 from src.llm.events import SSEEvent, SSEEventType
-from src.llm.messages import ChatMessage, TextBlock, ToolResultBlock, ToolUseBlock
+from src.llm.messages import ChatMessage, ReasoningBlock, TextBlock, ToolResultBlock, ToolUseBlock
 from src.skills.models import ActorKind
 from tests.mock_data import account_for
 
@@ -342,6 +342,35 @@ async def test_each_call_only_adds_to_what_the_one_before_it_was_sent():
     assert nudged == [False, True, False, True, False, True]
     roles = [message.role for message in final_context]
     assert all(first != second for first, second in zip(roles, roles[1:]))
+
+
+def thinking_tool_call(tool_use_id: str, *, bound: bool) -> list[Any]:
+    return [LLMEvent.thought("vendor/model", {"about": tool_use_id}, bound=bound), *tool_call(tool_use_id)]
+
+
+def _reasoning(context: list[ChatMessage]) -> list[str]:
+    return [block.data["about"] for message in context for block in message.content if isinstance(block, ReasoningBlock)]
+
+
+async def test_reasoning_goes_back_beside_the_call_it_led_to_for_the_rest_of_the_turn():
+    provider = ScriptedProvider(
+        thinking_tool_call("t1", bound=True), thinking_tool_call("t2", bound=True), text("Done.")
+    )
+
+    await _run(provider)
+
+    final_context = provider.contexts[-1]
+    assert _reasoning(final_context) == ["t1", "t2"]
+    assert [block.type for block in final_context[0].content] == ["reasoning", "tool_use"]
+
+
+@pytest.mark.parametrize("bound, sent", [(True, []), (False, ["t1"])])
+async def test_the_summary_call_has_no_tools_so_bound_reasoning_stays_behind(bound, sent):
+    provider = ScriptedProvider(thinking_tool_call("t1", bound=bound), silence(), text("Customer found."))
+
+    await _run(provider)
+
+    assert _reasoning(provider.contexts[-1]) == sent
 
 
 async def test_default_iteration_budget_allows_200_model_calls_then_a_summary():

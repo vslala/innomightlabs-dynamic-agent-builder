@@ -8,8 +8,11 @@ from src.llm.messages import (
     ChatMessage,
     ContentBlock,
     ImageBlock,
+    ReasoningBlock,
     TextBlock,
     ToolUseBlock,
+    readable_by,
+    reasoning_maker,
     split_system_messages,
 )
 from src.llm.chat import LLMEvent, LLMProvider, StopReason, stop_reason_of
@@ -51,6 +54,8 @@ class AnthropicProvider(LLMProvider):
     def _convert_content_block(self, block: ContentBlock) -> dict[str, Any]:
         if isinstance(block, TextBlock):
             return {"type": "text", "text": block.text}
+        if isinstance(block, ReasoningBlock):
+            return dict(block.data)
         if isinstance(block, ImageBlock):
             return {
                 "type": "image",
@@ -106,7 +111,8 @@ class AnthropicProvider(LLMProvider):
 
         client = AsyncAnthropic(api_key=api_key)
 
-        request_input = self._extract_system_and_messages(messages)
+        maker = reasoning_maker("anthropic", model_id)
+        request_input = self._extract_system_and_messages(readable_by(messages, maker))
 
         # Build request parameters
         request_params: dict[str, Any] = {
@@ -146,6 +152,9 @@ class AnthropicProvider(LLMProvider):
                         block = cast(Any, event).content_block
                         if block.type == "tool_use":
                             yield LLMEvent.tool_call(block.id, block.name, block.input)
+                        # Claude's newer models think unasked, and want it back exactly as it came
+                        elif block.type in ("thinking", "redacted_thinking"):
+                            yield LLMEvent.thought(maker, block.model_dump(mode="json"), bound=True)
 
                     elif event.type == "message_stop":
                         final_message = await stream.get_final_message()

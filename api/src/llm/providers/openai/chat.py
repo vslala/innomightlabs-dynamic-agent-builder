@@ -14,13 +14,13 @@ from src.llm.wire.responses import responses_body, stream_chat
 
 DEFAULT_MODEL_NAME = "gpt-5.5"
 
-#: What the Codex backend expects beyond the common body: reasoning carried between turns as encrypted content, which
-#: needs `reasoning.encrypted_content` included, and its text verbosity.
+#: What the Codex backend expects beyond the common body: the model's own reasoning settings and its text verbosity.
 CODEX_EXTRAS: dict[str, Any] = {
     "reasoning": None,
-    "include": ["reasoning.encrypted_content"],
     "text": {"verbosity": "medium"},
 }
+
+LABEL = "OpenAI OAuth"
 
 
 class OpenAIProvider(LLMProvider):
@@ -35,9 +35,11 @@ class OpenAIProvider(LLMProvider):
         *,
         cache_key: Optional[str] = None,
     ) -> AsyncIterator[LLMEvent]:
-        body = responses_body(model or self.default_model, messages, tools, cache_key=cache_key, **CODEX_EXTRAS)
+        body = responses_body(
+            model or self.default_model, messages, tools, label=LABEL, cache_key=cache_key, **CODEX_EXTRAS
+        )
         headers = codex_headers(OpenAICredentials.model_validate(credentials), session_id=cache_key)
-        async for event in stream_chat(settings.openai_oauth_responses_url, headers, body, label="OpenAI OAuth"):
+        async for event in stream_chat(settings.openai_oauth_responses_url, headers, body, label=LABEL):
             yield event
 
 

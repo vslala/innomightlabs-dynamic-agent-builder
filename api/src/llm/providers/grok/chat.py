@@ -11,6 +11,7 @@ from src.llm.wire.responses import bearer_headers, responses_body, stream_chat
 
 GROK_API_BASE_URL = "https://api.x.ai/v1"
 DEFAULT_MODEL_NAME = "grok-4.7"
+LABEL = "Grok"
 
 
 class GrokProvider(LLMProvider):
@@ -25,7 +26,7 @@ class GrokProvider(LLMProvider):
         *,
         cache_key: Optional[str] = None,
     ) -> AsyncIterator[LLMEvent]:
-        # The common body only: xAI has no Codex `reasoning.encrypted_content` include and no `text.verbosity`.
-        body = responses_body(model or self.default_model, messages, tools, cache_key=cache_key)
-        async for event in stream_chat(f"{GROK_API_BASE_URL}/responses", bearer_headers(credentials), body, label="Grok"):
+        # The common body only: xAI has no `text.verbosity`.
+        body = responses_body(model or self.default_model, messages, tools, label=LABEL, cache_key=cache_key)
+        async for event in stream_chat(f"{GROK_API_BASE_URL}/responses", bearer_headers(credentials), body, label=LABEL):
             yield event

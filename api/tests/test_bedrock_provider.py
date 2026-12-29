@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from src.llm.messages import ChatMessage
 from src.llm.providers.bedrock.chat import BedrockProvider, usage_event
 from tests.llm_doubles import chat_messages
 
@@ -140,3 +141,38 @@ def test_the_prompt_counts_the_tokens_bedrock_read_from_and_wrote_to_the_cache()
 
     assert (usage.prompt_tokens, usage.completion_tokens) == (1000, 3)
     assert (usage.cache_read_tokens, usage.cache_write_tokens) == (900, 90)
+
+
+async def test_claudes_reasoning_through_bedrock_is_kept_bound_and_sent_back(monkeypatch) -> None:
+    provider = BedrockProvider()
+    monkeypatch.setattr(provider, "get_model_id", lambda *args: "claude-id")
+    requests: list[dict] = []
+
+    def delta(**reasoning):
+        return {"contentBlockDelta": {"delta": {"reasoningContent": reasoning}}}
+
+    class Client:
+        def converse_stream(self, **kwargs):
+            requests.append(kwargs)
+            stop = {"contentBlockStop": {}}
+            return {
+                "stream": [
+                    delta(text="Add "), delta(text="them."), delta(signature="sig"), stop,
+                    delta(redactedContent=b"\x00hidden"), stop,
+                    {"contentBlockDelta": {"delta": {"text": "Done."}}}, stop,
+                ]
+            }
+
+    monkeypatch.setattr("src.llm.providers.bedrock.chat.boto3.client", lambda **kwargs: Client())
+    call = {"credentials": {"access_key": "a", "secret_key": "b"}}
+
+    events = [e async for e in provider.stream_response(messages=[], **call)]
+    reasoning = [event.reasoning for event in events if event.reasoning]
+    reply = ChatMessage(role="assistant", content=reasoning)
+    assert [e async for e in provider.stream_response(messages=[reply], **call)]
+
+    assert [block.bound for block in reasoning] == [True, True]
+    assert requests[1]["messages"][0]["content"] == [
+        {"reasoningContent": {"reasoningText": {"text": "Add them.", "signature": "sig"}}},
+        {"reasoningContent": {"redactedContent": b"\x00hidden"}},
+    ]

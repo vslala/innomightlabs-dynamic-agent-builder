@@ -40,7 +40,7 @@ def completed(*items: dict) -> dict:
 
 
 def calls(*events: dict) -> list[tuple[str, dict, str]]:
-    stream = ResponseStream("Test")
+    stream = ResponseStream("Test", model="test-model")
     out = [event for raw in events for event in stream.read(raw)]
     return [(event.tool_use_id, event.tool_input, event.tool_input_error) for event in out if event.type == "tool_use"]
 
@@ -95,7 +95,7 @@ def test_arguments_that_arent_a_json_object_say_why_instead_of_becoming_empty():
 
 
 def test_text_usage_and_the_stop_still_stream_around_the_calls():
-    stream = ResponseStream("Test")
+    stream = ResponseStream("Test", model="test-model")
     raw = [{"type": "response.output_text.delta", "delta": "Loading."}, added(0), item_done(0, LOAD_SOCIAL), completed()]
 
     assert [event.type for event in (e for r in raw for e in stream.read(r))] == ["text", "tool_use", "usage", "stop"]
@@ -103,7 +103,7 @@ def test_text_usage_and_the_stop_still_stream_around_the_calls():
 
 def test_a_failed_response_raises_with_its_error():
     with pytest.raises(RuntimeError, match="overloaded"):
-        ResponseStream("Test").read({"type": "response.failed", "response": {"error": {"message": "overloaded"}}})
+        ResponseStream("Test", model="test-model").read({"type": "response.failed", "response": {"error": {"message": "overloaded"}}})
 
 
 @pytest.mark.parametrize("arguments, expected", [

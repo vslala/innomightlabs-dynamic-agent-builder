@@ -17,7 +17,16 @@ from typing import Any, AsyncIterator, NoReturn, Optional
 import httpx
 
 from src.config.settings import settings
-from src.llm.messages import ChatMessage, ImageBlock, TextBlock, ToolResultBlock, ToolUseBlock
+from src.llm.messages import (
+    ChatMessage,
+    ImageBlock,
+    ReasoningBlock,
+    TextBlock,
+    ToolResultBlock,
+    ToolUseBlock,
+    readable_by,
+    reasoning_maker,
+)
 from src.llm.providers.ollama.connection import OllamaConnection
 from src.llm.tools import normalize_tool_definitions
 from src.llm.chat import LLMEvent, LLMProvider, StopReason, stop_reason_of
@@ -64,11 +73,14 @@ class OllamaProvider(LLMProvider):
             images: list[str] = []
             tool_calls: list[dict[str, Any]] = []
             tool_results: list[ToolResultBlock] = []
+            thinking = ""
 
             for block in message.content:
                 if isinstance(block, TextBlock):
                     if block.text.strip():
                         text_chunks.append(block.text)
+                elif isinstance(block, ReasoningBlock):
+                    thinking += block.data["thinking"]
                 elif isinstance(block, ImageBlock):
                     images.append(base64.b64encode(block.data).decode("ascii"))
                 elif isinstance(block, ToolUseBlock):
@@ -87,6 +99,8 @@ class OllamaProvider(LLMProvider):
 
             if text_chunks or tool_calls or images:
                 entry = {"role": message.role, "content": "\n".join(text_chunks)}
+                if thinking:
+                    entry["thinking"] = thinking
                 if images:
                     entry["images"] = images
                 if tool_calls:
@@ -107,7 +121,7 @@ class OllamaProvider(LLMProvider):
     ) -> OllamaRequestInput:
         return OllamaRequestInput(
             model=model_id,
-            messages=self._convert_messages(messages),
+            messages=self._convert_messages(readable_by(messages, reasoning_maker("ollama", model_id))),
             tools=self._normalize_tools(tools),
             think=think,
         )
@@ -212,6 +226,7 @@ class OllamaProvider(LLMProvider):
         )
 
         tool_calls_seen = 0
+        thinking = ""
         async with httpx.AsyncClient(
             base_url=connection.base_url,
             timeout=settings.ollama_timeout_seconds,
@@ -256,6 +271,7 @@ class OllamaProvider(LLMProvider):
 
                         message = chunk.get("message")
                         if isinstance(message, dict):
+                            thinking += str(message.get("thinking") or "")
                             content = message.get("content")
                             if isinstance(content, str) and content:
                                 yield LLMEvent(type="text", content=content)
@@ -265,6 +281,8 @@ class OllamaProvider(LLMProvider):
                                 yield event
 
                         if chunk.get("done"):
+                            if thinking:
+                                yield LLMEvent.thought(reasoning_maker("ollama", model_id), {"thinking": thinking})
                             prompt_tokens, completion_tokens = self._extract_usage(chunk)
                             yield LLMEvent(
                                 type="usage",

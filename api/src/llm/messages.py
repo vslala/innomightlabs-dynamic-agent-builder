@@ -46,7 +46,19 @@ class ImageBlock(BaseModel):
         return self.media_type.removeprefix("image/")
 
 
-ContentBlock = TextBlock | ToolUseBlock | ToolResultBlock | ImageBlock
+class ReasoningBlock(BaseModel):
+    """What a model thought before it spoke or called a tool, in its vendor's own shape. It goes back unchanged, so the
+    model carries on from it instead of working it out again; no other model can read it."""
+
+    type: Literal["reasoning"] = "reasoning"
+    #: The vendor and model that made it: `reasoning_maker`.
+    maker: str
+    data: dict[str, Any]
+    #: The vendor refuses it once the system prompt, the tools or an earlier message is not what the model saw.
+    bound: bool = False
+
+
+ContentBlock = TextBlock | ToolUseBlock | ToolResultBlock | ImageBlock | ReasoningBlock
 
 
 class ChatMessage(BaseModel):
@@ -77,3 +89,23 @@ def split_system_messages(messages: list[ChatMessage]) -> MessageSplit:
         system_prompt="\n\n".join(system_chunks) or None,
         conversation=[message for message in messages if message.role != "system"],
     )
+
+
+def reasoning_maker(vendor: str, model: str) -> str:
+    return f"{vendor}/{model}"
+
+
+def readable_by(messages: list[ChatMessage], maker: str) -> list[ChatMessage]:
+    """The conversation without the reasoning of other models, which `maker` can't read."""
+    return [
+        message.model_copy(
+            update={
+                "content": [
+                    block
+                    for block in message.content
+                    if not isinstance(block, ReasoningBlock) or block.maker == maker
+                ]
+            }
+        )
+        for message in messages
+    ]

@@ -94,13 +94,15 @@ async def test_grok_chats_at_xais_responses_endpoint_with_the_key(monkeypatch):
     assert RecordedStream.sent["headers"]["Authorization"] == "Bearer xai-test"
 
 
-async def test_grok_is_sent_the_common_body_without_codexs_reasoning_fields(monkeypatch):
+async def test_grok_is_sent_the_common_body_without_codexs_fields(monkeypatch):
     await _chat(monkeypatch, [{"type": "response.completed", "response": {}}])
 
     body = RecordedStream.sent["body"]
     assert body["model"] == "grok-4.7"  # no model chosen: Grok's default, not an OpenAI one
     assert body["instructions"] == "Be brief."
-    assert not {"include", "text", "reasoning"} & body.keys()
+    assert not {"text", "reasoning"} & body.keys()
+    # Grok returns its reasoning encrypted, to be sent back on the next call
+    assert body["include"] == ["reasoning.encrypted_content"]
 
 
 async def test_grok_streams_text_a_tool_call_usage_and_one_stop(monkeypatch):

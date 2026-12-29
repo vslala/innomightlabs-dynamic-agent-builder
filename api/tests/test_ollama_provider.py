@@ -3,6 +3,7 @@ import json
 import httpx
 import pytest
 
+from src.llm.messages import ChatMessage, ReasoningBlock, ToolUseBlock
 from src.llm.providers import provider
 from src.llm.providers.ollama.chat import OllamaProvider
 from src.llm.providers.ollama.connection import OllamaConnection, merge_thinking_override
@@ -432,3 +433,28 @@ async def test_accepts_the_agent_loops_positional_call_convention():
     ]
 
     assert [event.type for event in events] == ["text", "usage", "stop"]
+
+
+async def test_a_models_thinking_is_kept_and_sent_back_with_the_call_it_led_to():
+    sent: list[dict] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        chunks = [
+            {"message": {"role": "assistant", "thinking": "Search "}},
+            {"message": {"role": "assistant", "thinking": "for X."}},
+            {"message": {"role": "assistant", "tool_calls": [{"function": {"name": "search", "arguments": {}}}]}},
+            {"done": True},
+        ]
+        return httpx.Response(200, content="".join(json.dumps(chunk) + "\n" for chunk in chunks).encode())
+
+    ollama = OllamaProvider(transport=httpx.MockTransport(answer))
+    events = await _collect(ollama, messages=[], credentials=CREDENTIALS, model="qwen3")
+    [reasoning] = [event.reasoning for event in events if event.reasoning]
+    reply = ChatMessage(role="assistant", content=[reasoning, ToolUseBlock(id="t1", name="search")])
+    await _collect(ollama, messages=[reply], credentials=CREDENTIALS, model="qwen3")
+    await _collect(ollama, messages=[reply], credentials=CREDENTIALS, model="llama3")
+
+    assert reasoning == ReasoningBlock(maker="ollama/qwen3", data={"thinking": "Search for X."})
+    assert sent[1]["messages"][0]["thinking"] == "Search for X."
+    assert "thinking" not in sent[2]["messages"][0]

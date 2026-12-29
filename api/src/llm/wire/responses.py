@@ -14,7 +14,17 @@ from typing import Any
 
 import httpx
 
-from src.llm.messages import ChatMessage, ImageBlock, TextBlock, ToolResultBlock, ToolUseBlock, split_system_messages
+from src.llm.messages import (
+    ChatMessage,
+    ImageBlock,
+    ReasoningBlock,
+    TextBlock,
+    ToolResultBlock,
+    ToolUseBlock,
+    readable_by,
+    reasoning_maker,
+    split_system_messages,
+)
 from src.llm.chat import LLMEvent, StopReason, stop_reason_of
 from src.llm.tools import normalize_tool_definitions
 from src.llm.wire.responses_calls import FunctionCallAssembler
@@ -33,13 +43,23 @@ CHAT_TIMEOUT_SECONDS = 60.0
 
 
 def responses_body(
-    model: str, messages: list[ChatMessage], tools: list[dict] | None, *, cache_key: str | None = None, **extra: Any
+    model: str,
+    messages: list[ChatMessage],
+    tools: list[dict] | None,
+    *,
+    label: str,
+    cache_key: str | None = None,
+    **extra: Any,
 ) -> dict[str, Any]:
-    """A streamed, unstored request. `extra` carries what one backend adds (Codex's reasoning fields).
+    """A streamed, unstored request. `label` names the backend, as `stream_chat` takes it; `extra` carries what one
+    backend adds.
+
+    Nothing is stored, so the caller keeps the model's reasoning: each call asks for it encrypted and sends back what
+    the earlier ones returned.
 
     `cache_key` goes as `prompt_cache_key`: OpenAI and xAI send the calls that share one to the same server's cache.
     Without it xAI may send a call to a server that never read its earlier prefix, and the call pays for all of it."""
-    instructions, items = responses_input(messages)
+    instructions, items = responses_input(readable_by(messages, reasoning_maker(label, model)))
     cache_routing = {"prompt_cache_key": cache_key} if cache_key else {}
     return {
         "model": model,
@@ -51,6 +71,7 @@ def responses_body(
         # model's order, stops the rest of the batch at a consent card, and refreshes the prompt once after memory writes.
         "parallel_tool_calls": True,
         "store": False,
+        "include": ["reasoning.encrypted_content"],
         "stream": True,
         **cache_routing,
         **extra,
@@ -58,8 +79,8 @@ def responses_body(
 
 
 def responses_input(messages: list[ChatMessage]) -> tuple[str, list[dict[str, Any]]]:
-    """(instructions, input items). Text stays in chat messages; tool calls and their results become the API's own
-    items. Sending them as text taught the model that a tool call is something it writes, so long tool runs ended with
+    """(instructions, input items). Text stays in chat messages; reasoning, tool calls and their results are the API's
+    own items. Sending them as text taught the model that a tool call is something it writes, so long tool runs ended with
     the model typing a call instead of making one. See LLD-agent-loop-lost-final-answer.md."""
     split = split_system_messages(messages)
     items: list[dict[str, Any]] = []
@@ -73,10 +94,10 @@ def responses_input(messages: list[ChatMessage]) -> tuple[str, list[dict[str, An
             elif isinstance(block, ImageBlock):
                 texts.append(_input_image(block))
             else:
-                # Text said before a call belongs before it, so flush it into a message first.
+                # Text said before an item belongs before it, so flush it into a message first.
                 items += _chat_message(message.role, texts)
                 texts = []
-                items.append(_tool_item(block))
+                items.append(block.data if isinstance(block, ReasoningBlock) else _tool_item(block))
         items += _chat_message(message.role, texts)
     return split.system_prompt or DEFAULT_INSTRUCTIONS, items
 
@@ -120,7 +141,9 @@ async def stream_chat(url: str, headers: dict[str, str], body: dict[str, Any], *
                     f"{error_text.decode('utf-8', errors='ignore')}"
                 )
 
-            stream = ResponseStream(label, request_id=upstream_request_id, context=diagnostic_context)
+            stream = ResponseStream(
+                label, model=body["model"], request_id=upstream_request_id, context=diagnostic_context
+            )
             async for event in sse_events(response):
                 for llm_event in stream.read(event):
                     yield llm_event
@@ -129,8 +152,11 @@ async def stream_chat(url: str, headers: dict[str, str], body: dict[str, Any], *
 class ResponseStream:
     """One response's stream events, as `LLMEvent`s. Each event type has one handler; the rest are ignored."""
 
-    def __init__(self, label: str, *, request_id: str | None = None, context: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self, label: str, *, model: str, request_id: str | None = None, context: dict[str, Any] | None = None
+    ) -> None:
         self.label = label
+        self.maker = reasoning_maker(label, model)
         self.request_id = request_id
         self.context = context or {}
         self.calls = FunctionCallAssembler(label)
@@ -139,7 +165,7 @@ class ResponseStream:
             "response.output_item.added": self.calls.added,
             "response.function_call_arguments.delta": self.calls.arguments_delta,
             "response.function_call_arguments.done": self.calls.arguments_done,
-            "response.output_item.done": self.calls.item_done,
+            "response.output_item.done": self._item_done,
             "response.completed": self._finished,
             "response.incomplete": self._finished,
             "response.failed": self._failed,
@@ -153,6 +179,13 @@ class ResponseStream:
     def _text(self, event: dict[str, Any]) -> list[LLMEvent]:
         delta = event.get("delta", "")
         return [LLMEvent(type="text", content=delta)] if delta else []
+
+    def _item_done(self, event: dict[str, Any]) -> list[LLMEvent]:
+        item = event.get("item") or {}
+        # Without its encrypted content there is nothing an unstored request could send back
+        if item.get("type") == "reasoning" and item.get("encrypted_content"):
+            return [LLMEvent.thought(self.maker, item)]
+        return self.calls.item_done(event)
 
     def _finished(self, event: dict[str, Any]) -> list[LLMEvent]:
         """Any calls not yet closed, the usage, then the one stop."""

@@ -4,8 +4,16 @@ import json
 
 import pytest
 
+from src.llm.messages import ChatMessage, ReasoningBlock, TextBlock, ToolUseBlock
 from src.llm.providers.openai.chat import CODEX_EXTRAS
-from src.llm.wire.responses import bearer_headers, responses_body, responses_input, stream_chat, usage_event
+from src.llm.wire.responses import (
+    ResponseStream,
+    bearer_headers,
+    responses_body,
+    responses_input,
+    stream_chat,
+    usage_event,
+)
 from src.llm.wire.sse import sse_events
 from tests.llm_doubles import chat_messages
 
@@ -18,7 +26,7 @@ SEARCH_TOOL = {
 
 
 def test_the_body_is_a_streamed_unstored_request_with_one_tool_call_at_a_time():
-    body = responses_body("gpt-5.5", chat_messages([{"role": "user", "content": "Hello"}]), [SEARCH_TOOL], **CODEX_EXTRAS)
+    body = responses_body("gpt-5.5", chat_messages([{"role": "user", "content": "Hello"}]), [SEARCH_TOOL], label="Test", **CODEX_EXTRAS)
 
     # Exactly the body OpenAIProvider sent before the wire format was shared
     assert body == {
@@ -37,9 +45,10 @@ def test_the_body_is_a_streamed_unstored_request_with_one_tool_call_at_a_time():
 
 
 def test_a_backend_without_extras_sends_only_the_common_body():
-    body = responses_body("grok-4.7", chat_messages([{"role": "user", "content": "Hello"}]), None)
+    body = responses_body("grok-4.7", chat_messages([{"role": "user", "content": "Hello"}]), None, label="Test")
 
-    assert not {"include", "text", "reasoning"} & body.keys()
+    assert not {"text", "reasoning"} & body.keys()
+    assert body["include"] == ["reasoning.encrypted_content"]
 
 
 def test_the_system_message_becomes_the_instructions():
@@ -124,8 +133,8 @@ def test_usage_is_read_defensively():
 def test_a_call_that_continues_a_conversation_names_it_for_the_vendors_cache():
     hello = chat_messages([{"role": "user", "content": "Hello"}])
 
-    assert responses_body("grok-4.7", hello, None, cache_key="conversation-1")["prompt_cache_key"] == "conversation-1"
-    assert "prompt_cache_key" not in responses_body("grok-4.7", hello, None)
+    assert responses_body("grok-4.7", hello, None, label="Test", cache_key="conversation-1")["prompt_cache_key"] == "conversation-1"
+    assert "prompt_cache_key" not in responses_body("grok-4.7", hello, None, label="Test")
 
 
 def test_an_api_key_vendor_is_called_with_the_key_as_a_bearer_token():
@@ -197,8 +206,43 @@ async def test_a_response_with_several_function_calls_streams_each_so_the_loop_r
 
     tool_uses = [
         (event.tool_use_id, event.tool_input)
-        async for event in stream_chat("https://vendor.example/responses", {}, {"input": []}, label="Test")
+        async for event in stream_chat("https://vendor.example/responses", {}, {"model": "m", "input": []}, label="Test")
         if event.type == "tool_use"
     ]
 
     assert tool_uses == [("call-1", {"sha": "a1"}), ("call-2", {"sha": "b2"})]
+
+
+REASONING_ITEM = {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "gAAAA"}
+
+
+def test_a_finished_reasoning_item_is_kept_as_the_vendor_sent_it():
+    stream = ResponseStream("Test", model="m")
+
+    [event] = stream.read({"type": "response.output_item.done", "item": REASONING_ITEM})
+
+    assert event.reasoning == ReasoningBlock(maker="Test/m", data=REASONING_ITEM)
+
+
+def test_reasoning_without_encrypted_content_is_not_kept():
+    item = {"type": "reasoning", "id": "rs_1", "summary": []}
+
+    assert ResponseStream("Test", model="m").read({"type": "response.output_item.done", "item": item}) == []
+
+
+def test_a_models_reasoning_goes_back_before_the_call_it_led_to_and_to_no_other_model():
+    reply = ChatMessage(
+        role="assistant",
+        content=[
+            ReasoningBlock(maker="Test/m", data=REASONING_ITEM),
+            TextBlock(text="Looking."),
+            ToolUseBlock(id="call_1", name="search", input={}),
+        ],
+    )
+
+    same = responses_body("m", [reply], None, label="Test")["input"]
+    other = responses_body("another", [reply], None, label="Test")["input"]
+
+    assert [item.get("type", item.get("role")) for item in same] == ["reasoning", "assistant", "function_call"]
+    assert same[0] == REASONING_ITEM
+    assert [item.get("type", item.get("role")) for item in other] == ["assistant", "function_call"]

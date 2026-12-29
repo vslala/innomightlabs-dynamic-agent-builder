@@ -10,7 +10,7 @@ from tests.llm_doubles import chat_messages
 
 
 def test_the_codex_body_carries_reasoning_between_turns():
-    body = responses_body("gpt-5.5", chat_messages([{"role": "user", "content": "Hello"}]), None, **CODEX_EXTRAS)
+    body = responses_body("gpt-5.5", chat_messages([{"role": "user", "content": "Hello"}]), None, label="Test", **CODEX_EXTRAS)
 
     assert body["include"] == ["reasoning.encrypted_content"]
     assert body["text"] == {"verbosity": "medium"}

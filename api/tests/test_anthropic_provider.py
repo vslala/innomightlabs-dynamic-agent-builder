@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from anthropic.types import RedactedThinkingBlock, ThinkingBlock
+
+from src.llm.messages import ChatMessage, TextBlock
 from src.llm.providers.anthropic.chat import AnthropicProvider, mark_cache_breakpoints
 from tests.llm_doubles import chat_messages
 
@@ -222,3 +225,24 @@ async def test_every_tool_call_of_a_response_arrives_with_its_usage_and_stop(mon
     assert [(event.type, event.tool_use_id) for event in events] == [
         ("tool_use", "toolu_1"), ("tool_use", "toolu_2"), ("stop", ""), ("usage", ""),
     ]
+
+
+async def test_claudes_thinking_is_kept_bound_and_sent_back_only_to_the_model_that_thought_it(monkeypatch):
+    thinking = ThinkingBlock(type="thinking", thinking="", signature="sig")
+    redacted = RedactedThinkingBlock(type="redacted_thinking", data="opaque")
+    _stream_events(monkeypatch, *(SimpleNamespace(type="content_block_stop", content_block=b) for b in (thinking, redacted)))
+
+    events = await _events_of_a_call(model="claude-opus-5-6")
+
+    reasoning = [event.reasoning for event in events if event.reasoning]
+    assert [(block.maker, block.bound) for block in reasoning] == [("anthropic/claude-opus-5-6", True)] * 2
+
+    for model, sent_back in (("claude-opus-5-6", [thinking, redacted]), ("claude-sonnet-5-6", [])):
+        request = _stream_events(monkeypatch)
+        async for _ in AnthropicProvider().stream_response(
+            [ChatMessage(role="assistant", content=[*reasoning, TextBlock(text="Looking.")])],
+            {"api_key": "test-key"},
+            model=model,
+        ):
+            pass
+        assert request["messages"][0]["content"][:-1] == [block.model_dump(mode="json") for block in sent_back]
