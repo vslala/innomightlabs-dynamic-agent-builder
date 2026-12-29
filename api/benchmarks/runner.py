@@ -53,6 +53,12 @@ class Run:
     commit: str
     started_at: str
     trials: list[TrialResult] = field(default_factory=list)
+    #: Empty: the model's own default
+    reasoning_effort: str = ""
+
+    @property
+    def model_under_test(self) -> str:
+        return f"{self.model} at {self.reasoning_effort} effort" if self.reasoning_effort else self.model
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -83,6 +89,7 @@ def run_suite(
         model=model.model if model else MODEL_NAME,
         commit=_commit(code),
         started_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        reasoning_effort=(model.reasoning_effort or "") if model else "",
     )
     worlds: dict[str, World] = {}
     scripted: dict[str, ScriptedModel] = {}

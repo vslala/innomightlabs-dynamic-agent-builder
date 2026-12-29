@@ -22,6 +22,8 @@ class ModelChoice:
     credentials: dict[str, str]
     #: An OAuth token, for a provider that is signed in to instead of filled in as a form
     signed_in: bool = False
+    #: None leaves the model's default, and sends nothing an older version of the API wouldn't know
+    reasoning_effort: str | None = None
 
 
 @dataclass
@@ -59,6 +61,7 @@ class TrialClient:
             "agent_provider": model.provider,
             "agent_model": model.model,
             "agent_persona": PERSONA,
+            **({"agent_reasoning_effort": model.reasoning_effort} if model.reasoning_effort else {}),
         })["agent_id"]
         mcp_id = _post(http, "/connectors/mcp", {"name": "Records", "server_url": tools_url, "auth_type": "none"})["mcp_id"]
         http.put(f"/agents/{agent_id}/mcp-connections/{mcp_id}", json={"enabled": True}).raise_for_status()

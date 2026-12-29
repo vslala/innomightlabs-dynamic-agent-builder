@@ -56,3 +56,10 @@ def test_intervals_stay_within_bounds_at_the_extremes():
     assert wilson_interval(5, 5)[1] == 1
     change, low, high = pass_rate_change(5, 5, 5)
     assert low < change == 0 < high
+
+
+def test_the_same_model_at_another_reasoning_effort_is_pointed_out():
+    before, after = _run("before", [True]), _run("after", [True], reasoning_effort="high")
+
+    assert "at high effort" in summary(after)
+    assert "different models" in comparison(before, after)

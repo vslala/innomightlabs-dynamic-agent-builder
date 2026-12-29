@@ -24,6 +24,7 @@ def main() -> None:
     run.add_argument("--timeout", type=float, default=600, help="seconds allowed for one turn")
     run.add_argument("--provider", help="Anthropic, OpenAIAPI, Gemini, Ollama...; without it the model is scripted")
     run.add_argument("--model")
+    run.add_argument("--reasoning-effort", help="one the model offers, e.g. high; the default is the model's own")
     run.add_argument(
         "--credential", action="append", default=[], metavar="FIELD=ENV_VAR",
         help="a provider setting read from the environment, e.g. api_key=ANTHROPIC_API_KEY",
@@ -82,10 +83,14 @@ def _model_choice(args: argparse.Namespace) -> ModelChoice | None:
         if args.provider or not args.model:
             sys.exit("--codex-sign-in needs --model and no --provider")
         try:
-            return ModelChoice("OpenAI", args.model, codex_sign_in(), signed_in=True)
+            return ModelChoice(
+                "OpenAI", args.model, codex_sign_in(), signed_in=True, reasoning_effort=args.reasoning_effort
+            )
         except RuntimeError as error:
             sys.exit(str(error))
     if not args.provider:
+        if args.reasoning_effort:
+            sys.exit("--reasoning-effort needs a real model")
         return None
     if not args.model:
         sys.exit("--provider needs --model")
@@ -97,7 +102,7 @@ def _model_choice(args: argparse.Namespace) -> ModelChoice | None:
         credentials[name] = os.environ[variable]
     if args.endpoint:
         credentials["endpoint_url"] = args.endpoint
-    return ModelChoice(args.provider, args.model, credentials)
+    return ModelChoice(args.provider, args.model, credentials, reasoning_effort=args.reasoning_effort)
 
 
 def _print_trial(result: TrialResult) -> None:

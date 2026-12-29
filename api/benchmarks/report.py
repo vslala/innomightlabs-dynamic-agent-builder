@@ -25,7 +25,7 @@ def summary(run: Run) -> str:
     low, high = wilson_interval(passed, total)
     failures = [f"  {t.task} #{t.trial}: {t.error or '; '.join(t.problems)}" for t in run.trials if not t.passed]
     return "\n".join([
-        f"{run.label}: {run.provider} {run.model}, commit {run.commit}, suite v{run.suite_version}",
+        f"{run.label}: {run.provider} {run.model_under_test}, commit {run.commit}, suite v{run.suite_version}",
         "",
         _table(rows),
         "",
@@ -97,9 +97,10 @@ def pass_rate_change(passed_before: int, passed_after: int, total: int) -> tuple
 
 def _warnings(before: Run, after: Run, *, dropped: int) -> list[str]:
     warnings = []
-    if (before.provider, before.model) != (after.provider, after.model):
+    if (before.provider, before.model_under_test) != (after.provider, after.model_under_test):
         warnings.append(
-            f"Warning: different models ({before.model} and {after.model}), so this doesn't measure the code"
+            f"Warning: different models ({before.model_under_test} and {after.model_under_test}), "
+            "so this doesn't measure the code"
         )
     if dropped:
         warnings.append(f"Warning: left out {dropped} trials that only one of the runs has")
