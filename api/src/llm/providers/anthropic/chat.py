@@ -173,10 +173,16 @@ CACHE_BREAKPOINT = {"type": "ephemeral"}
 
 
 def mark_cache_breakpoints(messages: list[dict[str, Any]]) -> None:
-    """Mark the newest message's last block. A conversation's next call only adds after it, so it reads everything up
-    to here from the cache; it looks back up to 20 blocks from its own mark to find where this call wrote."""
-    if messages:
-        messages[-1]["content"][-1]["cache_control"] = CACHE_BREAKPOINT
+    """Mark the newest message's last two blocks, so the next call of the conversation finds this one's prefix.
+
+    Two, because the agent loop's instruction to carry on rides as the last block of the newest tool results and
+    usually moves on every call (`_Turn.nudge`): a prefix that ends with it is never sent again, while the block before it is.
+    A later call looks back up to 20 blocks from its own marks for one an earlier call wrote, and a loop call adds two.
+    """
+    if not messages:
+        return
+    for block in messages[-1]["content"][-2:]:
+        block["cache_control"] = CACHE_BREAKPOINT
 
 
 def usage_event(usage: Any) -> LLMEvent:

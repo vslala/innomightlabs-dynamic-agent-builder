@@ -179,7 +179,7 @@ async def test_a_call_that_continues_a_conversation_marks_where_the_next_call_re
     await _usage_of_a_call(cache_key="conversation-1")
 
     newest = request["messages"][-1]["content"]
-    assert [block.get("cache_control") for block in newest] == [None, {"type": "ephemeral"}]
+    assert [block.get("cache_control") for block in newest] == [{"type": "ephemeral"}] * 2
 
 
 async def test_a_one_off_call_is_not_cached(monkeypatch):
@@ -191,7 +191,7 @@ async def test_a_one_off_call_is_not_cached(monkeypatch):
     assert not any("cache_control" in block for block in request["messages"][-1]["content"])
 
 
-def test_only_the_newest_messages_last_block_is_marked():
+def test_only_the_newest_messages_last_two_blocks_are_marked():
     messages = [
         {"role": "user", "content": [{"type": "text", "text": "Hi"}]},
         {"role": "user", "content": [{"type": "tool_result"}, {"type": "tool_result"}, {"type": "text", "text": "Go"}]},
@@ -200,7 +200,7 @@ def test_only_the_newest_messages_last_block_is_marked():
     mark_cache_breakpoints(messages)
 
     assert "cache_control" not in messages[0]["content"][0]
-    assert ["cache_control" in block for block in messages[1]["content"]] == [False, False, True]
+    assert ["cache_control" in block for block in messages[1]["content"]] == [False, True, True]
 
 
 async def test_the_prompt_counts_the_tokens_anthropic_read_from_and_wrote_to_the_cache(monkeypatch):

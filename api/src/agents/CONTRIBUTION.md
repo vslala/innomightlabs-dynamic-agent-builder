@@ -104,9 +104,9 @@ STOPPED); `next_step_after_call` is the one decision function. It yields `SSEEve
 `PromptRefreshNeeded` (a tool changed core memory) and `TurnComplete`. It stops after `MAX_TOOL_ITERATIONS` model
 calls and forces a summary with tools off. It owns token usage recording, not message persistence.
 
-A turn's context only grows: each call is sent what the one before it was sent, plus the model's reply (reasoning
-included) and the tool results. Vendors cache that prefix, and Claude refuses its own reasoning if it changes. Code
-that must change earlier context calls `drop_bound_reasoning` (`loop_context.py`), as `replace_system_prompt` does.
+Each call is sent the reply before it in order, reasoning included, and the tool results. Claude refuses its own
+reasoning if anything before it changed, so code that changes earlier context calls `drop_bound_reasoning`
+(`loop_context.py`), as `replace_system_prompt` does, or leaves it unchanged, as `_Turn.nudge` does.
 
 **Tools.** A tool is a `ToolSpec` (definition, `ToolCategory`, optional pydantic `input_model`,
 `mutates_prompt_context`, `timeout_seconds`) bound to a handler in `tool_runtime/factory.py`. Categories decide

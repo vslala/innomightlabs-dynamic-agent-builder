@@ -289,7 +289,9 @@ async def run_agentic_tool_loop(
                         yield item
                     step = Step.PAUSED if turn.paused_on else Step.ASK_MODEL
                 case Step.SUMMARISE:
-                    turn.ask_for_answer(summary_prompt)
+                    # With tools off, the only thing the model can do is answer.
+                    drop_bound_reasoning(turn.context)
+                    turn.nudge(summary_prompt)
                     call = _ModelCall()
                     async for item in turn.call_model(call, step):
                         yield item
@@ -329,6 +331,8 @@ class _Turn:
     tools_ran: bool = False
     #: The call the person has to decide on before the turn can go on.
     paused_on: str | None = None
+    #: The one instruction riding on the latest tool results, so the context never fills with copies.
+    _nudge: tuple[ChatMessage, TextBlock] | None = None
 
     async def call_model(self, call: _ModelCall, step: Step) -> AsyncIterator[SSEEvent]:
         """Stream one model call into `call`. A summary call offers no tools and ignores any it is sent."""
@@ -416,24 +420,29 @@ class _Turn:
             yield PromptRefreshNeeded()
 
     def take_exchange(self) -> list[ChatMessage]:
-        """This turn's messages as the model saw them: what a resumed turn starts from."""
+        """This turn's messages without the instruction riding on them: what a resumed turn starts from."""
+        self._lift_nudge()
         return copy.deepcopy(self.context[self.exchange_start :])
 
     def nudge(self, text: str) -> None:
-        """Put an instruction after the newest tool results.
+        """Put `text` on the latest tool results, taking it off wherever it rode before.
 
-        Earlier instructions stay where they are. A call only adds to what the one before it was sent, so the vendor
-        can serve that from its cache and the model's reasoning about it still holds.
+        It stays where it was while the context holds bound reasoning: moving it would change what that reasoning
+        answered, and the vendor would refuse the request.
         """
-        self.context[-1].content.append(TextBlock(text=text))
+        if not any(
+            isinstance(block, ReasoningBlock) and block.bound for message in self.context for block in message.content
+        ):
+            self._lift_nudge()
+        block = TextBlock(text=text)
+        self.context[-1].content.append(block)
+        self._nudge = (self.context[-1], block)
 
-    def ask_for_answer(self, prompt: str) -> None:
-        """Ask for words in place of more tool calls: `prompt` takes over from the instruction to carry on."""
-        drop_bound_reasoning(self.context)  # The tools are off from here
-        newest = self.context[-1]
-        carry_on = TextBlock(text=POST_TOOL_CONTINUATION_PROMPT)
-        newest.content = [block for block in newest.content if block != carry_on]
-        self.nudge(prompt)
+    def _lift_nudge(self) -> None:
+        if self._nudge is not None:
+            message, block = self._nudge
+            message.content.remove(block)
+            self._nudge = None
 
     async def _execute_and_settle(self, tool_event: LLMEvent) -> ToolExecutionOutcome:
         """Run one tool call, waiting out an async job so the model gets its real result."""

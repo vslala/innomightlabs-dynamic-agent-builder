@@ -81,18 +81,18 @@ Each vendor maps the contract onto its own API, checked against its docs on 2026
 | Vendor | Request | Usage | Where |
 | --- | --- | --- | --- |
 | OpenAI API, ChatGPT sign-in (Codex), xAI | `prompt_cache_key` in the Responses body. Codex also keeps one `session-id` per conversation, as the Codex CLI does | `input_tokens` includes the cache. `input_tokens_details.cached_tokens` and `cache_write_tokens` break it out | `src/llm/wire/responses.py` (`responses_body`, `usage_event`), `openai/chat.py` (`codex_headers`) |
-| Anthropic | `cache_control` on the newest message's last block (section 2.3) | `input_tokens` excludes `cache_read_input_tokens` and `cache_creation_input_tokens`. We add them back | `anthropic/chat.py` (`mark_cache_breakpoints`, `usage_event`) |
+| Anthropic | `cache_control` on the newest message's last two blocks (section 2.3) | `input_tokens` excludes `cache_read_input_tokens` and `cache_creation_input_tokens`. We add them back | `anthropic/chat.py` (`mark_cache_breakpoints`, `usage_event`) |
 | Bedrock (Converse) | Not sent (see the implementation notes) | `inputTokens` excludes `cacheReadInputTokens` and `cacheWriteInputTokens`. We add them back | `bedrock/chat.py` (`usage_event`) |
 | Gemini | Nothing: implicit caching is on for 2.5 and later | `cached_content_token_count`, inside `prompt_token_count` | `gemini/chat.py` |
 | Ollama | Nothing (local) | No cache fields | none |
 
 `ModelFallbackProvider` passes the key through, so a substitute model continues the same conversation's cache.
 
-### 2.3 A turn's context only grows
+### 2.3 Anthropic and the moving nudge
 
-Changed 2026-12-29. The loop's continuation instruction used to move to the newest tool results on every call. It now stays on each round's results (`_Turn.nudge`), at about 50 tokens a round, so a call starts with exactly what the call before it was sent. That is what a prefix cache needs, and what Claude needs to accept its own thinking blocks again.
+Anthropic caches only up to blocks marked `cache_control`. A later call looks back up to 20 blocks from its own marks for a prefix an earlier call wrote. The loop's continuation instruction rides as the last block of the newest tool results and moves on every call (`_Turn.nudge`), so a prefix ending with it is never sent again. Marking only the last block would write a cache on every call and never read one. `mark_cache_breakpoints` marks the last two blocks. The second-to-last is the newest tool result, which the next call still sends, and a loop call adds two blocks, well inside the look-back.
 
-Anthropic caches only up to blocks marked `cache_control`, and a later call looks back up to 20 blocks from its own mark for a prefix an earlier call wrote. So `mark_cache_breakpoints` marks the newest message's last block, which the next call still sends.
+Since 2026-12-29 the instruction stays put while the context holds reasoning that is bound to its prefix (section 2.6), so a turn with Claude's thinking only ever grows. Other turns move it as before: keeping every copy added about 26% to the prompt tokens of a 40-call benchmark turn.
 
 ### 2.4 Recording
 
@@ -128,12 +128,12 @@ Claude's newer models refuse a request whose thinking blocks follow a system pro
 
 ```mermaid
 flowchart LR
-    reply["Model reply: reasoning, text, tool calls"] -->|kept in order| context["Turn context (only grows)"]
+    reply["Model reply: reasoning, text, tool calls"] -->|kept in order| context["Turn context"]
     context -->|next call| model["Same model"]
     change["Prompt refresh, tools off, resume"] -->|drops bound reasoning| context
 ```
 
-Caption: unbound reasoning stays through every change.
+Caption: unbound reasoning stays through every change. While bound reasoning is in the context, nothing before it is edited.
 
 Measure it with the benchmark: `compare baseline-luna-5 <label>` (`api/benchmarks/README.md`). Only the ChatGPT sign-in is measured; the other vendors are tested against faked streams.
 
