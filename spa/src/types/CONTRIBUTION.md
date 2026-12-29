@@ -17,7 +17,7 @@ Services use these types for requests/responses; pages and shared components imp
 
 `form.ts` defines the supported `FormInputType` union, `FormValue` (string, FileList/File arrays, key-value record, or null), grouped options/filtering, option sources, validation, and suggestions. A typed option source `endpoint` or `mode` does not imply that `useHydratedFormSchema` implements arbitrary sources; currently it hydrates agents only. Adding an input type also requires editing and read-only renderers, and backend coordination.
 
-`message.ts` includes runtime attachment extension/count/size constants and the `SSEEventType` object plus derived union. Keep attachment rules aligned with the API; chat text/Excel attachments are not arbitrary binary uploads. Tool-call identity uses `tool_call_id`, not tool name alone. Optional display names/arguments support wrapper-tool presentation; maintain fallback behavior when older events lack them. Add an event only with coordinated service/consumer handling, not just a union member.
+`message.ts` includes the `SSEEventType` object plus derived union. `AttachmentInfo` is only for showing older messages' inline files. Tool-call identity uses `tool_call_id`, not tool name alone. Optional display names/arguments support wrapper-tool presentation; maintain fallback behavior when older events lack them. Add an event only with coordinated service/consumer handling, not just a union member.
 
 ## CSS, accessibility, and verification
 

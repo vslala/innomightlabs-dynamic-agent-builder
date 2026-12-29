@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DocumentStatus, KnowledgeDocument } from "../types/knowledge";
-import { anyInFlight, documentContents, documentProblem, documentStatusBadge, documentStatusLabel, isInFlight, newlyReady, readsOnlyAsDocument } from "./documents";
+import { anyInFlight, documentContents, documentProblem, documentStatusBadge, documentStatusLabel, isInFlight, newlyReady } from "./documents";
 
 function document(id: string, status: DocumentStatus, counts: { pages?: number; tables?: number } = {}): KnowledgeDocument {
   return {
@@ -58,18 +58,6 @@ describe("documentContents", () => {
     expect(documentContents(document("a", "ready", { pages: 12, tables: 1 }))).toBe("12 pages • 1 table");
     expect(documentContents(document("a", "ready", { pages: 1 }))).toBe("1 page");
     expect(documentContents(document("a", "ready"))).toBe("");
-  });
-});
-
-describe("readsOnlyAsDocument", () => {
-  it("sends PDFs, Word and slides to documents and leaves what text attachments read to them", () => {
-    expect(readsOnlyAsDocument("Report.PDF")).toBe(true);
-    expect(readsOnlyAsDocument("notes.docx")).toBe(true);
-    expect(readsOnlyAsDocument("deck.pptx")).toBe(true);
-    expect(readsOnlyAsDocument("notes.md")).toBe(false);
-    expect(readsOnlyAsDocument("sheet.xlsx")).toBe(false);
-    expect(readsOnlyAsDocument("archive.zip")).toBe(false);
-    expect(readsOnlyAsDocument("README")).toBe(false);
   });
 });
 

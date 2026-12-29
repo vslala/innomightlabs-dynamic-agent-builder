@@ -7,8 +7,7 @@ import { Button } from "../../../components/ui/button";
 import { FileInput } from "../../../components/ui/file-input";
 import { PillSelect } from "../../../components/ui/pill-select";
 import type { AgentResponse } from "../../../services/agents/AgentApiService";
-import { CHAT_DOCUMENT_EXTENSIONS } from "../../../lib/documents";
-import { ALLOWED_EXTENSIONS } from "../../../types/message";
+import { CHAT_FILE_EXTENSIONS } from "../../../lib/documents";
 import styles from "./ConversationStartComposer.module.css";
 
 export type ConversationStartMode = "chat" | "image";
@@ -58,7 +57,6 @@ export function ConversationStartComposer({
   onCreateAgent,
 }: ConversationStartComposerProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const documentInputRef = useRef<HTMLInputElement>(null);
   const selectedAgent = agents.find((agent) => agent.agent_id === selectedAgentId);
   const supportsImage = selectedAgent?.capabilities?.includes("image_generation") ?? false;
   const agentOptions = agents.map((agent) => ({
@@ -114,16 +112,7 @@ export function ConversationStartComposer({
       <FileInput
         ref={fileInputRef}
         multiple
-        accept={[...ALLOWED_EXTENSIONS, "image/*"].join(",")}
-        onChange={(event) => {
-          if (event.target.files) onFilesAdded(Array.from(event.target.files));
-          event.target.value = "";
-        }}
-      />
-      <FileInput
-        ref={documentInputRef}
-        multiple
-        accept={CHAT_DOCUMENT_EXTENSIONS.join(",")}
+        accept={[...CHAT_FILE_EXTENSIONS, "image/*"].join(",")}
         onChange={(event) => {
           if (event.target.files) onFilesAdded(Array.from(event.target.files));
           event.target.value = "";
@@ -150,7 +139,6 @@ export function ConversationStartComposer({
         }
         onDropFiles={mode === "image" ? undefined : (data) => onFilesAdded(Array.from(data.files))}
         onAttachFiles={mode === "image" ? undefined : () => fileInputRef.current?.click()}
-        onAttachDocuments={mode === "image" ? undefined : () => documentInputRef.current?.click()}
         statusIndicator={<TokenUsageIndicator agentId={selectedAgentId || undefined} />}
         imageAction={{
           active: mode === "image",

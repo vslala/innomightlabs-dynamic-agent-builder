@@ -129,7 +129,7 @@ class ChatService {
    *
    * @param agentId - The agent to send the message to
    * @param conversationId - The conversation context
-   * @param message - The text, and what goes with it (attachments, uploaded images and documents)
+   * @param message - The text, and what goes with it (uploaded images and documents)
    * @param options - Stream event handlers
    */
   async sendMessage(
@@ -355,10 +355,9 @@ function sleep(ms: number): Promise<void> {
 export const chatService = new ChatService();
 
 /** The request body: only the parts the message has, so a server that predates one sees the request it knows. */
-export function sendMessageBody({ content, attachments, imageIds, references }: OutgoingMessage): SendMessageRequest {
+export function sendMessageBody({ content, imageIds, references }: OutgoingMessage): SendMessageRequest {
   return {
     content,
-    ...(attachments?.length ? { attachments } : {}),
     ...(imageIds?.length ? { image_ids: imageIds } : {}),
     ...(references?.length ? { references: references.map(({ kind, id }) => ({ kind, id })) } : {}),
   };

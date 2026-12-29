@@ -1,26 +1,18 @@
 import type { StatusBadgeProps } from "../components/ui/status-badge";
 import type { DocumentStatus, KnowledgeDocument } from "../types/knowledge";
-import { ALLOWED_EXTENSIONS } from "../types/message";
 
 /** How often to look again while a document is still being read. */
 export const DOCUMENT_POLL_INTERVAL_MS = 3000;
 
-/** What the chat's document picker offers. The server has the last word, and refuses what it can't read. */
-export const CHAT_DOCUMENT_EXTENSIONS = [".pdf", ".docx", ".pptx", ".xlsx", ".txt", ".md", ".csv", ".html"];
-
-function extensionOf(filename: string): string {
-  const at = filename.lastIndexOf(".");
-  return at >= 0 ? filename.slice(at).toLowerCase() : "";
-}
-
 /**
- * A dropped file only the documents path can take (a PDF, Word or slides): the text attachments read the rest
- * themselves, as they did before documents.
+ * What the chat's file picker offers, besides images. Every file is uploaded to the conversation and read on the
+ * server, which has the last word and refuses what it can't read.
  */
-export function readsOnlyAsDocument(filename: string): boolean {
-  const extension = extensionOf(filename);
-  return CHAT_DOCUMENT_EXTENSIONS.includes(extension) && !ALLOWED_EXTENSIONS.includes(extension);
-}
+export const CHAT_FILE_EXTENSIONS = [
+  ".pdf", ".docx", ".pptx", ".xlsx",
+  ".txt", ".md", ".csv", ".json", ".html", ".css", ".xml", ".yaml", ".yml",
+  ".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".go", ".rs", ".rb", ".php", ".sh", ".sql", ".c", ".cpp", ".h",
+];
 
 const STATUS_VIEW: Record<DocumentStatus, { label: string; badge: StatusBadgeProps["status"] }> = {
   pending: { label: "Waiting to be read", badge: "in_progress" },

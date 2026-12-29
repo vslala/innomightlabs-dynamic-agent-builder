@@ -8,57 +8,6 @@ import type { FormSchema } from "./form";
 export type MessageRole = "user" | "assistant" | "system";
 
 /**
- * Allowed file extensions for attachments.
- * Must match backend ALLOWED_EXTENSIONS.
- */
-export const ALLOWED_EXTENSIONS = [
-  ".txt",
-  ".md",
-  ".csv",
-  ".json",
-  ".py",
-  ".js",
-  ".ts",
-  ".tsx",
-  ".jsx",
-  ".java",
-  ".go",
-  ".rs",
-  ".rb",
-  ".php",
-  ".html",
-  ".css",
-  ".xml",
-  ".yaml",
-  ".yml",
-  ".sh",
-  ".sql",
-  ".c",
-  ".cpp",
-  ".h",
-  ".xlsx",
-  ".xls",
-];
-
-/**
- * Extensions that require special parsing (binary files).
- */
-export const EXCEL_EXTENSIONS = [".xlsx", ".xls"];
-
-export const MAX_FILE_SIZE = 100 * 1024; // 100KB per file
-export const MAX_TOTAL_SIZE = 250 * 1024; // 250KB total
-export const MAX_FILES = 5;
-
-/**
- * Full attachment with content (for sending).
- */
-export interface Attachment {
-  filename: string;
-  content: string;
-  size: number;
-}
-
-/**
  * Attachment info without content (for display).
  */
 export interface AttachmentInfo {
@@ -243,7 +192,6 @@ export interface ToolActivity {
  */
 export interface SendMessageRequest {
   content: string;
-  attachments?: Attachment[];
   image_ids?: string[];
   references?: Pick<MessageReference, "kind" | "id">[];
 }
@@ -251,7 +199,6 @@ export interface SendMessageRequest {
 /** A message on its way to the agent, in the composer's terms. */
 export interface OutgoingMessage {
   content: string;
-  attachments?: Attachment[];
   /** Images already uploaded to the conversation (`uploadImage`). */
   imageIds?: string[];
   /** Documents already uploaded to the conversation (`uploadDocument`), and anything else the message points at. */

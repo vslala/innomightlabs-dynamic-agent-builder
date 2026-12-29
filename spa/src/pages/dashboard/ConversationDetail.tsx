@@ -9,15 +9,13 @@ import { TokenUsageIndicator, type LiveTokenUsageUpdate } from "../../components
 import { ChatStreamRenderer } from "../../components/chat/ChatStreamRenderer";
 import { COMPACT_QUERY } from "../../components/dashboard/breakpoints";
 import { featureFlags } from "../../config/featureFlags";
-import { useFileAttachments } from "../../hooks/useFileAttachments";
 import { useChatSettings } from "../../hooks/useChatSettings";
 import { useConversationImages } from "../../hooks/useConversationImages";
 import { useConversationDocuments } from "../../hooks/useConversationDocuments";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useStickToBottom } from "../../hooks/useStickToBottom";
-import { CHAT_DOCUMENT_EXTENSIONS, readsOnlyAsDocument } from "../../lib/documents";
+import { CHAT_FILE_EXTENSIONS } from "../../lib/documents";
 import { cn } from "../../lib/utils";
-import { ALLOWED_EXTENSIONS } from "../../types/message";
 import { Button } from "../../components/ui/button";
 import { ConfirmationDialog } from "../../components/ui/confirmation-dialog";
 import { FileInput } from "../../components/ui/file-input";
@@ -140,15 +138,7 @@ export function ConversationDetail() {
   const pendingConsentsRef = useRef<MessageConsent[]>([]);
   const initialMessageSentRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const documentInputRef = useRef<HTMLInputElement>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
-  const {
-    attachments,
-    error: attachmentError,
-    addFiles,
-    removeAttachment,
-    clearAttachments,
-  } = useFileAttachments();
 
   // Pagination state for messages
   const [messagesCursor, setMessagesCursor] = useState<string | null>(null);
@@ -712,7 +702,7 @@ export function ConversationDetail() {
 
   // What the composer holds, and whether an upload is still on its way: the send button and the handler both ask
   const composerHasContent =
-    Boolean(inputValue.trim()) || attachments.length > 0 || images.readyImageIds.length > 0 || documents.documents.length > 0;
+    Boolean(inputValue.trim()) || images.readyImageIds.length > 0 || documents.documents.length > 0;
   const uploadsInProgress = images.isUploading || images.hasFailed || documents.uploading.length > 0;
 
   /** Shows the person's message straight away and follows the transcript to it. */
@@ -731,13 +721,11 @@ export function ConversationDetail() {
     if (!hasContent || !conversation || isSending || (!messageOverride && uploadsInProgress)) return;
 
     // Capture attachments before clearing
-    const attachmentsToSend = attachments.length > 0 ? [...attachments] : undefined;
     const imagesToSend = messageOverride ? [] : images.images.filter((image) => image.imageId);
     const referencesToSend = messageOverride ? [] : documents.takeForSending();
 
     if (!messageOverride) {
       setInputValue("");
-      clearAttachments();
       images.clearImages();
     }
     setIsSending(true);
@@ -751,8 +739,7 @@ export function ConversationDetail() {
       role: "user",
       content:
         optimisticUserContent ??
-        (messageToSend || (imagesToSend.length > 0 || referencesToSend.length > 0 ? "" : "(attachments only)")),
-      attachments: attachmentsToSend?.map((a) => ({ filename: a.filename, size: a.size })),
+        messageToSend,
       // Shown from the local files until the saved message arrives; the server reports the real dimensions.
       image_attachments: imagesToSend.map((image) => ({
         image_id: image.imageId ?? image.localId,
@@ -783,7 +770,6 @@ export function ConversationDetail() {
       conversation.conversation_id,
       {
         content: messageToSend || "",
-        attachments: attachmentsToSend,
         imageIds: imagesToSend.flatMap((image) => (image.imageId ? [image.imageId] : [])),
         references: referencesToSend,
       },
@@ -987,16 +973,8 @@ export function ConversationDetail() {
     }
   };
 
-  /**
-   * Files picked or dropped: images go to the image attachments, PDFs, Word and slides to the conversation's
-   * documents, the rest to the text-file attachments.
-   */
-  const handleFiles = (files: File[]) => {
-    const rest = images.takeImages(files);
-    documents.addDocuments(rest.filter((file) => readsOnlyAsDocument(file.name)));
-    const text = rest.filter((file) => !readsOnlyAsDocument(file.name));
-    if (text.length > 0) void addFiles(text);
-  };
+  /** Files picked or dropped: images go to the image attachments, the rest to the conversation's documents. */
+  const handleFiles = (files: File[]) => documents.addDocuments(images.takeImages(files));
 
   const backToConversations = () => navigate(CONVERSATIONS_PATH);
 
@@ -1028,8 +1006,8 @@ export function ConversationDetail() {
 
   const isEmpty = messages.length === 0 && !streamingContent && !statusMessage && !streamingImagePreview;
   const hasAttachments =
-    attachments.length > 0 || images.images.length > 0 || documents.documents.length > 0 || documents.uploading.length > 0;
-  const composerNotice = attachmentError || images.error || documents.error;
+    images.images.length > 0 || documents.documents.length > 0 || documents.uploading.length > 0;
+  const composerNotice = images.error || documents.error;
 
   return (
     <div className={cn(styles.page, expanded && styles.expanded)}>
@@ -1147,18 +1125,9 @@ export function ConversationDetail() {
             <FileInput
               ref={fileInputRef}
               multiple
-              accept={[...ALLOWED_EXTENSIONS, ...images.imageTypes].join(",")}
+              accept={[...CHAT_FILE_EXTENSIONS, ...images.imageTypes].join(",")}
               onChange={(e) => {
                 if (e.target.files) handleFiles(Array.from(e.target.files));
-                e.target.value = "";
-              }}
-            />
-            <FileInput
-              ref={documentInputRef}
-              multiple
-              accept={CHAT_DOCUMENT_EXTENSIONS.join(",")}
-              onChange={(e) => {
-                if (e.target.files) documents.addDocuments(Array.from(e.target.files));
                 e.target.value = "";
               }}
             />
@@ -1174,8 +1143,6 @@ export function ConversationDetail() {
               attachments={
                 hasAttachments && (
                   <ComposerAttachments
-                    files={attachments}
-                    onRemoveFile={removeAttachment}
                     images={images}
                     documents={documents}
                   />
@@ -1194,7 +1161,6 @@ export function ConversationDetail() {
               }
               submitDisabled={!composerHasContent || isSending || uploadsInProgress}
               onAttachFiles={() => fileInputRef.current?.click()}
-              onAttachDocuments={() => documentInputRef.current?.click()}
               imageAction={
                 supportsImageGeneration
                   ? {
