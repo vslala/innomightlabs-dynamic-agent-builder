@@ -118,6 +118,8 @@ fi
 step "Building the disk image"
 # The Applications symlink is what makes the drag-to-install gesture obvious.
 ln -s /Applications "$STAGING/Applications"
+# What a tester needs to know, readable before anything is installed.
+cp docs/BETA-INSTALL.md "$STAGING/Read Me First.txt"
 hdiutil create \
   -volname "Aura" \
   -srcfolder "$STAGING" \

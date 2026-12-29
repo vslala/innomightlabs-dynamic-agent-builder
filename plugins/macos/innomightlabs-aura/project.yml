@@ -64,6 +64,9 @@ targets:
           ENABLE_HARDENED_RUNTIME: NO
         Release:
           ENABLE_HARDENED_RUNTIME: YES
+          # The wake word is off, and its models are not ours to give away (openWakeWord's are
+          # non-commercial). Debug keeps them for the tests.
+          EXCLUDED_SOURCE_FILE_NAMES: "embedding_model.mlpackage hey_mycroft_v0.1.mlpackage melspec_*.bin"
 
   AuraTests:
     type: bundle.unit-test
