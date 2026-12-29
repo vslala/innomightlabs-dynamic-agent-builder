@@ -22,39 +22,52 @@ records and edits on its own. What that changes from the design below:
 - **No approval gate.** The agent records without asking; the person asks for changes afterwards. `storyboard_propose`,
   approval digests and project allow-lists are not built. A take may visit only the sites the agent explored.
   Exploring may visit any https site.
-- **The studio window** (`Studio/Views`) opens maximized at launch: projects, each with its chat, videos playing in
-  it, and setup cards for the agent and browser. The menu bar recorder stays. The manual browser-demo window and
-  demonstration capture are removed.
+- **The studio window** (`Studio/Views`) opens maximized at launch, in the owner's layout: project explorer,
+  conversation and a tabbed panel (**Activity**, the agent's actions live; **Scripts**; **Segments**, each scene's
+  takes) across the top, and the video across the bottom, preview beside timeline, all resizable. The menu bar
+  recorder stays. The manual browser-demo window and demonstration capture are removed.
+- **A video is scenes.** Each is scripted, recorded and redone on its own, and kept as
+  `project/scenes/scene_NN_name/{scripts,videos}`: `script.md` (narration and what happens on screen),
+  `script.json` (what the recorder replays) and one video per take. `VideoStitcher` joins the chosen takes and
+  their captions into `project/videos/`, without recording or rendering unchanged scenes again.
+- **Signing in per scene.** A scene that shows signing in starts signed out. One whose sign-in comes first keeps
+  the project's session, signs in off camera only if it lapsed, and films from its start page.
+- **Editing.** The bottom panel embeds the existing editor on one scene, with a new **Speech** lane for rewriting
+  narration in place; "Whole video" plays every scene with an overview timeline. There is **one editor per
+  recording** (`TakeLibrary`), shared by the person and the agent: the edit file is written whole, so two editors
+  would overwrite each other. A take edited since its render is marked and rendered again when next needed.
 - **Tools** (`Studio/Tools`), served over MCP: `browser_open`, `browser_look` (optionally with a screenshot),
   `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_sign_in`, `browser_sign_out`,
-  `record_video`, `get_storyboard`, `video_timeline`, `video_edit`, `job_status`. The storyboard is
-  `StoryboardDraft`, turned into a `DemoSpec`. Long work is a job because Cursor abandons a tool call after about 60 s.
+  `list_scenes`, `record_scene`, `get_script`, `reorder_scenes`, `delete_scene`, `video_timeline`, `video_edit`,
+  `export_video`, `job_status`. A scene's script is `SceneScript`, turned into a `DemoSpec`. Long work is a job
+  because Cursor abandons a tool call after about 60 s.
 - **Transport:** Aura's own binary run with `--aura-mcp-bridge` pipes the agent's stdio to a private Unix socket.
   The MCP protocol is small enough to speak directly; no SDK.
 - **Permissions:** calls to Aura's tools are allowed; anything else the agent asks to do is shown to the person.
   Cursor may ask before it names the server, so `CursorProvider` also reads its MCP call title.
-- **Edits** run the editor's own view model headlessly (`TakeEditor`), and captions now follow narration edits.
+- **Edits** run through the editor's own view model (`TakeEditor`), and captions follow narration edits.
+- **A locked or sleeping screen** cannot be captured, so recording refuses at once and says so.
 - **Only Cursor** (ACP) is connected. The InnomightLabs cloud backend is not built.
 
 Spikes answered: Cursor connects to the MCP server passed in `session/new`, asks permission for each call, passes
 image results to the model, and times out a call after about 60 s.
 
-Verified with the real Cursor agent on a local practice site: it signed out, explored, signed in, recorded a narrated
-tour in about 70 s, and changed the closing line on request. **Not yet run on a real site with a real account**, or
-with the Voice Studio voice.
+Verified with the real Cursor agent on a local practice site, before scenes: explore, sign in, record a narrated
+tour and change its closing line. With scenes, the agent's planning, exploring and sign-in were seen live, but the
+screen was locked, so **no scene has yet been recorded by it**; rendering, joining, export and editing were checked
+with generated stand-in takes. **Not yet run on a real site with a real account**, or with the Voice Studio voice.
 
 ### Browser demo, sign-in and narration (built 2026-12-25)
 
-The Phase 9 recorder is merged, and a bundled **InnomightLabs tour** (`innomightlabs-tour.json`) records the landing
-page, sign-in and five dashboard pages. Departures from the design below:
+The Phase 9 recorder is merged. Departures from the design below:
 
 - **The storyboard is the Phase 9 `DemoSpec`** for now: one browser scene. `StoryboardKit` and other scene kinds
   come when a video needs more than a browser.
 - **Aura's own Chromium, not Google Chrome.** `BrowserEngineInstaller` downloads Node, `playwright-core` 1.66.1 and
   Chrome for Testing 161 with pinned hashes, on consent. Its password manager is switched off in each profile: its
   "Save password?" prompt was filmed, showing the username, and it would have kept its own copy.
-- **Sign-in** is a spec action, `{"action": "signIn", "doneWhen": …}`, not a tool. The session is cleared before
-  rehearsal and take, so both sign in the same way. The take pauses while signing in. A saved sign-in that fails
+- **Sign-in** is a spec action, `{"action": "signIn", "doneWhen": …}`, not a tool. When the sign-in is filmed, the session is cleared
+  before rehearsal and take, so both sign in the same way. The take pauses while signing in. A saved sign-in that fails
   once is forgotten and the browser handed to the person.
 - **Login Keychain, not the data protection keychain**, which refused development builds
   (`errSecMissingEntitlement`, -34018). Another program reading an item makes macOS ask the person. Revisit with
@@ -63,8 +76,7 @@ page, sign-in and five dashboard pages. Departures from the design below:
 - **Captions** come from the narration lines, written as the take's `transcript.json`.
 
 Verified end to end on a local practice site with a test password and a macOS voice: rehearsal, sign-in, recording,
-and an MP4 with SRT exported from the editor. No filled sign-in field appears in any frame. On the live site the
-tour was run as far as the Cognito sign-in form; **the dashboard steps have not run against the real dashboard**.
+and an MP4 with SRT exported from the editor. No filled sign-in field appears in any frame.
 
 ## Terms
 

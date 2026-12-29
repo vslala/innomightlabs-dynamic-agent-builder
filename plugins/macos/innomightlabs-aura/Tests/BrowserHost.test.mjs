@@ -283,6 +283,21 @@ test('passwords are only typed over https or to this machine', () => {
   assert.equal(secureForSignIn('about:blank'), false);
 });
 
+test('signing out an exploring browser clears the sites it holds cookies for and the open one', async () => {
+  const host = new BrowserHost(() => {}), cleared = [];
+  let cookiesCleared = false;
+  host.allowed = { has: secureForSignIn };
+  host.page = { url: () => 'http://127.0.0.1:4000/dashboard' };
+  host.context = {
+    cookies: async () => [{ domain: '.example.com' }],
+    clearCookies: async () => { cookiesCleared = true; },
+    newCDPSession: async () => ({ send: async (_, params) => cleared.push(params.origin), detach: async () => {} }),
+  };
+  await host.clearSession();
+  assert.equal(cookiesCleared, true);
+  assert.deepEqual(cleared, ['https://example.com', 'http://127.0.0.1:4000']);
+});
+
 test('a read interrupted by a navigation is tried again, and nothing else is', async () => {
   let reads = 0;
   assert.equal(await whenSettled(async () => { if (++reads < 3) throw new Error('Execution context was destroyed'); return reads; }), 3);

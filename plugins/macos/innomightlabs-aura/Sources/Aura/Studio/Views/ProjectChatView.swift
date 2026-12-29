@@ -1,11 +1,9 @@
 import AgentKit
-import AVKit
 import SwiftUI
 
 struct ProjectChatView: View {
     @ObservedObject var studio: StudioModel
     @ObservedObject var session: ProjectSession
-    let openRecording: (SessionFolder) -> Void
 
     @State private var draft = ""
     @State private var title = ""
@@ -47,7 +45,7 @@ struct ProjectChatView: View {
                 LazyVStack(alignment: .leading, spacing: AuraTheme.Space.md) {
                     if session.items.isEmpty { intro }
                     ForEach(session.items) { item in
-                        ChatRow(item: item, openRecording: openRecording).id(item.id)
+                        ChatRow(item: item).id(item.id)
                     }
                     if session.isWorking {
                         HStack(spacing: AuraTheme.Space.sm) {
@@ -140,7 +138,6 @@ struct ProjectChatView: View {
 
 private struct ChatRow: View {
     let item: ChatItem
-    let openRecording: (SessionFolder) -> Void
 
     var body: some View {
         switch item.content {
@@ -155,85 +152,10 @@ private struct ChatRow: View {
                  ?? AttributedString(text))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-        case .activity(_, let title, let status):
-            Label(Self.label(title), systemImage: Self.symbol(status))
-                .font(.system(size: 12))
-                .foregroundStyle(AuraTheme.textSecondary)
-        case .video(let file, let take, let title):
-            VideoCard(file: URL(fileURLWithPath: file), take: take, title: title, openRecording: openRecording)
         case .notice(let text):
             Label(text, systemImage: "exclamationmark.circle")
                 .font(.system(size: 12))
                 .foregroundStyle(.orange)
         }
-    }
-
-    /// The agent names a tool call "aura: browser_click"; people read what it is doing.
-    private static func label(_ title: String) -> String {
-        let names = [
-            "browser_open": "Opening a page", "browser_look": "Looking at the page", "browser_click": "Clicking",
-            "browser_type": "Typing", "browser_press": "Pressing a key", "browser_scroll": "Scrolling",
-            "browser_sign_in": "Signing in", "browser_sign_out": "Signing out", "record_video": "Recording the video",
-            "get_storyboard": "Reading the storyboard", "video_timeline": "Reading the timeline",
-            "video_edit": "Editing the video", "job_status": "Waiting for it to finish",
-        ]
-        return names.first { title.contains($0.key) }?.value ?? title
-    }
-
-    private static func symbol(_ status: String) -> String {
-        switch status {
-        case "completed": "checkmark.circle"
-        case "failed": "xmark.circle"
-        default: "circle.dotted"
-        }
-    }
-}
-
-private struct VideoCard: View {
-    let file: URL
-    let take: String
-    let title: String
-    let openRecording: (SessionFolder) -> Void
-
-    @State private var player: AVPlayer?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: AuraTheme.Space.sm) {
-            Text(title).font(.system(size: 14, weight: .semibold))
-            if FileManager.default.fileExists(atPath: file.path) {
-                PlayerView(player: player)
-                    .aspectRatio(16.0 / 9, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: AuraTheme.Radius.md))
-                    .onAppear { if player == nil { player = AVPlayer(url: file) } }
-                    .onDisappear { player?.pause() }
-                HStack {
-                    Button("Open in Editor") {
-                        if let folder = SessionFolder.existingSessions().first(where: { $0.id == take }) {
-                            openRecording(folder)
-                        }
-                    }
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
-                }
-            } else {
-                Text("This video was moved or deleted.").foregroundStyle(AuraTheme.textSecondary)
-            }
-        }
-    }
-}
-
-/// AVKit's own view. SwiftUI's `VideoPlayer` aborts at run time building its class metadata
-/// unless the AVKit framework is linked just so.
-private struct PlayerView: NSViewRepresentable {
-    let player: AVPlayer?
-
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
-        view.controlsStyle = .inline
-        view.player = player
-        return view
-    }
-
-    func updateNSView(_ view: AVPlayerView, context: Context) {
-        view.player = player
     }
 }

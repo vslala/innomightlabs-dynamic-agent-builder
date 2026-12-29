@@ -113,6 +113,10 @@ enum DemoAction: Equatable, Sendable, Codable {
     private enum Keys: String, CodingKey { case action, url, target, value, key, to, seconds, reason, doneWhen }
 
     /// Signing in: not filmed, so nothing is said over it.
+    var isSignIn: Bool {
+        if case .signIn = self { true } else { false }
+    }
+
     var isOffCamera: Bool {
         switch self {
         case .handover, .signIn: true

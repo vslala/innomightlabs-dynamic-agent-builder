@@ -10,17 +10,12 @@ struct StudioProject: Codable, Identifiable, Equatable, Sendable {
     var agentSession: String?
     /// Sites the agent has visited while exploring: the only ones a take may visit.
     var visitedOrigins: [String] = []
-    /// The recording behind the latest video, for edits.
-    var latestTake: String?
 }
 
 struct ChatItem: Identifiable, Codable, Equatable, Sendable {
     enum Content: Codable, Equatable, Sendable {
         case user(String)
         case agent(String)
-        case activity(toolID: String, title: String, status: String)
-        /// A finished video, shown in the chat.
-        case video(file: String, take: String, title: String)
         case notice(String)
     }
 
@@ -46,9 +41,7 @@ struct ProjectStore: Sendable {
     func workspace(_ id: UUID) -> URL { folder(id).appendingPathComponent("workspace", isDirectory: true) }
     /// The browser's cookies and storage for this project's sites.
     func browserProfile(_ id: UUID) -> URL { folder(id).appendingPathComponent("browser-profile", isDirectory: true) }
-    func videos(_ id: UUID) -> URL { folder(id).appendingPathComponent("videos", isDirectory: true) }
     func narrationCache(_ id: UUID) -> URL { folder(id).appendingPathComponent("narration", isDirectory: true) }
-    func storyboard(_ id: UUID) -> URL { folder(id).appendingPathComponent("storyboard.json") }
     private func chat(_ id: UUID) -> URL { folder(id).appendingPathComponent("chat.json") }
     private func record(_ id: UUID) -> URL { folder(id).appendingPathComponent("project.json") }
 
@@ -78,7 +71,17 @@ struct ProjectStore: Sendable {
 
     func messages(_ id: UUID) -> [ChatItem] {
         guard let data = try? Data(contentsOf: chat(id)) else { return [] }
-        return (try? JSONDecoder().decode([ChatItem].self, from: data)) ?? []
+        // Item by item, so a kind of entry this version no longer has does not lose the conversation.
+        let items = (try? JSONDecoder().decode([Readable].self, from: data)) ?? []
+        return items.compactMap(\.item)
+    }
+
+    private struct Readable: Decodable {
+        let item: ChatItem?
+
+        init(from decoder: any Decoder) {
+            item = try? ChatItem(from: decoder)
+        }
     }
 
     func save(_ messages: [ChatItem], for id: UUID) throws {

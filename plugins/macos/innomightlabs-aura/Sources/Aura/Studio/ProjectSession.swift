@@ -1,6 +1,6 @@
 import AgentKit
+import AppKit
 import Combine
-import Foundation
 
 /// One project's conversation: what was said, the agent behind it, and its tools.
 @MainActor
@@ -10,10 +10,16 @@ final class ProjectSession: ObservableObject {
     @Published private(set) var isWorking = false
     /// Something outside Aura's tools the agent wants to do.
     @Published private(set) var permission: PermissionRequest?
+    @Published private(set) var scenes: [VideoScene]
+    /// The scene in the editor; nil shows the whole video.
+    @Published var selectedScene: String?
+    @Published var tab = InspectorTab.activity
+    @Published private(set) var exporting = false
 
     let toolbox: StudioToolbox
+    let takes: TakeLibrary
+    let store: ProjectStore
 
-    private let store: ProjectStore
     private let backend: () -> (any AgentBackend)?
     private let changed: (StudioProject) -> Void
     private var agent: (any AgentSession)?
@@ -25,24 +31,76 @@ final class ProjectSession: ObservableObject {
         .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
 
     init(
-        project: StudioProject, store: ProjectStore, backend: @escaping () -> (any AgentBackend)?,
-        makeToolbox: (@escaping () -> StudioProject) -> StudioToolbox,
+        project: StudioProject, store: ProjectStore, takes: TakeLibrary, backend: @escaping () -> (any AgentBackend)?,
+        makeToolbox: (@escaping () -> StudioProject, TakeLibrary) -> StudioToolbox,
         changed: @escaping (StudioProject) -> Void
     ) {
         self.project = project
         self.store = store
+        self.takes = takes
         self.backend = backend
+        scenes = store.scenes(project.id)
         self.changed = changed
         items = store.messages(project.id)
         let latest = Latest(project)
         self.latest = latest
-        toolbox = makeToolbox { latest.value }
+        toolbox = makeToolbox({ latest.value }, takes)
         toolbox.onProjectChange = { [weak self] change in self?.update(change) }
-        toolbox.onVideo = { [weak self] video, title in
-            self?.append(.video(file: video.file.path, take: video.take, title: title))
-            self?.save()
-        }
+        toolbox.onScenesChanged = { [weak self] scene in self?.refreshScenes(show: scene) }
+        toolbox.onExport = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+        takes.onEdit = { [weak self] session in self?.markOutdated(session) }
         toolboxChanges = toolbox.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+    }
+
+    // MARK: - Scenes
+
+    var video: ProjectVideo { ProjectVideo(store: store, project: project.id, takes: takes) }
+
+    var shownScene: VideoScene? { scenes.first { $0.id == selectedScene } }
+
+    /// The editor on screen, which keys and scrolling go to.
+    var shownReview: ReviewViewModel? {
+        shownScene?.take.flatMap { take in takes.loaded.first { $0.folder.id == take.session } }
+    }
+
+    func refreshScenes(show: String? = nil) {
+        scenes = store.scenes(project.id)
+        if let show { selectedScene = show }
+        if shownScene == nil { selectedScene = nil }
+    }
+
+    /// Makes an earlier recording of a scene the one in the video.
+    func choose(take index: Int, of scene: VideoScene) {
+        var scene = scene
+        scene.chosen = index
+        try? store.save(scene, in: project.id)
+        refreshScenes()
+    }
+
+    func export() {
+        guard !exporting, !toolbox.isBusy else { return }
+        exporting = true
+        let entry = toolbox.log.start("Export video")
+        Task {
+            do {
+                let output = try await video.export { toolbox.log.update(entry, detail: $0) }
+                toolbox.log.finish(entry, failed: false, result: "Exported \(output.lastPathComponent).")
+                NSWorkspace.shared.activateFileViewerSelecting([output])
+            } catch {
+                toolbox.log.finish(entry, failed: true, result: error.localizedDescription)
+            }
+            exporting = false
+            refreshScenes()
+        }
+    }
+
+    private func markOutdated(_ session: String) {
+        for var scene in store.scenes(project.id) {
+            guard let index = scene.chosen, scene.take?.session == session, scene.take?.isOutdated != true else { continue }
+            scene.takes[index].isOutdated = true
+            try? store.save(scene, in: project.id)
+            scenes = store.scenes(project.id)
+        }
     }
 
     /// The project as the tools see it, always current.
@@ -93,6 +151,7 @@ final class ProjectSession: ObservableObject {
         agent = nil
         server?.stop()
         server = nil
+        takes.close()
     }
 
     private func run(_ text: String) async {
@@ -115,7 +174,9 @@ final class ProjectSession: ObservableObject {
         if let agent { return agent }
         guard let backend = backend() else { throw AgentError.notInstalled }
         if server == nil {
-            let mcp = MCPProtocol(tools: toolbox.tools, instructions: Self.instructions)
+            let mcp = MCPProtocol(tools: toolbox.tools, instructions: Self.instructions) { [toolbox] in
+                toolbox.observe($0, $1)
+            }
             server = try MCPServer { await mcp.reply(to: $0) }
         }
         var request = SessionRequest(
@@ -144,8 +205,6 @@ final class ProjectSession: ObservableObject {
             } else {
                 append(.agent(chunk))
             }
-        case .tool(let activity):
-            record(activity)
         case .permission(let request):
             // Aura's own tools are what the person asked for; anything else is theirs to decide.
             if let tool = request.tool, tool.server == "aura", toolbox.tools.contains(where: { $0.name == tool.name }),
@@ -154,20 +213,9 @@ final class ProjectSession: ObservableObject {
             } else {
                 permission = request
             }
-        case .thought, .plan, .finished:
+        // Aura's tools log themselves, with what they did.
+        case .tool, .thought, .plan, .finished:
             break
-        }
-    }
-
-    private func record(_ activity: ToolActivity) {
-        if let index = items.lastIndex(where: {
-            if case .activity(activity.id, _, _) = $0.content { true } else { false }
-        }), case .activity(_, let title, let status) = items[index].content {
-            items[index].content = .activity(
-                toolID: activity.id, title: activity.title ?? title, status: activity.status ?? status)
-        } else {
-            append(.activity(toolID: activity.id, title: activity.title ?? "Working",
-                             status: activity.status ?? "pending"))
         }
     }
 

@@ -5,12 +5,12 @@ import SwiftUI
 @MainActor
 final class StudioWindowPresenter {
     private var window: NSWindow?
-    private lazy var model = StudioModel()
-    private let reviewWindows: ReviewWindowPresenter
+    private lazy var model = StudioModel(speech: speech)
+    private let speech: SpeechEngineHub
     private let settings: SettingsWindowPresenter
 
-    init(reviewWindows: ReviewWindowPresenter, settings: SettingsWindowPresenter) {
-        self.reviewWindows = reviewWindows
+    init(speech: SpeechEngineHub, settings: SettingsWindowPresenter) {
+        self.speech = speech
         self.settings = settings
     }
 
@@ -27,15 +27,15 @@ final class StudioWindowPresenter {
             window.appearance = NSAppearance(named: .darkAqua)
             window.minSize = NSSize(width: 900, height: 600)
             window.isReleasedWhenClosed = false
-            let content = NSHostingView(rootView: StudioView(
-                model: model,
-                openRecording: { [reviewWindows] in reviewWindows.open($0) },
-                openSettings: { [settings] in settings.open() }
-            ))
+            let content = NSHostingView(rootView: StudioView(model: model, openSettings: { [settings] in settings.open() }))
             // The window decides its size, not the SwiftUI content.
             content.sizingOptions = []
             window.contentView = content
             self.window = window
+            // The embedded timeline takes the same keys and scrolling as a review window's. Kept for
+            // the app's life, like the window.
+            _ = ReviewWindowPresenter.installKeyMonitor(window: window) { [model] in model.selected?.shownReview }
+            _ = ReviewWindowPresenter.installScrollMonitor(window: window) { [model] in model.selected?.shownReview }
             window.setFrame(screen, display: true)
             window.makeKeyAndOrderFront(nil)
         } else {

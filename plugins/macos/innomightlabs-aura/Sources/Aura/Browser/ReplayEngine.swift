@@ -298,9 +298,7 @@ final class ReplayEngine: ObservableObject {
             let prepared = try await capture.prepare(browser: browser, session: session, window: spec.window)
             try Task.checkCancellation()
             calibratedViewport = prepared.viewport.viewport
-            let firstRecordedStep = spec.steps.prefix { step in
-                if case .handover = step.action { true } else { false }
-            }.count
+            let firstRecordedStep = spec.steps.prefix { $0.action.isOffCamera }.count
             try await signOut(for: spec)
             try await prepareStart(spec: spec, phase: .rehearsal, options: options, leadingCount: firstRecordedStep)
             for step in spec.steps.dropFirst(firstRecordedStep) {
@@ -421,24 +419,31 @@ final class ReplayEngine: ObservableObject {
         return recorder.currentSessionFolder?.id == sessionFolder.id
     }
 
-    /// A spec that signs in starts signed out, both rehearsing and recording, so what was
-    /// rehearsed is what gets filmed.
+    /// A spec that shows signing in starts signed out, both rehearsing and recording, so what was
+    /// rehearsed is what gets filmed. One that only needs to be signed in, its sign-in first and
+    /// off camera, keeps the session and signs in only if it has lapsed.
     private func signOut(for spec: DemoSpec) async throws {
-        let signsIn = spec.steps.contains { if case .signIn = $0.action { true } else { false } }
-        if signsIn { try await browser.clearSession() }
+        let shown = spec.steps.drop { $0.action.isOffCamera }.contains { $0.action.isSignIn }
+        if shown { try await browser.clearSession() }
     }
 
     private func prepareStart(spec: DemoSpec, phase: ReplayPhase, options: ReplayOptions, leadingCount: Int) async throws {
         try Task.checkCancellation()
-        if leadingCount == 0 {
+        let leading = spec.steps.prefix(leadingCount)
+        // A leading sign-in is made on the start page (or wherever it redirects), and the take then
+        // begins from the start page. A leading handover navigates there itself, under the person's control.
+        let signsInFirst = leading.contains { $0.action.isSignIn }
+        if leadingCount == 0 || signsInFirst {
             _ = try await browser.perform(.goto(spec.startURL), pacing: .rehearsal)
-            return
         }
-        for (index, step) in spec.steps.prefix(leadingCount).enumerated() {
+        for (index, step) in leading.enumerated() {
             try Task.checkCancellation()
             state = phase == .rehearsal ? .rehearsing(stepID: step.id) : .preparingTake
             try await perform(step, spec: spec, phase: phase, options: options,
-                              handoverNavigation: index == 0 ? spec.startURL : nil)
+                              handoverNavigation: index == 0 && !signsInFirst ? spec.startURL : nil)
+        }
+        if signsInFirst {
+            _ = try await browser.perform(.goto(spec.startURL), pacing: .rehearsal)
         }
     }
 
@@ -506,7 +511,7 @@ final class ReplayEngine: ObservableObject {
     /// Signs in with the saved sign-in for the login form's host, asking for one if there is
     /// none. Nothing is filmed: a take is paused throughout.
     private func signIn(doneWhen: Expectation, stepID: String, phase: ReplayPhase) async throws {
-        if try await browser.check(doneWhen, timeout: 0) { return }
+        if try await browser.check(doneWhen, timeout: 3) { return }
         let wasRecording = takeStarted && ownsRecording && recorder.state == .recording
         if wasRecording {
             expectedRecorderState = .paused

@@ -25,7 +25,7 @@ final class ReviewWindowPresenter {
     private var presented: [String: Presented] = [:]
 
     /// Shared by every review window: the loaded voice model is large, and one is enough.
-    private let speech: SpeechEngineHub
+    let speech: SpeechEngineHub
 
     init(speech: SpeechEngineHub = SpeechEngineHub()) {
         self.speech = speech
@@ -74,8 +74,8 @@ final class ReviewWindowPresenter {
             controller: NSWindowController(window: window),
             viewModel: viewModel,
             observer: observer,
-            keyMonitor: Self.installKeyMonitor(window: window, viewModel: viewModel),
-            scrollMonitor: Self.installScrollMonitor(window: window, viewModel: viewModel)
+            keyMonitor: Self.installKeyMonitor(window: window) { [weak viewModel] in viewModel },
+            scrollMonitor: Self.installScrollMonitor(window: window) { [weak viewModel] in viewModel }
         )
         viewModel.onDiscard = { [weak self] in self?.discard(folder) }
         presented[folder.id]?.controller.showWindow(nil)
@@ -111,7 +111,7 @@ final class ReviewWindowPresenter {
     ///
     /// Scoped to this window, and it asks the first responder whether a text field is editing
     /// before treating a bare keystroke as a command.
-    private static func installKeyMonitor(window: NSWindow, viewModel: ReviewViewModel) -> Any? {
+    static func installKeyMonitor(window: NSWindow, viewModel: @escaping @MainActor () -> ReviewViewModel?) -> Any? {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard event.window === window else { return event }
 
@@ -130,7 +130,7 @@ final class ReviewWindowPresenter {
             ) else { return event }
 
             // Unhandled commands fall through, so a keystroke is never silently eaten.
-            return MainActor.assumeIsolated { viewModel.perform(command) } ? nil : event
+            return MainActor.assumeIsolated { viewModel()?.perform(command) ?? false } ? nil : event
         }
     }
 
@@ -140,7 +140,7 @@ final class ReviewWindowPresenter {
     /// `scrollWheel` if it is hit-testable, and a hit-testable overlay across the lanes would
     /// swallow the clicks and drags the timeline depends on. This is the same approach the
     /// keyboard already takes, for the same reason.
-    private static func installScrollMonitor(window: NSWindow, viewModel: ReviewViewModel) -> Any? {
+    static func installScrollMonitor(window: NSWindow, viewModel: @escaping @MainActor () -> ReviewViewModel?) -> Any? {
         NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
             guard event.window === window else { return event }
 
@@ -157,7 +157,8 @@ final class ReviewWindowPresenter {
             // The decision crosses the isolation boundary as a Bool: `NSEvent` is not
             // `Sendable`, so it cannot be returned out of `assumeIsolated`.
             let handled = MainActor.assumeIsolated {
-                viewModel.isPointerOverTimeline && viewModel.panViewport(byScrollPoints: points)
+                guard let viewModel = viewModel(), viewModel.isPointerOverTimeline else { return false }
+                return viewModel.panViewport(byScrollPoints: points)
             }
 
             // Unhandled scrolls fall through, so a gesture is never silently eaten.

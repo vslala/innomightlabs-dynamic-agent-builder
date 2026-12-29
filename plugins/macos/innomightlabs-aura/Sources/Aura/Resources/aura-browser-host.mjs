@@ -445,9 +445,14 @@ export class BrowserHost {
   }
   async clearSession() {
     if (!this.context || !this.page) fail('notRunning');
+    // A replay knows its sites. An exploring browser allows any secure one, so it clears those the
+    // profile holds cookies for and the one that is open.
+    const origins = new Set(this.allowed instanceof Set ? this.allowed : []);
+    for (const cookie of await this.context.cookies()) origins.add(`https://${cookie.domain.replace(/^\./, '')}`);
+    if (secureForSignIn(this.page.url())) origins.add(new URL(this.page.url()).origin);
     await this.context.clearCookies();
     const session = await this.context.newCDPSession(this.page);
-    for (const origin of this.allowed) {
+    for (const origin of origins) {
       await session.send('Storage.clearDataForOrigin', { origin,
         storageTypes: 'local_storage,indexeddb,service_workers,cache_storage' });
     }

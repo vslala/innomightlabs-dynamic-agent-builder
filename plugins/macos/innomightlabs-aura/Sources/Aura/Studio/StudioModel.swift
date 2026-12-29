@@ -18,10 +18,12 @@ final class StudioModel: ObservableObject {
     private let recorder = RecordingController()
     private let vault = KeychainCredentialStore()
     private let agents: AgentSelection
+    private let speech: SpeechEngineHub
     private var sessions: [UUID: ProjectSession] = [:]
     private var engineChanges: AnyCancellable?
 
-    init(store: ProjectStore = ProjectStore(), agents: AgentSelection = AgentSelection()) {
+    init(speech: SpeechEngineHub, store: ProjectStore = ProjectStore(), agents: AgentSelection = AgentSelection()) {
+        self.speech = speech
         self.store = store
         self.agents = agents
         projects = store.list()
@@ -35,13 +37,13 @@ final class StudioModel: ObservableObject {
         guard let id = selectedID, let project = projects.first(where: { $0.id == id }) else { return nil }
         if let session = sessions[id] { return session }
         let session = ProjectSession(
-            project: project, store: store, backend: { [agents] in agents.backend },
-            makeToolbox: { [store, engine, recorder, vault] current in
+            project: project, store: store, takes: TakeLibrary(speech: speech), backend: { [agents] in agents.backend },
+            makeToolbox: { [store, engine, recorder, vault] current, takes in
                 let profile = store.browserProfile(project.id)
                 return StudioToolbox(
                     project: current, store: store,
                     producer: VideoProducer(engine: engine, recorder: recorder, vault: vault), vault: vault,
-                    explorer: BrowserExplorer(profile: profile) { try engine.browser() }
+                    explorer: BrowserExplorer(profile: profile) { try engine.browser() }, takes: takes
                 )
             },
             changed: { [weak self] changed in

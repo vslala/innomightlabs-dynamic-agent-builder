@@ -69,7 +69,7 @@ flowchart LR
 | `Agent/` | Talking to the agent and parsing suggestions | Apply edits itself |
 | `Audio/`, `Voice/` | Signal analysis, wake word | Depend on `Review/` |
 | `App/` | App shell, menus, preferences, feature flags | Hold domain logic |
-| `Studio/` | The agent-first studio: projects, chat, and the tools an agent works with (`Studio/Tools`) | Hand an agent a credential |
+| `Studio/` | The agent-first studio: projects and their scenes, the conversation, the editor panel, and the agent's tools (`Studio/Tools`) | Hand an agent a credential; open a second editor on a recording (use `TakeLibrary`) |
 | `Browser/` | Driving Aura's browser: exploring, rehearsing, recording, signing in | Depend on `Studio/` |
 
 `Packages/AuraCore` holds modules with no UI or video dependencies: `AgentKit` (what the app sees of any agent)

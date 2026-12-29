@@ -6,6 +6,8 @@ import Foundation
 struct MCPProtocol {
     let tools: [AuraTool]
     let instructions: String
+    /// Told of each call; returns what to do with its result.
+    var observe: (String, JSONValue) -> (ToolResult) -> Void = { _, _ in { _ in } }
 
     /// - Returns: the reply, or nil for a notification, which takes none.
     func reply(to message: JSONValue) async -> JSONValue? {
@@ -26,7 +28,10 @@ struct MCPProtocol {
                 ["name": .string($0.name), "description": .string($0.description), "inputSchema": $0.inputSchema]
             })]
         case "tools/call":
-            result = encode(await call(message["params"]))
+            let done = observe(message["params"]?["name"]?.string ?? "", message["params"]?["arguments"] ?? [:])
+            let outcome = await call(message["params"])
+            done(outcome)
+            result = encode(outcome)
         default:
             return ["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Method not found"]]
         }

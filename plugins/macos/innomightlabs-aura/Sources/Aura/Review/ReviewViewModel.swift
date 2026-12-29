@@ -438,6 +438,11 @@ final class ReviewViewModel: ObservableObject {
         return normalised == before
     }
 
+    /// Returns once the preview, which is what an export writes, reflects every edit so far.
+    func settle() async {
+        _ = await rebuildTask?.value
+    }
+
     /// For `ReviewViewModel+Speech`, which cannot reach the private `scheduleRebuild`.
     func scheduleRebuildForSpeech(document: SessionEdit) {
         scheduleRebuild(document: document)

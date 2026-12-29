@@ -56,7 +56,9 @@ final class SignInReplayTests: XCTestCase {
     private func spec() -> DemoSpec {
         DemoSpec(title: "Demo", startURL: URL(string: "https://example.com")!, allowedOrigins: ["https://example.com"],
                  window: WindowSize(width: 1200, height: 800),
-                 steps: [DemoStep(id: "signin", action: .signIn(doneWhen: dashboard), intent: "Sign in")])
+                 // Something filmed first, so the sign-in is shown and the take starts signed out.
+                 steps: [DemoStep(id: "open", action: .wait(seconds: 0), intent: "Open"),
+                         DemoStep(id: "signin", action: .signIn(doneWhen: dashboard), intent: "Sign in")])
     }
 
     private func fixture(_ vault: FakeVault) throws -> (ReplayEngine, FakeReplayBrowser, FakeReplayRecorder) {
@@ -125,6 +127,27 @@ final class SignInReplayTests: XCTestCase {
         XCTAssertEqual(browser.signedInWith.count, 1, "never retried, which could lock the account")
         XCTAssertNotNil(engine.signInNote)
         await engine.stop()
+    }
+
+    func testAScenesLeadingSignInKeepsTheSessionAndHappensBeforeFilming() async throws {
+        let vault = FakeVault()
+        vault.saved["auth.example.com"] = Credential(username: "u", password: "p")
+        let (engine, browser, recorder) = try fixture(vault)
+        defer { recorder.removeFiles() }
+        var scene = spec()
+        scene.steps.removeFirst()
+        scene.steps.append(DemoStep(id: "look", action: .wait(seconds: 0), intent: "Look"))
+        browser.checkResults = [false, true]
+
+        try engine.start(spec: scene, profileDirectory: recorder.folder.rootURL)
+        await engine.waitUntilFinished()
+
+        XCTAssertEqual(engine.state, .finished)
+        XCTAssertEqual(browser.sessionsCleared, 0)
+        XCTAssertEqual(recorder.pauses, 0, "signed in before filming began")
+        XCTAssertEqual(browser.signedInWith.count, 1)
+        XCTAssertEqual(browser.actions.filter { $0.0 == .goto(scene.startURL) }.count, 4,
+                       "rehearsal and take each open the start page and return to it after checking the sign-in")
     }
 
     func testAnAlreadySignedInPageIsLeftAlone() async throws {

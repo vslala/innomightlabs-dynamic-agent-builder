@@ -1,38 +1,49 @@
 import AgentKit
+import AVFoundation
 import Foundation
 
-/// The tools one project's agent works with: explore the site, record from a storyboard, edit the
-/// result. Nothing here hands the agent a credential.
+/// The tools one project's agent works with: explore the site, record a video scene by scene, and
+/// edit it. Nothing here hands the agent a credential.
 @MainActor
 final class StudioToolbox: ObservableObject {
-    /// Something waiting on the person, shown in the project's chat.
+    /// Something waiting on the person, shown in the conversation.
     @Published var request: PersonRequest?
     @Published private(set) var activity: String?
-    var onVideo: (FinishedVideo, String) -> Void = { _, _ in }
+    /// A scene was recorded, edited, moved or removed. The id is the one to show.
+    var onScenesChanged: (String?) -> Void = { _ in }
+    var onExport: (URL) -> Void = { _ in }
     var onProjectChange: ((inout StudioProject) -> Void) -> Void = { _ in }
+
+    let log: ActivityLog
 
     private let project: () -> StudioProject
     private let store: ProjectStore
     private let producer: VideoProducer
     private let vault: any CredentialStoring
     private let explorer: BrowserExplorer
+    private let takes: TakeLibrary
     private let jobs = ToolJobs()
 
     init(
         project: @escaping () -> StudioProject, store: ProjectStore, producer: VideoProducer,
-        vault: any CredentialStoring, explorer: BrowserExplorer
+        vault: any CredentialStoring, explorer: BrowserExplorer, takes: TakeLibrary
     ) {
         self.project = project
         self.store = store
         self.producer = producer
         self.vault = vault
         self.explorer = explorer
+        self.takes = takes
+        log = ActivityLog(file: store.folder(project().id).appendingPathComponent("activity.json"))
         explorer.onVisit = { [weak self] origin in
             self?.onProjectChange { project in
                 if !project.visitedOrigins.contains(origin) { project.visitedOrigins.append(origin) }
             }
         }
     }
+
+    private var id: UUID { project().id }
+    private var video: ProjectVideo { ProjectVideo(store: store, project: id, takes: takes) }
 
     /// Ends everything in progress: the browser, a take, waiting prompts.
     func shutdown() async {
@@ -42,7 +53,42 @@ final class StudioToolbox: ObservableObject {
         await explorer.close()
     }
 
-    var tools: [AuraTool] { browserTools + videoTools }
+    var tools: [AuraTool] { browserTools + sceneTools + [jobStatus] }
+    var isBusy: Bool { jobs.isBusy }
+
+    /// Logs a call for the action panel, and returns what to do with its result. Waiting on a job
+    /// is not logged: the job's own entry shows its progress.
+    func observe(_ tool: String, _ arguments: JSONValue) -> (ToolResult) -> Void {
+        guard tool != "job_status" else { return { _ in } }
+        let title = Self.titles[tool] ?? tool
+        let detail = Self.summary(arguments)
+        let entry = Self.jobTools.contains(tool) ? nil : log.start(title, detail: detail)
+        return { [log] result in
+            // A tool that starts a job is shown by the job's own line, unless it was refused.
+            guard entry != nil || result.isError else { return }
+            let text = result.content.lazy.compactMap { if case .text(let text) = $0 { text } else { nil } }.first ?? ""
+            log.finish(entry ?? log.start(title, detail: detail), failed: result.isError, result: text)
+        }
+    }
+
+    private static let jobTools: Set<String> = ["browser_sign_in", "record_scene", "video_edit", "export_video"]
+    private static let titles = [
+        "browser_open": "Open page", "browser_look": "Look at the page", "browser_click": "Click",
+        "browser_type": "Type", "browser_press": "Press key", "browser_scroll": "Scroll",
+        "browser_sign_in": "Sign in", "browser_sign_out": "Sign out", "list_scenes": "Read the scene list",
+        "record_scene": "Record scene", "get_script": "Read a script", "reorder_scenes": "Reorder scenes",
+        "delete_scene": "Delete a scene", "video_timeline": "Read a timeline", "video_edit": "Edit scene",
+        "export_video": "Export video",
+    ]
+
+    /// What the call was about, in a few words.
+    private static func summary(_ arguments: JSONValue) -> String {
+        if let target = arguments["target"] {
+            return ["name", "text", "testId", "css", "role"].lazy.compactMap { target[$0]?.string }.first ?? ""
+        }
+        if let scene = arguments["scene"]?["name"]?.string { return scene }
+        return ["url", "scene", "text", "key"].lazy.compactMap { arguments[$0]?.string }.first ?? ""
+    }
 
     // MARK: - Browser
 
@@ -94,7 +140,8 @@ final class StudioToolbox: ObservableObject {
                      + "(Aura asks them if there is none). Returns a job.") { [unowned self] _ in
                 .json(signIn())
             },
-            AuraTool("browser_sign_out", "Forget cookies and storage, so the signed-out path can be explored.") { [unowned self] _ in
+            AuraTool("browser_sign_out", "Forget the open site's cookies and storage, so the signed-out path "
+                     + "can be explored.") { [unowned self] _ in
                 try await explorer.signOut()
                 return .text("Signed out. Open the site again.")
             },
@@ -117,16 +164,16 @@ final class StudioToolbox: ObservableObject {
     }
 
     private func signIn() -> ToolJobs.Snapshot {
-        jobs.start { [unowned self] progress in
+        job("Signing in") { [self] progress in
             let host = try await explorer.signInHost()
             var credential = try vault.credential(for: host)
             let isNew = credential == nil
             if credential == nil {
-                progress(.waiting_for_person, "Waiting for the person to sign in to \(host)")
+                progress(.waiting_for_person, "Waiting for you to sign in to \(host)")
                 credential = await askForCredential(host)
             }
             guard let credential else { throw ProductionError.stopped }
-            progress(.running, "Signing in")
+            progress(.running, "Signing in on \(host)")
             guard try await explorer.signIn(credential, host: host) else {
                 if !isNew { try vault.forget(host: host) }
                 throw StoryboardError.invalid(
@@ -153,111 +200,211 @@ final class StudioToolbox: ObservableObject {
 
     private var pendingAnswer: ((Credential?) -> Void)?
 
-    // MARK: - Video
+    // MARK: - Jobs
 
-    private var videoTools: [AuraTool] {
-        [
-            AuraTool("record_video", "Rehearse and record a video from a storyboard, narrated and rendered. Returns a job.",
-                     properties: ["storyboard": StudioToolbox.storyboardSchema], required: ["storyboard"]) { [unowned self] arguments in
-                guard !jobs.isBusy else { return .failure("Something is still running; wait for it with job_status.") }
-                let draft = try StoryboardDraft.parse(arguments["storyboard"] ?? .null)
-                let spec = try draft.spec(id: project().id, origins: project().visitedOrigins)
-                try JSONEncoder().encode(draft).write(to: store.storyboard(project().id), options: .atomic)
-                return .json(record(spec, title: draft.title))
-            },
-            AuraTool("get_storyboard", "The storyboard of the latest recording.") { [unowned self] _ in
-                guard let data = try? Data(contentsOf: store.storyboard(project().id)) else {
-                    return .failure("Nothing has been recorded in this project yet.")
+    private var jobStatus: AuraTool {
+        AuraTool("job_status", "Wait for a job: returns when it ends, or after wait_seconds (at most 40).",
+                 properties: ["job_id": ["type": "string"], "wait_seconds": ["type": "number"]], required: ["job_id"]) { [unowned self] arguments in
+            let id = arguments["job_id"]?.string ?? ""
+            guard let job = await jobs.wait(id, seconds: number(arguments["wait_seconds"]) ?? ToolJobs.longestWait) else {
+                return .failure("There is no job \(id).")
+            }
+            return .json(job)
+        }
+    }
+
+    /// Starts a job with its own line in the action panel, updated as it goes. Jobs capture the
+    /// toolbox strongly, so it outlives a project closed while one is still ending.
+    private func job(
+        _ title: String,
+        _ work: @escaping @MainActor (_ progress: @escaping (ToolJobs.Status, String) -> Void) async throws -> String
+    ) -> ToolJobs.Snapshot {
+        jobs.start { [self] progress in
+            let entry = log.start(title)
+            activity = title
+            defer { activity = nil }
+            do {
+                let result = try await work { [weak self] status, text in
+                    self?.log.update(entry, detail: text)
+                    self?.activity = text
+                    progress(status, text)
                 }
-                return .text(String(decoding: data, as: UTF8.self))
+                log.finish(entry, failed: false, result: result)
+                return result
+            } catch {
+                log.finish(entry, failed: true, result: error.localizedDescription)
+                throw error
+            }
+        }
+    }
+
+    private func refuseIfBusy() throws {
+        if jobs.isBusy { throw StoryboardError.invalid("Something is still running; wait for it with job_status.") }
+    }
+
+    // MARK: - Scenes
+
+    private var sceneTools: [AuraTool] {
+        let sceneID: JSONValue = ["type": "string", "description": "A scene id from list_scenes."]
+        return [
+            AuraTool("list_scenes", "The project's scenes in order, with length and narration.") { [unowned self] _ in
+                .json(store.scenes(id).map { SceneSummary($0, narration: store.script(of: $0, in: id)?.narration ?? []) })
             },
-            AuraTool("video_timeline", "The latest recording's timeline: narration lines, zooms and captions, with ids and times.") { [unowned self] _ in
-                .json(try await latestTake().digest())
+            AuraTool("record_scene", "Rehearse and record one scene from its script, narrated and rendered. A scene "
+                     + "with an existing id is re-recorded in its place. Returns a job.",
+                     properties: ["scene": Self.sceneSchema,
+                                  "position": ["type": "integer", "description": "1-based place for a new scene."]],
+                     required: ["scene"]) { [unowned self] arguments in
+                try refuseIfBusy()
+                let script = try SceneScript.parse(arguments["scene"] ?? .null)
+                return .json(try record(script, at: arguments["position"].flatMap(number).map(Int.init)))
             },
-            AuraTool("video_edit", StudioToolbox.editDescription,
-                     properties: ["operations": ["type": "array", "items": ["type": "object"]]],
-                     required: ["operations"]) { [unowned self] arguments in
+            AuraTool("get_script", "A scene's script.", properties: ["scene": sceneID], required: ["scene"]) { [unowned self] arguments in
+                guard let script = store.script(of: try find(arguments), in: id) else { return .failure("It has no script.") }
+                return .json(script)
+            },
+            AuraTool("reorder_scenes", "Put the scenes in this order.",
+                     properties: ["scenes": ["type": "array", "items": ["type": "string"]]], required: ["scenes"]) { [unowned self] arguments in
+                try refuseIfBusy()
+                try store.reorder((arguments["scenes"]?.array ?? []).compactMap(\.string), in: id)
+                onScenesChanged(nil)
+                return .text("Reordered.")
+            },
+            AuraTool("delete_scene", "Remove a scene and its videos.", properties: ["scene": sceneID], required: ["scene"]) { [unowned self] arguments in
+                try refuseIfBusy()
+                try store.delete(try find(arguments), in: id)
+                onScenesChanged(nil)
+                return .text("Deleted.")
+            },
+            AuraTool("video_timeline", "A scene's timeline: narration lines, zooms and captions, with ids and times.",
+                     properties: ["scene": sceneID], required: ["scene"]) { [unowned self] arguments in
+                .json(try await takes.editor(try recording(of: try find(arguments))).digest())
+            },
+            AuraTool("video_edit", Self.editDescription,
+                     properties: ["scene": sceneID, "operations": ["type": "array", "items": ["type": "object"]]],
+                     required: ["scene", "operations"]) { [unowned self] arguments in
+                try refuseIfBusy()
                 guard let operations = arguments["operations"]?.array, !operations.isEmpty else {
                     return .failure("operations must be a non-empty array.")
                 }
-                guard !jobs.isBusy else { return .failure("Something is still running; wait for it with job_status.") }
                 let json = String(decoding: try JSONEncoder().encode(operations), as: UTF8.self)
-                return .json(edit(try latestTake(), operations: json, count: operations.count))
+                return .json(try edit(try find(arguments), operations: json, count: operations.count))
             },
-            AuraTool("job_status", "Wait for a job: returns when it ends, or after wait_seconds (at most 40).",
-                     properties: ["job_id": ["type": "string"], "wait_seconds": ["type": "number"]], required: ["job_id"]) { [unowned self] arguments in
-                let id = arguments["job_id"]?.string ?? ""
-                guard let job = await jobs.wait(id, seconds: number(arguments["wait_seconds"]) ?? ToolJobs.longestWait) else {
-                    return .failure("There is no job \(id).")
-                }
-                return .json(job)
+            AuraTool("export_video", "Join every scene into the finished video. Returns a job.") { [unowned self] _ in
+                try refuseIfBusy()
+                return .json(job("Exporting the video") { [self] progress in
+                    let output = try await video.export { progress(.running, $0) }
+                    onExport(output)
+                    return "Exported \(output.lastPathComponent)."
+                })
             },
         ]
     }
 
-    private func latestTake() throws -> TakeEditor {
-        guard let take = project().latestTake,
-              let folder = SessionFolder.existingSessions().first(where: { $0.id == take }) else {
-            throw StoryboardError.invalid("There is no recording yet. Use record_video first.")
+    private struct SceneSummary: Encodable {
+        let scene: String
+        let number: Int
+        let name: String
+        let seconds: Double?
+        let narration: [String]
+
+        init(_ scene: VideoScene, narration: [String]) {
+            self.scene = scene.id
+            number = scene.order
+            name = scene.name
+            seconds = scene.take?.duration
+            self.narration = narration
         }
-        return TakeEditor(folder: folder)
     }
 
-    private func nextVideo() -> URL {
-        let folder = store.videos(project().id)
-        let count = (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.count { $0.hasSuffix(".mp4") } ?? 0
-        return folder.appendingPathComponent("video-\(count + 1).mp4")
+    private func find(_ arguments: JSONValue) throws -> VideoScene {
+        try find(arguments["scene"]?.string ?? "")
     }
 
-    private func record(_ spec: DemoSpec, title: String) -> ToolJobs.Snapshot {
-        jobs.start { [unowned self] progress in
+    private func find(_ scene: String) throws -> VideoScene {
+        let scenes = store.scenes(id)
+        guard let found = scenes.first(where: { $0.id == scene }) else {
+            throw StoryboardError.invalid("There is no scene \(scene). Scenes: \(scenes.map(\.id).joined(separator: ", ")).")
+        }
+        return found
+    }
+
+    private func recording(of scene: VideoScene) throws -> String {
+        guard let take = scene.take else { throw StoryboardError.invalid("\(scene.id) has not been recorded yet.") }
+        return take.session
+    }
+
+    private func record(_ script: SceneScript, at position: Int?) throws -> ToolJobs.Snapshot {
+        let spec = try script.spec(id: id, origins: project().visitedOrigins)
+        let existing = store.scenes(id)
+        let isNew = !existing.contains { $0.id == script.scene }
+        var scene = existing.first { $0.id == script.scene }
+            ?? VideoScene(id: script.scene, name: script.name, order: existing.count + 1)
+        scene.name = script.name
+        try store.save(scene, in: id)
+        if isNew, let position, position >= 1, position <= existing.count {
+            var ids = existing.map(\.id)
+            ids.insert(scene.id, at: position - 1)
+            try store.reorder(ids, in: id)
+            scene = try find(script.scene)
+        }
+        try store.saveScript(script, of: scene, in: id)
+        onScenesChanged(script.scene)
+
+        return job("Recording scene: \(script.name)") { [self] progress in
             // The take opens the same browser profile, which only one browser can hold.
             await explorer.close()
-            let id = project().id
+            var scene = try find(script.scene)
+            let file = scene.nextTakeFile
+            let output = store.folder(of: scene, in: id).appendingPathComponent(file)
             let video = try await producer.record(
-                spec, profile: store.browserProfile(id), narrationCache: store.narrationCache(id), output: nextVideo(),
+                spec, profile: store.browserProfile(id), narrationCache: store.narrationCache(id), output: output,
                 ask: { [weak self] in self?.request = $0 },
                 status: { [weak self] text in
-                    self?.activity = text
                     progress(self?.request == nil ? .running : .waiting_for_person, text)
                 }
             )
-            onProjectChange { $0.latestTake = video.take }
-            onVideo(video, title)
-            return "Recorded \(video.steps) steps. The video is in the chat: \(video.file.lastPathComponent)."
+            scene = try find(script.scene)
+            let duration = try await AVURLAsset(url: output).load(.duration).seconds
+            scene.add(SceneTake(session: video.take, file: file, duration: duration))
+            try store.save(scene, in: id)
+            onScenesChanged(scene.id)
+            return "Recorded scene \(scene.order) (\(scene.name)), \(Int(duration.rounded())) seconds."
         }
     }
 
-    private func edit(_ take: TakeEditor, operations: String, count: Int) -> ToolJobs.Snapshot {
-        jobs.start { [unowned self] progress in
+    private func edit(_ scene: VideoScene, operations: String, count: Int) throws -> ToolJobs.Snapshot {
+        let session = try recording(of: scene)
+        let sceneID = scene.id
+        let number = scene.order
+        return job("Editing scene: \(scene.name)") { [self] progress in
             progress(.running, "Applying the edits")
-            let problems = try await take.apply(operations, count: count)
-            progress(.running, "Rendering the video")
-            let output = nextVideo()
-            try await take.render(to: output)
-            onVideo(FinishedVideo(file: output, take: take.folder.id, steps: 0), "Edited video")
-            return (["Edited video added to the chat: \(output.lastPathComponent)."] + problems).joined(separator: " ")
+            let problems = try await takes.editor(session).apply(operations, count: count)
+            try await video.renderOutdated { progress(.running, $0) }
+            onScenesChanged(sceneID)
+            return (["Edited scene \(number)."] + problems).joined(separator: " ")
         }
     }
 
     static let editDescription = """
-    Edit the latest recording without re-recording, then render a new video. Returns a job. Times \
-    are seconds in the recording; take them and ids from video_timeline. Operations:
+    Edit a scene without re-recording it, then render it again. Returns a job. Times are seconds in \
+    that scene's recording; take them and ids from video_timeline. Operations:
     {"op":"set_narration","id":"<narration id>","t":<s>,"text":"<new words>"}
     {"op":"remove_narration","ids":["<narration id>"]}
     {"op":"set_zoom","start":<s>,"end":<s>,"rect":{"x":0-1,"y":0-1,"width":0.25-1,"height":0.25-1}} (width = height; add "id" to change one)
     {"op":"remove_zooms","ids":["<zoom id>"]}
     {"op":"set_cursor_style","visible":true,"scale":0.5-3,"ripple":true}
     {"op":"remove_range","start":<s>,"end":<s>}
-    Changing what happens on screen needs record_video with a changed storyboard.
+    Changing what happens on screen needs record_scene with a changed script.
     """
 
-    static let storyboardSchema: JSONValue = [
+    static let sceneSchema: JSONValue = [
         "type": "object",
-        "required": ["title", "start_url", "steps"],
+        "required": ["scene", "name", "start_url", "steps"],
         "properties": [
-            "title": ["type": "string"],
-            "start_url": ["type": "string"],
+            "scene": ["type": "string", "description": "Short lowercase id, e.g. sign_in."],
+            "name": ["type": "string"],
+            "start_url": ["type": "string", "description": "Each scene starts fresh at this address."],
             "intro": ["type": "string", "description": "Spoken before the first step."],
             "outro": ["type": "string", "description": "Spoken after the last step."],
             "steps": [

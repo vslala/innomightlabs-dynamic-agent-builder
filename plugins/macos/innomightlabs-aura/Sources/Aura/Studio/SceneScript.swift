@@ -9,10 +9,10 @@ enum StoryboardError: Error, LocalizedError, Equatable {
     }
 }
 
-/// The storyboard as an agent writes it: what happens on screen and what is said, in the order it
-/// happens. `spec` turns it into what the recorder replays. Pure.
-struct StoryboardDraft: Codable, Equatable {
-    struct Step: Codable, Equatable {
+/// One scene's script as an agent writes it: what happens on screen and what is said, in order.
+/// `spec` turns it into what the recorder replays. Pure.
+struct SceneScript: Codable, Equatable, Sendable {
+    struct Step: Codable, Equatable, Sendable {
         var action: String
         var target: LocatorCandidate?
         var url: URL?
@@ -27,41 +27,48 @@ struct StoryboardDraft: Codable, Equatable {
         var done_when: Expectation?
     }
 
-    var title: String
+    /// Stable, lowercase: names the scene's folder and is how tools refer to it.
+    var scene: String
+    var name: String
     var start_url: URL
     var intro: String?
     var outro: String?
     var steps: [Step]
 
     static let window = WindowSize(width: 1440, height: 900)
-    private static let fields: Set<String> = ["title", "start_url", "intro", "outro", "steps"]
+    private static let fields: Set<String> = ["scene", "name", "start_url", "intro", "outro", "steps"]
     private static let stepFields: Set<String> = [
         "action", "target", "url", "text", "key", "y", "seconds", "say", "zoom", "highlight", "expect_url", "done_when",
     ]
 
     /// Decodes strictly: a misspelt field is reported, not silently dropped.
-    static func parse(_ value: JSONValue) throws -> StoryboardDraft {
-        guard case .object(let object) = value else { throw StoryboardError.invalid("The storyboard must be an object.") }
+    static func parse(_ value: JSONValue) throws -> SceneScript {
+        guard case .object(let object) = value else { throw StoryboardError.invalid("The script must be an object.") }
         if let unknown = object.keys.first(where: { !fields.contains($0) }) {
-            throw StoryboardError.invalid("The storyboard has no field \(unknown).")
+            throw StoryboardError.invalid("A scene has no field \(unknown).")
         }
         for (index, step) in (object["steps"]?.array ?? []).enumerated() {
             if case .object(let step) = step, let unknown = step.keys.first(where: { !stepFields.contains($0) }) {
                 throw StoryboardError.invalid("Step \(index + 1) has no field \(unknown).")
             }
         }
+        let script: SceneScript
         do {
-            return try JSONDecoder().decode(StoryboardDraft.self, from: JSONEncoder().encode(value))
+            script = try JSONDecoder().decode(SceneScript.self, from: JSONEncoder().encode(value))
         } catch let error as DecodingError {
             throw StoryboardError.invalid(describe(error))
         }
+        guard script.scene.wholeMatch(of: /[a-z0-9_]{1,40}/) != nil else {
+            throw StoryboardError.invalid("scene must be a short lowercase id like sign_in (letters, digits, _).")
+        }
+        return script
     }
 
     func spec(id: UUID, origins: [String]) throws -> DemoSpec {
-        guard !steps.isEmpty else { throw StoryboardError.invalid("A storyboard needs at least one step.") }
+        guard !steps.isEmpty else { throw StoryboardError.invalid("A scene needs at least one step.") }
         let startOrigin = try DemoSpec.origin(of: start_url)
         let spec = DemoSpec(
-            id: id, title: title, startURL: start_url,
+            id: id, title: name, startURL: start_url,
             allowedOrigins: Array(Set(origins + [startOrigin])).sorted(),
             window: Self.window, intro: intro, outro: outro,
             steps: try steps.enumerated().map { try demoStep($0.element, number: $0.offset + 1) }
@@ -72,6 +79,37 @@ struct StoryboardDraft: Codable, Equatable {
             throw StoryboardError.invalid(error.localizedDescription)
         }
         return spec
+    }
+
+    /// The script as a person reads it: each action, with what is said over it.
+    func markdown(number: Int) -> String {
+        var lines = ["# Scene \(number): \(name)", "", "Starts at \(start_url.absoluteString)", ""]
+        if let intro { lines += ["> \(intro)", ""] }
+        for (index, step) in steps.enumerated() {
+            lines.append("\(index + 1). \(Self.describe(step))")
+            if let say = step.say { lines.append("   > \(say)") }
+        }
+        if let outro { lines += ["", "> \(outro)"] }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Everything said in this scene.
+    var narration: [String] {
+        ([intro] + steps.map(\.say) + [outro]).compactMap { $0 }
+    }
+
+    static func describe(_ step: Step) -> String {
+        let element = step.target.map { "“\($0.name ?? $0.text ?? $0.testId ?? $0.css ?? "")”" } ?? ""
+        return switch step.action {
+        case "click": "Click \(element)\(step.zoom == true ? " (zoom in)" : "")"
+        case "type": "Type “\(step.text ?? "")” into \(element)"
+        case "press": "Press \(step.key ?? "")"
+        case "scroll": "Scroll to \(Int(step.y ?? 0))"
+        case "wait": "Hold for \(step.seconds ?? 0) s"
+        case "goto": "Go to \(step.url?.absoluteString ?? "")"
+        case "sign_in": "Sign in (not filmed)"
+        default: step.action
+        }
     }
 
     private func demoStep(_ step: Step, number: Int) throws -> DemoStep {
@@ -96,13 +134,12 @@ struct StoryboardDraft: Codable, Equatable {
         default:
             throw StoryboardError.invalid("Step \(number): there is no action \(step.action).")
         }
-        let clicks = step.action == "click"
         return DemoStep(
             id: "s\(number)", action: action, intent: step.say ?? "\(step.action) step \(number)",
             expect: step.expect_url.map { Expectation(url: $0) },
             narration: step.say,
             zoom: step.zoom == true && target != nil ? .target : .none,
-            emphasis: clicks && step.highlight != false ? .ripple : .none
+            emphasis: step.action == "click" && step.highlight != false ? .ripple : .none
         )
     }
 
@@ -114,12 +151,12 @@ struct StoryboardDraft: Codable, Equatable {
         case .typeMismatch(_, let found), .valueNotFound(_, let found), .dataCorrupted(let found):
             context = found
         @unknown default:
-            return "The storyboard could not be read."
+            return "The script could not be read."
         }
         return "\(path(context.codingPath)): \(context.debugDescription)"
     }
 
     private static func path(_ keys: [CodingKey]) -> String {
-        keys.isEmpty ? "The storyboard" : keys.map { $0.intValue.map { "step \($0 + 1)" } ?? $0.stringValue }.joined(separator: " ")
+        keys.isEmpty ? "The script" : keys.map { $0.intValue.map { "step \($0 + 1)" } ?? $0.stringValue }.joined(separator: " ")
     }
 }

@@ -25,7 +25,7 @@ final class BrowserExplorer {
         if browser == nil {
             let created = try makeBrowser()
             _ = try await created.launch(BrowserLaunch(
-                profileDirectory: profile, startURL: url, window: StoryboardDraft.window,
+                profileDirectory: profile, startURL: url, window: SceneScript.window,
                 allowedOrigins: [origin], openWeb: true
             ))
             browser = created

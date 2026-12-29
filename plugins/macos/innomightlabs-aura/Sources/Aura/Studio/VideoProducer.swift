@@ -1,15 +1,18 @@
 import Combine
+import CoreGraphics
 import Foundation
 
 enum ProductionError: Error, LocalizedError {
     case take(String, step: Int?)
     case stopped
+    case screenLocked
 
     var errorDescription: String? {
         switch self {
         case .take(let reason, let step):
             step.map { "Step \($0) failed: \(reason) Look at the page, fix the step, and record again." } ?? reason
         case .stopped: "The recording was stopped."
+        case .screenLocked: "The Mac's screen is locked or asleep, so nothing can be filmed. Ask the person to unlock it, then record again."
         }
     }
 }
@@ -41,11 +44,16 @@ struct VideoProducer {
     let recorder: RecordingController
     let vault: any CredentialStoring
     var voice: @MainActor () throws -> NarrationVoice.Resolved = { try NarrationVoice.resolve() }
+    var isScreenLocked: @MainActor () -> Bool = {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
+            || CGDisplayIsAsleep(CGMainDisplayID()) != 0
+    }
 
     func record(
         _ spec: DemoSpec, profile: URL, narrationCache: URL, output: URL,
         ask: @escaping (PersonRequest?) -> Void, status: @escaping (String) -> Void
     ) async throws -> FinishedVideo {
+        guard !isScreenLocked() else { throw ProductionError.screenLocked }
         status("Preparing the narration")
         let narration = try await narration(for: spec, cache: narrationCache)
 
@@ -74,7 +82,10 @@ struct VideoProducer {
         guard replay.state == .finished, let folder = replay.sessionFolder else { throw ProductionError.stopped }
 
         status("Rendering the video")
-        try await TakeEditor(folder: folder).render(to: output)
+        let review = ReviewViewModel(folder: folder)
+        defer { review.close() }
+        await review.load()
+        try await TakeEditor.opened(review).render(to: output)
         return FinishedVideo(file: output, take: folder.id, steps: spec.steps.count)
     }
 

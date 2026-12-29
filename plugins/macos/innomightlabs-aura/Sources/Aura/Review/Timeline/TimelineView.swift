@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The timeline: five named lanes on one shared axis.
+/// The timeline: named lanes on one shared axis.
 ///
 /// Not a generic NLE. Aura recorded the session, so the lane set is fixed and named — Captions,
 /// Screen, Camera, Voice, System Audio — and there is no track-management surface because there
@@ -32,6 +32,7 @@ struct TimelineView: View {
     private var lanes: [TimelineLane] {
         TimelineLane.allCases.filter { lane in
             if lane == .captions { return viewModel.showsCaptions && !viewModel.projection.cues.isEmpty }
+            if lane == .speech { return !(viewModel.store?.document.narration.isEmpty ?? true) }
             if let audio = lane.audioLane {
                 return viewModel.timeline?.audio.contains { $0.lane == audio } ?? false
             }
@@ -134,6 +135,9 @@ struct TimelineView: View {
         switch lane {
         case .captions:
             CaptionLaneView(viewModel: viewModel, window: window, height: lane.height)
+
+        case .speech:
+            NarrationLaneView(viewModel: viewModel, window: window, width: width, height: lane.height)
 
         case .screen, .camera:
             FilmstripLaneView(
