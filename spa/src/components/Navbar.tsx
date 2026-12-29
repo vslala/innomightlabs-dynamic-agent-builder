@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ChevronDown, Menu, X } from 'lucide-react';
-import { useIsSignedIn } from '../hooks/useIsSignedIn';
+import { authService } from '../services/auth';
+import { useBrowserValue } from '../hooks/useBrowserValue';
 import { FEATURES } from '../routes/features';
 import logo from '../assets/brand/innomightlabs-logo.png';
 import styles from './Navbar.module.css';
@@ -14,7 +15,8 @@ export function Navbar() {
   const featureButton = useRef<HTMLButtonElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const location = useLocation();
-  const isAuthenticated = useIsSignedIn();
+  // undefined in the prerendered HTML, which can't know
+  const isAuthenticated = useBrowserValue<boolean | undefined>(() => authService.isAuthenticated(), undefined);
   const close = () => { setFeaturesOpen(false); setMobileOpen(false); };
 
   useEffect(() => {
@@ -60,7 +62,7 @@ export function Navbar() {
         <NavLink to="/downloads" className={navClass} onClick={close}>Downloads</NavLink>
         <NavLink to="/docs/quick-start" className={navClass} onClick={close}>Docs</NavLink>
         <NavLink to="/contact" className={navClass} onClick={close}>Contact</NavLink>
-        <Link to={isAuthenticated ? '/dashboard' : '/login'} className={styles.ctaLink} onClick={close}>{isAuthenticated ? 'Dashboard' : 'Try it free'}</Link>
+        <Link to={isAuthenticated ? '/dashboard' : '/login'} className={styles.ctaLink} data-session-unknown={isAuthenticated === undefined || undefined} onClick={close}>{isAuthenticated ? 'Dashboard' : 'Try it free'}</Link>
       </div>
     </div>
   </nav>;

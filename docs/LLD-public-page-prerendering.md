@@ -71,7 +71,7 @@ follows that module through Vite's manifest and links its CSS in the page's `<he
 | --- | --- |
 | A page's own file | React hydrates the HTML |
 | `index.html` reached through the 404 redirect (`/?redirect=/dashboard/...`) | A script in `<head>` hides the content before anything is drawn; once the address is restored, the script after the content empties it and React renders from scratch. Emptying alone isn't enough: on a slow load the landing page showed first |
-| Signed-in visitor | Pages are prerendered signed out; `useIsSignedIn` switches the navigation after hydration |
+| Signed-in visitor | Pages are prerendered signed out. A script in `<head>` hides the sign-up button when a token is stored, until the app knows whether it is still valid |
 | Light theme | A script in `<head>` sets the theme before anything is drawn |
 | Page opened part-way down (reload) | `ScrollToHash` no longer scrolls to the top for the address the app opened on |
 | Dev server and native build | Nothing is prerendered, so they render as before |
@@ -84,7 +84,18 @@ so they are visible to a reader that runs no scripts.
 ### Writing a public page
 
 A public page is rendered in Node: don't read `window`, `document` or storage while rendering (use an effect, or
-`useIsSignedIn`), and add the module to `publicPageModules.ts`. Both are checked by `yarn test`.
+`useBrowserValue`), and add the module to `publicPageModules.ts`.
+
+The HTML must be what the browser draws first, or React reports an error and draws the page again. It can't know the
+visitor's session, clock, time zone or query string:
+
+- Read the session or the clock through `useBrowserValue(read, prerendered)`. The footer's year is the build's until
+  the app runs.
+- Format dates with `timeZone: "UTC"`.
+- Make a form `inert` until the app runs. Otherwise the browser submits it itself, putting what was typed into the
+  address.
+
+`yarn test` checks that pages render, are listed, look the same in any time zone and have no usable form field.
 
 ## Rollout and compatibility
 
@@ -93,11 +104,11 @@ render, or whose stylesheet can't be found, fails the build instead of publishin
 
 ## Validation
 
-- `yarn test`: every indexable page renders in full and signed out, the module list, the injection and stylesheet
-  functions, and the inline scripts.
+- `yarn test`: every indexable page renders in full and signed out, the same in any time zone and with no usable form
+  field; the module list, the injection and stylesheet functions, and the inline scripts.
 - `yarn build`, then serve `dist/` the way GitHub Pages does and check in a real browser: each page has content without
-  JavaScript, hydrates with no errors signed out and signed in, in both themes; a dashboard deep link never shows the
-  landing page.
+  JavaScript, hydrates with no errors signed out and signed in, in both themes, in other time zones and with the clock in a
+  later year; a dashboard deep link never shows the landing page; with slow JavaScript nothing can be submitted.
 
 ## Related documentation
 

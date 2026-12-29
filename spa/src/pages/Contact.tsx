@@ -13,7 +13,8 @@ import {
   SelectValue,
   Textarea,
 } from '../components/ui';
-import { httpClient } from '../services/http';
+import { httpClient, HttpError } from '../services/http';
+import { useBrowserValue } from '../hooks/useBrowserValue';
 
 interface ContactFormData {
   type: string;
@@ -27,13 +28,20 @@ interface SubmissionResponse {
   message: string;
 }
 
-const CONTACT_TYPES = ['sales', 'support', 'feedback', 'bug-report', 'feature-request'];
+const CONTACT_TYPES: Record<string, string> = {
+  sales: 'Sales / Enterprise',
+  support: 'Support Question',
+  feedback: 'Product Feedback',
+  'bug-report': 'Bug Report',
+  'feature-request': 'Feature Request',
+};
 
 export function Contact() {
   // Links such as the Enterprise plan's "Contact Sales" preselect a type with ?type=.
   const [searchParams] = useSearchParams();
+  const ready = useBrowserValue(() => true, false);
   const requestedType = searchParams.get('type');
-  const initialType = requestedType && CONTACT_TYPES.includes(requestedType) ? requestedType : 'support';
+  const initialType = requestedType && Object.hasOwn(CONTACT_TYPES, requestedType) ? requestedType : 'support';
 
   const [formData, setFormData] = useState<ContactFormData>({
     type: initialType,
@@ -72,10 +80,9 @@ export function Contact() {
         email: '',
         description: '',
       });
-    } catch (error: any) {
-      const errorMessage =
-        error.response?.data?.detail ||
-        'Failed to submit. Please try again later.';
+    } catch (error) {
+      // The API says why: how long to wait before writing again, or where to email instead.
+      const errorMessage = error instanceof HttpError ? error.message : 'Failed to submit. Please try again later.';
       setSubmitStatus({
         type: 'error',
         message: errorMessage,
@@ -179,7 +186,8 @@ export function Contact() {
             padding: '40px',
             boxShadow: '0 20px 60px rgba(0, 0, 0, 0.3)',
           }}>
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            {/* The page is prerendered: used before the app runs, the form would submit itself into the address */}
+            <form inert={!ready} onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
               {/* Type Selection */}
               <div>
                 <label htmlFor="type" style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#e2e8f0', marginBottom: '8px' }}>
@@ -187,14 +195,15 @@ export function Contact() {
                 </label>
                 <Select value={formData.type} onValueChange={(value) => handleFieldChange('type', value)}>
                   <SelectTrigger style={{ background: 'rgba(15, 23, 42, 0.6)', borderColor: 'rgba(148, 163, 184, 0.2)', color: '#e2e8f0' }}>
-                    <SelectValue placeholder="Select a request type" />
+                    {/* Named here so the prerendered page shows it. Its HTML can't know about ?type= */}
+                    <SelectValue placeholder="Select a request type">
+                      {CONTACT_TYPES[ready ? formData.type : 'support']}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="sales">Sales / Enterprise</SelectItem>
-                    <SelectItem value="support">Support Question</SelectItem>
-                    <SelectItem value="feedback">Product Feedback</SelectItem>
-                    <SelectItem value="bug-report">Bug Report</SelectItem>
-                    <SelectItem value="feature-request">Feature Request</SelectItem>
+                    {Object.entries(CONTACT_TYPES).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>{label}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

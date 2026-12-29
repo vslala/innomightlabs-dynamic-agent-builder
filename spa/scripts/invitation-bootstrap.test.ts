@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { captureInvitationToken } from "../src/pages/invitations/continuation";
+import { AUTH_TOKEN_KEY } from "../src/platform/web/tokens";
 
 const documents = {
   index: readFileSync(new URL("../index.html", import.meta.url), "utf8"),
@@ -171,5 +172,21 @@ describe("actual HTML prerendered content", () => {
 
     expect(root.textContent).toBe(kept ? "Pricing" : "");
     expect(root.dataset.prerendered).toBe(kept ? "/pricing" : undefined);
+  });
+
+  it.each([
+    ["signed in", "session-jwt", "light", { hasToken: "", theme: "light" }],
+    ["signed out", null, null, {}],
+  ])("marks the document before anything is drawn: %s", (_case, token, theme, marked) => {
+    const dataset: Record<string, string> = {};
+    const stored: Record<string, string | null> = { [AUTH_TOKEN_KEY]: token, "innomightlabs.theme": theme };
+    const window = { location: { search: "" }, localStorage: { getItem: (key: string) => stored[key] ?? null } };
+    const script = [...documents.index.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+      .map((match) => match[1])
+      .find((source) => source.includes("dataset.hasToken"))!;
+
+    runInContext(script, createContext({ window, document: { documentElement: { dataset, style: {} } } }));
+
+    expect(dataset).toEqual(marked);
   });
 });

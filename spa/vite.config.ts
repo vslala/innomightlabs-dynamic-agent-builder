@@ -22,6 +22,8 @@ export default defineConfig(({ mode, isSsrBuild }) => {
       tailwindcss(),
       ...(isSsrBuild ? [] : [native ? nativeHtmlPlugin() : publicPagesPlugin(), mermaidRuntimePlugin()]),
     ],
+    // The footer's year in the prerendered pages; the browser shows its own.
+    define: { __BUILD_YEAR__: new Date().getFullYear() },
     // With custom domain (innomightlabs.com), base is '/'
     base: '/',
     // The manifest tells the prerender step which stylesheets each page needs.

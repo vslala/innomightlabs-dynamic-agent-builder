@@ -34,10 +34,12 @@
       })();
     </script>
     <!-- Before anything is drawn, since prerendered pages show before the app has started: the saved theme, and
-         whether this is the 404 redirect for a deep link, whose prerendered landing page must not show. -->
+         whether there is a token, so sign-up isn't offered to someone signed in, and whether this is the 404 redirect
+         for a deep link, whose prerendered landing page must not show. -->
     <script>
       try {
         if (window.location.search.indexOf('redirect=') !== -1) document.documentElement.dataset.redirected = '';
+        if (window.localStorage.getItem('auth_token')) document.documentElement.dataset.hasToken = '';
         if (window.localStorage.getItem('innomightlabs.theme') === 'light') {
           document.documentElement.dataset.theme = 'light';
           document.documentElement.style.colorScheme = 'light';

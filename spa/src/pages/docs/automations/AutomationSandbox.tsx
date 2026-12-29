@@ -9,6 +9,7 @@ import { useState } from "react";
 import { RotateCcw } from "lucide-react";
 
 import { AutomationWorkspace } from "../../dashboard/automations/AutomationWorkspace";
+import { useBrowserValue } from "../../../hooks/useBrowserValue";
 import type { TutorialStage } from "./tutorialFixtures";
 import { useSandboxAutomation } from "./useSandboxAutomation";
 import styles from "./AutomationSandbox.module.css";
@@ -25,6 +26,7 @@ export function AutomationSandbox({
 }) {
   // Remounting is the reset: every piece of sandbox state starts over.
   const [generation, setGeneration] = useState(0);
+  const ready = useBrowserValue(() => true, false);
 
   return (
     <figure className={styles.sandbox}>
@@ -36,7 +38,8 @@ export function AutomationSandbox({
           Reset
         </button>
       </div>
-      <div className={styles.frame} data-docs-embed>
+      {/* Prerendered: without the app, Enter in one of its fields would submit and reload the page */}
+      <div className={styles.frame} data-docs-embed inert={!ready}>
         <SandboxWorkspace key={generation} stage={stage} expand={expand} />
       </div>
       <figcaption className={styles.caption}>{caption}</figcaption>

@@ -7,6 +7,7 @@ This directory holds reusable React lifecycle/state logic; page-specific hooks c
 | File | Behavior |
 | --- | --- |
 | `useAppResume.ts` | Runs the latest handler when the tab or app returns to the foreground (`platform().lifecycle.onResume`) |
+| `useBrowserValue.ts` | A value the prerendered HTML can't know (session, clock, that the app is running): renders the given value while hydrating, then the browser's |
 | `useArtifactHtml.ts` | Gated authenticated text fetch; loading/loaded/failed discriminated state |
 | `useChatSettings.ts` | The composer's per-chat settings from the backend form: saves changes in a conversation (await `settled()` before sending), holds them for a new one until `saveTo` |
 | `useCanManageSettings.ts` | Settings-control visibility through SettingsAccessService |

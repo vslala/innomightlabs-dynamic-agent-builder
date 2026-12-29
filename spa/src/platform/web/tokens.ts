@@ -1,6 +1,7 @@
 import type { TokenStore } from "../types";
 
-const AUTH_TOKEN_KEY = "auth_token";
+/** index.html also looks for it, before the app has loaded. */
+export const AUTH_TOKEN_KEY = "auth_token";
 
 /**
  * The web keeps today's 7-day owner token in localStorage, read on every request so another tab's sign-in or

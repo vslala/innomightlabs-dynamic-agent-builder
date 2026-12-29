@@ -31,7 +31,7 @@ navbar and footer are not shown. Gate on it, not on `kind`.
   gate UI on capabilities (`commerce.canSellSubscriptions`, `push !== null`).
 - Don't read `auth_token` or `active_account_id` from storage, send the page to a sign-in URL, or call
   `window.open` outside this folder. `yarn design:audit` fails on these (Settings' OpenAI tab is the one
-  listed exception).
+  listed exception; `index.html` also checks that a token exists, before any module has loaded).
 - ESLint enforces the imports: callers use `src/platform` (index or types), never `platform/web` or
   `platform/native`; this folder imports nothing from pages, components, services or hooks; only `native/`
   may import `@capacitor/*`.

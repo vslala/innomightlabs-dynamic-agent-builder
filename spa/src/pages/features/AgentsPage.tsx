@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { StoryPage, StoryIcon, storyClasses } from '../../components/story/StoryPage';
 import styles from './AgentsPage.module.css';
 import { AGENTS, CREW, LAYERS, PEOPLE, SITE, buildAnswer, findAgents, type AgentFilter, type Layer } from './agentsDemo';
+import { useBrowserValue } from '../../hooks/useBrowserValue';
 
 const cx = storyClasses(styles);
 const color = (value: string) => ({ '--c': value } as CSSProperties);
@@ -89,6 +90,7 @@ function Anatomy({ reduced }: { reduced: boolean }) {
   </div></section>;
 }
 function Knowledge({ reduced }: { reduced: boolean }) {
+  const ready = useBrowserValue(() => true, false);
   const [url, setUrl] = useState('maplebakery.com');
   const [site, setSite] = useState('maplebakery.com');
   const [started, setStarted] = useState(false);
@@ -126,7 +128,7 @@ function Knowledge({ reduced }: { reduced: boolean }) {
       <button type="button" className={cx('btn ghost sm')} onClick={replay}>↻ Replay</button>
     </div>
     <div ref={frame}><WindowFrame title="Knowledge base">
-      <form className={cx('urlbar')} onSubmit={event => { event.preventDefault(); replay(); }}><input value={url} onChange={event => setUrl(event.target.value)} aria-label="Website address" /><button type="submit" className={cx('btn')}>Read it</button></form>
+      <form inert={!ready} className={cx('urlbar')} onSubmit={event => { event.preventDefault(); replay(); }}><input value={url} onChange={event => setUrl(event.target.value)} aria-label="Website address" /><button type="submit" className={cx('btn')}>Read it</button></form>
       <div className={cx('pages')} aria-label="Illustrative pages read">{SITE.slice(0, currentStep).reverse().map(path => <div key={`${run}-${path}`}><StoryIcon name="check" /><span>{site}{path}</span><small>read</small></div>)}</div>
       <div className={cx('bigs')}><div><b>{pages}</b><small>pages read</small></div><div><b>{pages * 11}</b><small>sections learned</small></div></div>
       <div className={cx('bar2')} role="progressbar" aria-label="Website reading progress" aria-valuenow={Math.round(currentStep / SITE.length * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${currentStep / SITE.length * 100}%` }} /></div>
