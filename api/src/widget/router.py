@@ -559,7 +559,6 @@ async def generate_text(
             actor_id=owner_email,
             # Only the public widget key stands behind this caller.
             actor_kind=ActorKind.VISITOR,
-            attachments=[],
         ),
     )
 
@@ -902,7 +901,6 @@ async def send_message(
                     actor_email=visitor.email,
                     actor_id=visitor.visitor_id,
                     actor_kind=ActorKind.GUEST if visitor.is_guest else ActorKind.VISITOR,
-                    attachments=[],  # Widget doesn't support file attachments; images go in `images`
                     images=images,
                 ),
             ):

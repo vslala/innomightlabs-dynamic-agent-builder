@@ -201,7 +201,6 @@ async def send_message(body: V1SendMessageRequest, target: Target):
             agent=target.caller.agent,
             conversation=conversation,
             user_message=body.content,
-            attachments=[],
             images=images,
             owner_email=owner_email,
             actor_email=owner_email,

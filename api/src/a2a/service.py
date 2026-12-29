@@ -254,7 +254,6 @@ class A2AInvocationService:
                     actor_email=owner_email,
                     actor_id=f"a2a:{api_key.key_id}",
                     actor_kind=ActorKind.A2A,
-                    attachments=[],
                 ),
             )
             self.conversation_repository.save(conversation)
@@ -316,7 +315,6 @@ class A2AInvocationService:
                     actor_email=owner_email,
                     actor_id=f"a2a:{api_key.key_id}",
                     actor_kind=ActorKind.A2A,
-                    attachments=[],
                 ),
             ):
                 events.append(event.model_dump(mode="json", exclude_none=True))

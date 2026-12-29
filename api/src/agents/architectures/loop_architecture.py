@@ -73,7 +73,6 @@ class LoopArchitecture(AgentArchitecture):
             created_by=state.actor_email,
             role="user",
             content=request.user_message,
-            attachments=request.attachments,
             image_attachments=request.images,
             references=request.references,
         )

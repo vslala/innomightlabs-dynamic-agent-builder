@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from src.consent.models import ConsentScope
-from src.messages.models import Attachment, ImageAttachment, MessageReference
+from src.messages.models import ImageAttachment, MessageReference
 from src.skills.models import ActorKind
 
 if TYPE_CHECKING:
@@ -27,7 +27,6 @@ class TurnRequest:
     actor_id: str
     #: Who they are to the agent, which decides the tools they get
     actor_kind: ActorKind
-    attachments: list[Attachment] = field(default_factory=list)
     #: Images sent with the message, already uploaded (read through `read_image`; see src/vision)
     images: list[ImageAttachment] = field(default_factory=list)
     #: What the message points at, already attached by their kinds (see src/messages/references.py)

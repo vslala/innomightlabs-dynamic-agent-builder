@@ -631,7 +631,6 @@ def test_agent_invocation_runs_as_agent_skill(test_client, auth_headers, dynamod
                     "owner_email": request.owner_email,
                     "actor_email": request.actor_email,
                     "actor_id": request.actor_id,
-                    "attachments": request.attachments,
                 }
             )
             return SimpleNamespace(
@@ -686,7 +685,6 @@ def test_agent_invocation_runs_as_agent_skill(test_client, auth_headers, dynamod
         "owner_email": TEST_USER_EMAIL,
         "actor_email": TEST_USER_EMAIL,
         "actor_id": TEST_USER_EMAIL,
-        "attachments": [],
         # Nobody sees the invoked agent's conversation, so it never asks; the calling agent asks for itself
         "consent_scope": ConsentScope.unattended(),
     }

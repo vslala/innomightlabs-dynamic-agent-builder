@@ -176,3 +176,16 @@ def test_deleting_the_conversation_deletes_its_uploads(test_client, auth_headers
 
     assert ImageUploadRepository().find(chat.conversation_id, image_id) is None
     assert s3.list_objects_v2(Bucket=settings.conversation_media_bucket, Prefix=s3_key)["KeyCount"] == 0
+
+
+def test_a_dashboard_still_sending_file_contents_is_told_rather_than_ignored(test_client, auth_headers, chat, monkeypatch) -> None:
+    monkeypatch.setattr("src.agents.router.start_turn", lambda **_: pytest.fail("a turn must not start"))
+
+    response = test_client.post(
+        f"/agents/{chat.agent_id}/{chat.conversation_id}/send-message",
+        json={"content": "read this", "attachments": [{"filename": "a.py", "content": "x = 1", "size": 5}]},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 422
+    assert "attach them again" in response.text

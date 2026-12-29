@@ -109,7 +109,7 @@ It scopes by `principal.account_id`.
 
 **Conversation strategy.** `FixedWindowStrategy(max_words)` keeps the newest user/assistant messages within a word
 budget, returns `[]` once `session_timeout_minutes` has elapsed since the last message (the agent can then use its
-recall tool), and renders attachments as `<attached_file>` blocks. Architectures own system prompts and memory;
+recall tool), and renders older messages' inline attachments as `<attached_file>` blocks. Architectures own system prompts and memory;
 strategies only select history.
 
 **Events.** `SSEEventType` is the wire vocabulary the SPA and widget consume. Adding a type means updating the SPA

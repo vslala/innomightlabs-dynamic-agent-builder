@@ -114,7 +114,6 @@ def decide_and_carry_on(
             agent=agent,
             conversation=conversation,
             user_message="",
-            attachments=[],
             owner_email=owner_email,
             actor_email=caller.email,
             actor_id=caller.email,

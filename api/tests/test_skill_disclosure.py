@@ -350,7 +350,6 @@ def test_turn_prompt_carries_the_schema_of_an_action_used_last_turn(registry, dy
                 actor_email=OWNER,
                 actor_id=OWNER,
                 actor_kind=ActorKind.OWNER,
-                attachments=[],
             ),
         ):
             pass

@@ -69,7 +69,8 @@ class DreamPlanner:
                 {
                     "role": message.role,
                     "content": message.content,
-                    "attachments": [attachment.filename for attachment in message.attachments],
+                    "attachments": [attachment.filename for attachment in message.attachments]
+                    + [reference.label for reference in message.references],
                     "images": "[image]" if message.images else "",
                     "canvases": "[canvas]" if message.canvases else "",
                 }

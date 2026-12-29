@@ -2,26 +2,12 @@
 Message models for the messages module.
 """
 
-import os
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, field_validator
-
-# Allowed file extensions for attachments
-ALLOWED_EXTENSIONS = {
-    ".txt", ".md", ".csv", ".json",
-    ".py", ".js", ".ts", ".tsx", ".jsx",
-    ".java", ".go", ".rs", ".rb", ".php",
-    ".html", ".css", ".xml", ".yaml", ".yml",
-    ".sh", ".sql", ".c", ".cpp", ".h",
-}
-
-MAX_FILE_SIZE = 100 * 1024  # 100KB per file
-MAX_TOTAL_SIZE = 250 * 1024  # 250KB total
-MAX_FILES = 5
+from pydantic import BaseModel, Field
 
 CHAT_SORT_KEY_PREFIX = "MESSAGE#"
 AUDIT_SORT_KEY_PREFIX = "AUDIT#"
@@ -47,26 +33,11 @@ class MessageKind(str, Enum):
 
 
 class Attachment(BaseModel):
-    """File attachment metadata and content."""
+    """A text file that messages once carried inline. Read only: files are now uploaded as documents."""
 
     filename: str
     content: str
     size: int  # Size in bytes
-
-    @field_validator("filename")
-    @classmethod
-    def validate_filename(cls, v: str) -> str:
-        ext = os.path.splitext(v)[1].lower()
-        if ext not in ALLOWED_EXTENSIONS:
-            raise ValueError(f"File type '{ext}' not allowed")
-        return v
-
-    @field_validator("size")
-    @classmethod
-    def validate_size(cls, v: int) -> int:
-        if v > MAX_FILE_SIZE:
-            raise ValueError(f"File exceeds {MAX_FILE_SIZE // 1024}KB limit")
-        return v
 
 
 class AttachmentResponse(BaseModel):

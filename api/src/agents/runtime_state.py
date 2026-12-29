@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.accounts.owner import Owner
 from src.consent.models import ConsentScope
-from src.messages.models import Attachment, MessageReference
+from src.messages.models import MessageReference
 from src.skills.models import ActorKind, AgentSkill, LoadedSkillRuntimeResponse
 from src.vision.models import ImageRef
 
@@ -31,7 +31,6 @@ class AgentTurnState:
 
     user_message: str
     user_message_id: str | None = None
-    attachments: list[Attachment] = field(default_factory=list)
     #: Public API secret key this turn runs under; token usage is also counted against it.
     api_key_id: str | None = None
     #: The conversation's standing context, rendered into every system prompt of the turn.
@@ -55,7 +54,6 @@ class AgentTurnState:
             agent_id=agent.agent_id,
             model_name=agent.agent_model or "",
             user_message=request.user_message,
-            attachments=request.attachments,
             api_key_id=request.api_key_id,
             conversation_context=conversation.context,
             account_id=agent.account_id,

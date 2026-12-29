@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field, ValidationError, field_validator
-from typing import Annotated, Any, cast
+from typing import Annotated, Any
 from dataclasses import dataclass
 import logging
 
@@ -51,7 +51,6 @@ from src.iam.dependencies import get_owner, get_principal
 from src.iam.principal import Principal
 from src.llm.events import SSEEvent, SSEEventType
 from src.llm.models import ModelCapability
-from src.messages.models import Attachment, MAX_FILES, MAX_TOTAL_SIZE
 from src.messages.references import ReferenceRequest, attach_references
 from src.settings.repository import ProviderSettingsRepository, get_provider_settings_repository
 from src.skills.models import ActorKind
@@ -80,7 +79,8 @@ class SendMessageRequest(BaseModel):
     """Request body for sending a message to an agent."""
 
     content: str
-    attachments: list[dict[str, Any]] | None = None
+    #: No longer taken. Declared so a dashboard from before is told, rather than having its files dropped
+    attachments: list[Any] | None = None
     #: Images uploaded to this conversation (`POST /conversations/{id}/images`) and sent with the message.
     image_ids: list[str] = Field(default_factory=list)
     #: What else the message points at, by kind: documents uploaded with `POST /conversations/{id}/documents`.
@@ -88,18 +88,9 @@ class SendMessageRequest(BaseModel):
 
     @field_validator("attachments")
     @classmethod
-    def validate_attachments(cls, v: list[dict[str, Any]] | None) -> list[Attachment]:
-        if v is None:
-            return []
-        if len(v) > MAX_FILES:
-            raise ValueError(f"Maximum {MAX_FILES} files allowed")
-
-        total_size = sum(att.get("size", 0) for att in v)
-        if total_size > MAX_TOTAL_SIZE:
-            raise ValueError(f"Total attachment size exceeds {MAX_TOTAL_SIZE // 1024}KB")
-
-        # Validate and convert each attachment
-        return [Attachment(**att) for att in v]
+    def refuse_inline_files(cls, v: list[Any] | None) -> None:
+        if v:
+            raise ValueError("Files are now uploaded before they are sent. Reload the page and attach them again.")
 
 
 class Agent2AgentSharingRequest(BaseModel):
@@ -559,7 +550,6 @@ async def send_message(
             agent=target.agent,
             conversation=target.conversation,
             user_message=body.content,
-            attachments=cast(list[Attachment], body.attachments or []),
             images=images,
             references=references,
             # The agent runs as its owner (their provider keys, skills and connections); the caller is

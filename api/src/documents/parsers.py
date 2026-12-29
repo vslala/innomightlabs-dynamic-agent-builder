@@ -16,11 +16,16 @@ import httpx
 from src.config.settings import settings
 from src.documents.models import DocumentReadError, ParsedDocument, ParsedPage, ParsedTable
 from src.documents.outline import outline_from_markdown
-from src.messages.models import ALLOWED_EXTENSIONS
 from src.web_pages.content import fragment_to_markdown
 
 HTML_EXTENSIONS = {".html", ".htm"}
-TEXT_EXTENSIONS = ALLOWED_EXTENSIONS - HTML_EXTENSIONS
+TEXT_EXTENSIONS = {
+    ".txt", ".md", ".csv", ".json",
+    ".py", ".js", ".ts", ".tsx", ".jsx",
+    ".java", ".go", ".rs", ".rb", ".php",
+    ".css", ".xml", ".yaml", ".yml",
+    ".sh", ".sql", ".c", ".cpp", ".h",
+}
 DOCLING_EXTENSIONS = {".pdf", ".docx", ".pptx", ".xlsx", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
 #: The files a web page links to that are documents, by the type the site serves them as.
 DOCUMENT_CONTENT_TYPES = {

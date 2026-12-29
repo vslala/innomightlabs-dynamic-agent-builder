@@ -35,7 +35,7 @@ src/messages/
 
 **Responses.** `Message.to_response()` is the plain mapping; `MessageResponseFactory.to_response` adds image URLs (`/conversations/{id}/messages/{message_id}/images/{image_id}`) and canvas URLs. Use the factory in routers so URLs are consistent. The S3 storage client is created lazily.
 
-**Attachments.** `ALLOWED_EXTENSIONS`, `MAX_FILE_SIZE`, `MAX_FILES`, `MAX_TOTAL_SIZE` and the validators in `models.py` are the single source for upload limits.
+**Attachments.** `Message.attachments` is text that older messages carried inline: still loaded and shown to the model, never written by a new message. Files are uploaded as conversation documents (`src/documents`) and sent as references.
 
 **In-memory repo.** Used where nothing should persist. `save` compacts when the estimated tokens exceed `context_token_limit`, replacing old messages with one summary built from `context_compaction.j2` (Jinja `StrictUndefined`, so a missing variable fails loudly).
 
