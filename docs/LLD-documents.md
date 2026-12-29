@@ -377,7 +377,9 @@ erDiagram
 
 `entity_type = "Document"`. Uploading a file whose `content_hash` matches a `ready` document of the same owner and
 filename returns that document instead of parsing again. A changed file under the same name replaces it: the KB
-follow-up re-indexes only changed chunks, as `PageIndex.write` does today.
+follow-up re-indexes only changed chunks, as `PageIndex.write` does today. A conversation
+document that went out with a message is the exception: it is never matched again, so a later upload is a new
+document and the message keeps what it was sent with.
 
 Settings (`config/settings.py`, plus the deploy script):
 

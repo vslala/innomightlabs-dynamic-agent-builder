@@ -77,6 +77,16 @@ Left as is:
 Still to do: deploy, then a manual pass in the dashboard (section 7), and `remove_core_skill_installs.py --apply` per
 environment after the deploy.
 
+**Every file is a document (2026-12-29).** The dashboard no longer sends a file's text with the message; only
+images stay their own kind. This gives one record of each file and lets the agent search it and query its tables.
+
+- `send-message` refuses `attachments`, so an old tab is told to reload instead of losing files. Messages that already
+  carry inline text still load and reach the model as `<attached_file>`.
+- A conversation document that was sent is never matched by a later upload, so a same-named file is a new document and
+  each message keeps what it was sent with. Knowledge bases still replace by name.
+- `krishna-mini` has the `DOCUMENT` family, triggered by an attached document. Its knowledge bases stay unreadable.
+- `.xls` is no longer accepted: no server parser reads it. The model has to support tool calls to read a file.
+
 ## 1. Context and problem
 
 ### 1.1 What images do today
@@ -147,7 +157,8 @@ Non-goals:
   and are expressed as a family. Moving them later is a separate change (8.4).
 - Document uploads in the widget and `/v1`. The message contract carries references for them when they get upload
   routes.
-- Ila (Vishwakarma), which offers only its builder tools, and `krishna_mini`, which offers none.
+- Ila (Vishwakarma), which offers only its builder tools. (`krishna-mini` now offers the document tools: see the
+  implementation notes.)
 
 ## 3. Design
 
