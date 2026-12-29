@@ -9,7 +9,9 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from src.agents.krishna_profiles import KRISHNA_PROFILES
 from src.agents.repository import AgentRepository
+from src.agents.tool_categories import ToolCategory
 from src.documents.models import Document, DocumentOwner, DocumentReadError, OwnerKind
 from src.documents.service import DocumentService, get_document_service
 from src.documents.tables import TableQuery
@@ -49,7 +51,9 @@ def _owner(arguments: OwnerArguments, context: dict[str, Any]) -> DocumentOwner:
     if kb_id:
         agent_id = str(context.get("agent_id") or "")
         agent = AgentRepository().find_in_account(account_id, agent_id)
-        if agent is None or not AgentKnowledgeBaseRepository().exists(agent_id, kb_id):
+        profile = KRISHNA_PROFILES.get(agent.agent_architecture) if agent else None
+        searches = profile is not None and ToolCategory.KNOWLEDGE in profile.tools
+        if agent is None or not searches or not AgentKnowledgeBaseRepository().exists(agent_id, kb_id):
             raise ValueError(f"Knowledge base {kb_id} isn't linked to this agent")
         readable = readable_by_agent(agent, [kb_id])
         if not readable:

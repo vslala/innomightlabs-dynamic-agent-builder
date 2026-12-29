@@ -2,7 +2,7 @@
 The Krishna agent architecture, behind both `krishna-mini` and `krishna-memgpt`.
 
 What an agent has switched on is its `KrishnaProfile`: core memory, knowledge bases, skills, MCP connections, images
-and documents, each with its tools. With everything off it is a plain conversation.
+and documents, each with its tools. With only documents on it is a plain conversation that can read its attachments.
 """
 
 import logging
@@ -120,6 +120,7 @@ class KrishnaArchitecture(LoopArchitecture):
                 has_memory_tools=False,
                 agent_persona=state.instructions,
                 conversation_context=state.conversation_context,
+                tool_sections=prompt_sections(families, state),
             )
         return TurnPlan(
             history=history,

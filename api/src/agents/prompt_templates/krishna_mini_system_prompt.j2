@@ -6,3 +6,6 @@
 </persona>
 
 {% include "shared/conversation_context.j2" %}
+{% for section in tool_sections | default([]) %}
+{{ section }}
+{% endfor %}

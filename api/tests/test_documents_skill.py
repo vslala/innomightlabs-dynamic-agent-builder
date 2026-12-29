@@ -127,6 +127,11 @@ async def test_a_linked_knowledge_bases_documents_are_readable(setting):
     listed = await actions.list_documents({"knowledge_base_id": kb.kb_id}, {}, context)
     assert [d["filename"] for d in listed["documents"]] == ["june.pdf"]
 
+    # krishna-mini reads what is attached to the chat, not the knowledge bases left linked to the agent
+    AgentRepository().save(agent.model_copy(update={"agent_architecture": "krishna-mini"}))
+    with pytest.raises(ValueError, match="isn't linked"):
+        await actions.list_documents({"knowledge_base_id": kb.kb_id}, {}, context)
+
 
 async def test_another_conversations_documents_arent_found(setting):
     service, agent, context = setting

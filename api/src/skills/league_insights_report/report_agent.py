@@ -48,7 +48,7 @@ async def generate_report_html_with_agent(
             owner_email=owner_of(agent).email,
             actor_email=actor_email,
             actor_id=actor_id,
-            # A krishna-mini report agent has no tools, so whoever asked, it can reach nothing.
+            # A krishna-mini report agent with no attached files has no tools, so whoever asked, it can reach nothing.
             actor_kind=ActorKind.VISITOR,
         ),
     )

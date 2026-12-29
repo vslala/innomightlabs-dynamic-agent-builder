@@ -20,9 +20,9 @@ class KrishnaProfile:
         return ToolCategory.NATIVE in self.tools
 
 
-#: Plain conversation. It has no tools, so whoever talks to it can reach nothing (the League report agent relies on
-#: that).
-KRISHNA_MINI = KrishnaProfile("krishna-mini", max_context_words=10_000)
+#: Plain conversation. Its only tools read the files attached to the chat, so whoever talks to it can reach nothing
+#: but what was attached there (the League report agent, which attaches nothing, relies on that).
+KRISHNA_MINI = KrishnaProfile("krishna-mini", max_context_words=10_000, tools=frozenset({ToolCategory.DOCUMENT}))
 
 KRISHNA_MEMGPT = KrishnaProfile(
     "krishna-memgpt",

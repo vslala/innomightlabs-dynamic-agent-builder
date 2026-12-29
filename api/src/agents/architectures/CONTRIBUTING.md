@@ -22,8 +22,8 @@ Changes should be made at the appropriate seam. This reduces merge conflicts and
 ### 4) A new architecture is a new way of running a turn
 Agents that differ only in what they can do share one. `krishna-mini` and `krishna-memgpt` are both
 `KrishnaArchitecture`; their feature flags are the `KrishnaProfile`s in `../krishna_profiles.py`. A tool category that
-is off is neither loaded nor offered, so it cannot run (`krishna-mini` has all of them off; keep it that way, the
-League report agent depends on it). Something that runs differently (research, say) subclasses `AgentArchitecture`, or
+is off is neither loaded nor offered, so it cannot run (`krishna-mini` has only the document tools, offered once a file is attached; keep it that
+way, the League report agent depends on reaching nothing). Something that runs differently (research, say) subclasses `AgentArchitecture`, or
 `LoopArchitecture` if it uses the same loop.
 
 ### 5) Not every architecture is selectable
