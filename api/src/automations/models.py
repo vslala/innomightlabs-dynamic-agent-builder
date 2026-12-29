@@ -55,6 +55,12 @@ class AutomationRunStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
+#: A run in one of these is over and won't change again
+TERMINAL_RUN_STATUSES = frozenset(
+    {AutomationRunStatus.SUCCEEDED, AutomationRunStatus.FAILED, AutomationRunStatus.CANCELLED}
+)
+
+
 class AutomationNodeRunStatus(str, Enum):
     PENDING = "pending"
     RUNNING = "running"

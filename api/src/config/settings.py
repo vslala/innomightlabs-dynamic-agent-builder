@@ -146,6 +146,9 @@ class Settings:
     document_reaper_interval_seconds: int = 5 * 60
     #: How often conversation uploads never sent with a message are looked for (they are removed after a day).
     unsent_document_sweep_interval_seconds: int = 60 * 60
+    #: How often runs past their account's retention are deleted, and the most one sweep deletes.
+    automation_run_retention_sweep_interval_seconds: int = 60 * 60
+    automation_run_retention_max_deletions_per_sweep: int = 500
     crawl_job_reaper_interval_seconds: int = 5 * 60
     #: A blueprint apply not saved for this long was interrupted; the reaper puts back what it did.
     blueprint_apply_stale_timeout_seconds: int = 15 * 60
@@ -645,6 +648,12 @@ class Settings:
             document_max_attempts=int(os.getenv("DOCUMENT_MAX_ATTEMPTS", "3")),
             document_reaper_interval_seconds=int(os.getenv("DOCUMENT_REAPER_INTERVAL_SECONDS", "300")),
             unsent_document_sweep_interval_seconds=int(os.getenv("UNSENT_DOCUMENT_SWEEP_INTERVAL_SECONDS", "3600")),
+            automation_run_retention_sweep_interval_seconds=int(
+                os.getenv("AUTOMATION_RUN_RETENTION_SWEEP_INTERVAL_SECONDS", "3600")
+            ),
+            automation_run_retention_max_deletions_per_sweep=int(
+                os.getenv("AUTOMATION_RUN_RETENTION_MAX_DELETIONS_PER_SWEEP", "500")
+            ),
             crawl_job_reaper_interval_seconds=int(
                 os.getenv("CRAWL_JOB_REAPER_INTERVAL_SECONDS", "300")
             ),

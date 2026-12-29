@@ -39,6 +39,13 @@ class Artifact(BaseModel):
     source: ArtifactSource = Field(default_factory=ArtifactSource)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+    def belongs_to_run(self, run_id: str, conversation_id: str | None) -> bool:
+        """Whether an automation run produced this. Not every skill records the run, but each records the
+        conversation the run happened in."""
+        if self.source.automation_run_id == run_id:
+            return True
+        return conversation_id is not None and self.source.conversation_id == conversation_id
+
     @property
     def pk(self) -> str:
         return member_partition(self.account_id, self.user_id)

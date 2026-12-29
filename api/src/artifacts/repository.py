@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import Any
+
 from boto3.dynamodb.conditions import Key
 
 from src.artifacts.models import Artifact
@@ -29,6 +32,19 @@ class ArtifactRepository:
 
     def delete(self, artifact: Artifact) -> None:
         self.table.delete_item(Key={"pk": artifact.pk, "sk": artifact.sk})
+
+    def iter_in(self, partition: str) -> Iterator[Artifact]:
+        """Every artifact in the partition, however many pages that takes."""
+        query: dict[str, Any] = {
+            "KeyConditionExpression": Key("pk").eq(partition) & Key("sk").begins_with("Artifact#")
+        }
+        while True:
+            response = self.table.query(**query)
+            for item in response.get("Items", []):
+                yield Artifact.from_dynamo_item(item)
+            if "LastEvaluatedKey" not in response:
+                return
+            query["ExclusiveStartKey"] = response["LastEvaluatedKey"]
 
     def list_in(self, partition: str, limit: int = 50) -> list[Artifact]:
         response = self.table.query(

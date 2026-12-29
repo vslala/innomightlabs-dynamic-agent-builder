@@ -45,8 +45,13 @@ def count_tool_calls(events: Events) -> int:
     return sum(1 for event in events if event.get("event_type") == SSEEventType.TOOL_CALL_START.value)
 
 
+def run_prefix(account_id: str, user_id: str, run_id: str) -> str:
+    """Everything logged for one run is under here."""
+    return f"{member_prefix(account_id, user_id)}/automation-runs/{run_id}/"
+
+
 def key_for(owner: Owner, run_id: str, result_id: str) -> str:
-    return f"{member_prefix(owner.account_id, owner.user_id)}/automation-runs/{run_id}/{result_id}.json"
+    return f"{run_prefix(owner.account_id, owner.user_id, run_id)}{result_id}.json"
 
 
 class StepEventLogStore:

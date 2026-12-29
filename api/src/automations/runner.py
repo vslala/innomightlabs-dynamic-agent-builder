@@ -23,6 +23,7 @@ from src.automations.models import (
     AutomationNodeType,
     AutomationRun,
     AutomationRunStatus,
+    TERMINAL_RUN_STATUSES,
     AutomationRunNodeResult,
     AutomationTrigger,
     AutomationTriggerType,
@@ -225,11 +226,7 @@ class AutomationRunner:
         run = self.automation_repo.find_run_by_id(run_id)
         if not run:
             raise AutomationValidationError("Run not found")
-        if run.status in {
-            AutomationRunStatus.SUCCEEDED,
-            AutomationRunStatus.FAILED,
-            AutomationRunStatus.CANCELLED,
-        }:
+        if run.status in TERMINAL_RUN_STATUSES:
             return run
 
         service = AutomationService(repo=self.automation_repo)

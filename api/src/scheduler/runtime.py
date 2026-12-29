@@ -34,6 +34,7 @@ WIDGET_GUEST_CLOSER_ID = "internal:widget-guest-session-closer"
 BLUEPRINT_APPLY_REAPER_ID = "internal:interrupted-blueprint-apply-reaper"
 LEAD_EVENT_DISPATCHER_ID = "internal:lead-event-dispatcher"
 DOCUMENT_REAPER_ID = "internal:stale-document-reaper"
+RUN_RETENTION_ID = "internal:automation-run-retention"
 UNSENT_DOCUMENT_SWEEP_ID = "internal:unsent-document-sweep"
 
 
@@ -71,6 +72,7 @@ class SchedulerRuntime:
             (self._dispatch_lead_events, settings.lead_event_dispatch_interval_seconds, LEAD_EVENT_DISPATCHER_ID),
             (self._requeue_stale_documents, settings.document_reaper_interval_seconds, DOCUMENT_REAPER_ID),
             (self._sweep_unsent_documents, settings.unsent_document_sweep_interval_seconds, UNSENT_DOCUMENT_SWEEP_ID),
+            (self._apply_run_retention, settings.automation_run_retention_sweep_interval_seconds, RUN_RETENTION_ID),
         ):
             self.scheduler.add_job(
                 reaper,
@@ -174,6 +176,17 @@ class SchedulerRuntime:
                 log.info("Removed %s document(s) uploaded to a conversation and never sent", removed)
         except Exception:
             log.exception("Failed to sweep unsent documents")
+
+    async def _apply_run_retention(self) -> None:
+        # Imported here: the automations package loads the agents
+        from src.automations.retention import RunRetentionSweep
+
+        try:
+            deleted = await asyncio.to_thread(lambda: RunRetentionSweep().sweep())
+            if deleted:
+                log.info("Deleted %s automation run(s) past their account's retention", deleted)
+        except Exception:
+            log.exception("Failed to apply automation run retention")
 
     async def _close_ended_guest_sessions(self) -> None:
         from src.widget.guest_closer import GuestSessionCloser

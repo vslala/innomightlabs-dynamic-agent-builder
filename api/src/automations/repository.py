@@ -3,6 +3,7 @@
 import base64
 import json
 import logging
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from typing import Any, Optional, Tuple
 
@@ -238,6 +239,43 @@ class AutomationRepository:
             else None
         )
         return runs, next_cursor, last_key is not None
+
+    def iter_runs_created_before(self, automation_id: str, cutoff: datetime) -> Iterator[AutomationRun]:
+        """The automation's runs created before the UTC `cutoff`, oldest first, without their `context` (which can
+        approach 400 KB). For deciding what to delete: saving one back would erase what wasn't read."""
+        query: dict[str, Any] = {
+            "KeyConditionExpression": Key("pk").eq(f"Automation#{automation_id}")
+            & Key("sk").between("Run#", f"Run#{cutoff.isoformat()}"),
+            "ProjectionExpression": (
+                "run_id, automation_id, conversation_id, #status, created_by, created_at, completed_at, "
+                "last_heartbeat_at, heartbeat_timeout_seconds"
+            ),
+            "ExpressionAttributeNames": {"#status": "status"},
+        }
+        while True:
+            response = self.table.query(**query)
+            for item in response.get("Items", []):
+                yield AutomationRun.from_dynamo_item(item)
+            if "LastEvaluatedKey" not in response:
+                return
+            query["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+
+    def delete_run(self, run: AutomationRun) -> None:
+        """The run's step results and lookup copy, then the run itself: while its item exists, the run is still
+        listed and can be deleted again."""
+        query: dict[str, Any] = {
+            "KeyConditionExpression": Key("pk").eq(run.lookup_pk),
+            "ProjectionExpression": "pk, sk",
+        }
+        with self.table.batch_writer() as batch:
+            while True:
+                response = self.table.query(**query)
+                for item in response.get("Items", []):
+                    batch.delete_item(Key={"pk": item["pk"], "sk": item["sk"]})
+                if "LastEvaluatedKey" not in response:
+                    break
+                query["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+        self.table.delete_item(Key={"pk": run.pk, "sk": run.sk})
 
     def find_run_by_id(self, run_id: str) -> Optional[AutomationRun]:
         """The run with this id. Callers check it belongs to the automation they authorized."""

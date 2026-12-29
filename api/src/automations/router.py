@@ -46,6 +46,13 @@ from src.automations.triggers.schemas import (
 )
 from src.automations.repository import AutomationRepository
 from src.automations.runner import AutomationRunner
+from src.automations.retention import (
+    RunRetentionRepository,
+    RunRetentionRequest,
+    RunRetentionResponse,
+    RunRetentionSettings,
+    build_run_retention_form,
+)
 from src.automations.run_state import AutomationRunStateService
 from src.automations.consent import StepChangedError, StepConsentState
 from src.automations.errors import AutomationNotFoundError, AutomationValidationError
@@ -59,6 +66,7 @@ from src.agents.repository import AgentRepository
 from src.form_models import Form, SelectOption
 from src.leads.service import LeadsService
 from src.scheduler.service import SchedulerValidationError
+from src.settings.access import settings_manager
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +87,10 @@ def get_automation_service(
     repo: Annotated[AutomationRepository, Depends(get_automation_repository)],
 ) -> AutomationService:
     return AutomationService(repo=repo)
+
+
+def get_run_retention_repository() -> RunRetentionRepository:
+    return RunRetentionRepository()
 
 
 def get_step_event_logs() -> StepEventLogStore:
@@ -124,6 +136,41 @@ async def list_automations(
 ) -> list[AutomationResponse]:
     """The caller's automations, those shared with them, and (for admins) everyone else's."""
     return [item.to_response(access) for item, access in visible_automations(principal, repo)]
+
+
+@router.get("/settings/run-retention", response_model=RunRetentionResponse)
+async def get_run_retention(
+    principal: Annotated[Principal, Depends(get_principal)],
+    repo: Annotated[RunRetentionRepository, Depends(get_run_retention_repository)],
+) -> RunRetentionResponse:
+    """How long the account keeps automation runs; any member may read it."""
+    return repo.find_in_account(principal.account_id).to_response()
+
+
+@router.get("/settings/run-retention/form", response_model=Form, response_model_exclude_none=True)
+async def get_run_retention_form(
+    principal: Annotated[Principal, Depends(get_principal)],
+    repo: Annotated[RunRetentionRepository, Depends(get_run_retention_repository)],
+) -> Form:
+    return build_run_retention_form(repo.find_in_account(principal.account_id))
+
+
+@router.put("/settings/run-retention", response_model=RunRetentionResponse)
+async def save_run_retention(
+    body: RunRetentionRequest,
+    principal: Annotated[Principal, Depends(settings_manager)],
+    repo: Annotated[RunRetentionRepository, Depends(get_run_retention_repository)],
+) -> RunRetentionResponse:
+    """Admins only: it decides what every member's automations keep."""
+    saved = repo.save(
+        RunRetentionSettings(
+            account_id=principal.account_id,
+            updated_by=principal.user_id,
+            enabled=body.enabled,
+            retention_days=body.retention_days,
+        )
+    )
+    return saved.to_response()
 
 
 @router.get("/{automation_id}", response_model=AutomationResponse)
