@@ -45,6 +45,7 @@ function browser(initial: string, storageFailure?: "access" | "write") {
   const document = {
     head: { appendChild: recordScript },
     createElement: () => ({ src: "", async: false }),
+    getElementById: () => null,
     getElementsByTagName: () => [{ parentNode: { insertBefore: recordScript } }],
   };
   const context = createContext({ window, document, history, URL, URLSearchParams });
@@ -143,5 +144,32 @@ describe("actual HTML invitation bootstrap", () => {
     expect(index.location.search).toBe("?view=all");
     expect(index.location.hash).toBe("#section");
     expect(index.external).toHaveLength(2);
+  });
+});
+
+describe("actual HTML prerendered content", () => {
+  it.each([
+    ["/pricing", true],
+    ["/pricing/", true],
+    ["/dashboard/agents", false],
+    ["/?redirect=%2Fdashboard%2Fagents", false],
+  ])("opened at %s keeps the pricing page: %s", (address, kept) => {
+    const url = new URL(address, "https://innomightlabs.com");
+    const root = { dataset: { prerendered: "/pricing" } as { prerendered?: string }, textContent: "Pricing" };
+    const location = { get pathname() { return url.pathname; }, search: url.search, hash: url.hash };
+    const history = {
+      replaceState: (_state: unknown, _unused: string, target: string) => { url.href = new URL(target, url).href; },
+    };
+    const script = [...documents.index.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+      .map((match) => match[1])
+      .filter((source) => source.includes("redirect') ||") || source.includes("dataset.prerendered"));
+    const context = createContext({
+      window: { location }, location, history, document: { getElementById: () => root }, URL, URLSearchParams,
+    });
+
+    script.forEach((source) => runInContext(source, context));
+
+    expect(root.textContent).toBe(kept ? "Pricing" : "");
+    expect(root.dataset.prerendered).toBe(kept ? "/pricing" : undefined);
   });
 });

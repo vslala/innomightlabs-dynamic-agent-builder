@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, type ComponentType, type ReactElement } from 'react';
+import { lazy, Suspense, useEffect, useRef, type ComponentType, type ReactElement } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AppLinkRouter } from './components/platform/AppLinkRouter';
@@ -8,34 +8,35 @@ import { RateLimitBanner } from './components/RateLimitBanner';
 import { SiteConcierge } from './components/SiteConcierge';
 import { LoadingState } from './components/ui';
 import { PUBLIC_PAGES, type PublicPath } from './routes/publicPages';
+import { PUBLIC_PAGE_MODULES } from './routes/publicPageModules';
 import { captureInvitationToken } from './pages/invitations/continuation';
 
 const basename = import.meta.env.BASE_URL;
 
-const LandingPage = lazyRoute(() => import('./pages/LandingPage'), 'LandingPage');
-const IlaPage = lazyRoute(() => import('./pages/features/IlaPage'), 'IlaPage');
-const AgentsPage = lazyRoute(() => import('./pages/features/AgentsPage'), 'AgentsPage');
-const LeadsPage = lazyRoute(() => import('./pages/features/LeadsPage'), 'LeadsPage');
-const AutomationsPage = lazyRoute(() => import('./pages/features/AutomationsPage'), 'AutomationsPage');
+const LandingPage = lazyRoute(PUBLIC_PAGE_MODULES['/'].load, 'LandingPage');
+const IlaPage = lazyRoute(PUBLIC_PAGE_MODULES['/features/ila'].load, 'IlaPage');
+const AgentsPage = lazyRoute(PUBLIC_PAGE_MODULES['/features/agents'].load, 'AgentsPage');
+const LeadsPage = lazyRoute(PUBLIC_PAGE_MODULES['/features/leads'].load, 'LeadsPage');
+const AutomationsPage = lazyRoute(PUBLIC_PAGE_MODULES['/features/automations'].load, 'AutomationsPage');
 const Login = lazyRoute(() => import('./pages/Login'), 'Login');
 const AcceptInvitationPage = lazyRoute(() => import('./pages/invitations/AcceptInvitationPage'), 'AcceptInvitationPage');
 const LoginSuccess = lazyRoute(() => import('./pages/LoginSuccess'), 'LoginSuccess');
-const Pricing = lazyRoute(() => import('./pages/Pricing'), 'Pricing');
+const Pricing = lazyRoute(PUBLIC_PAGE_MODULES['/pricing'].load, 'Pricing');
 const PaymentSuccess = lazyRoute(() => import('./pages/PaymentSuccess'), 'PaymentSuccess');
 const PaymentCancel = lazyRoute(() => import('./pages/PaymentCancel'), 'PaymentCancel');
-const QuickStart = lazyRoute(() => import('./pages/docs/QuickStart'), 'QuickStart');
-const AgentToAgent = lazyRoute(() => import('./pages/docs/AgentToAgent'), 'AgentToAgent');
-const PublicApi = lazyRoute(() => import('./pages/docs/PublicApi'), 'PublicApi');
-const Automations = lazyRoute(() => import('./pages/docs/Automations'), 'Automations');
-const WhatsNew = lazyRoute(() => import('./pages/whats-new/WhatsNew'), 'WhatsNew');
-const SitemapPage = lazyRoute(() => import('./pages/sitemap/SitemapPage'), 'SitemapPage');
-const FAQ = lazyRoute(() => import('./pages/docs/FAQ'), 'FAQ');
-const Terms = lazyRoute(() => import('./pages/legal/Terms'), 'Terms');
-const PricingPolicy = lazyRoute(() => import('./pages/legal/PricingPolicy'), 'PricingPolicy');
-const Privacy = lazyRoute(() => import('./pages/legal/Privacy'), 'Privacy');
-const Contact = lazyRoute(() => import('./pages/Contact'), 'Contact');
-const DownloadsPage = lazyRoute(() => import('./pages/DownloadsPage'), 'DownloadsPage');
-const PluginDetailsPage = lazyRoute(() => import('./pages/PluginDetailsPage'), 'PluginDetailsPage');
+const QuickStart = lazyRoute(PUBLIC_PAGE_MODULES['/docs/quick-start'].load, 'QuickStart');
+const AgentToAgent = lazyRoute(PUBLIC_PAGE_MODULES['/docs/agent-to-agent'].load, 'AgentToAgent');
+const PublicApi = lazyRoute(PUBLIC_PAGE_MODULES['/docs/public-api'].load, 'PublicApi');
+const Automations = lazyRoute(PUBLIC_PAGE_MODULES['/docs/automations'].load, 'Automations');
+const WhatsNew = lazyRoute(PUBLIC_PAGE_MODULES['/whats-new'].load, 'WhatsNew');
+const SitemapPage = lazyRoute(PUBLIC_PAGE_MODULES['/sitemap'].load, 'SitemapPage');
+const FAQ = lazyRoute(PUBLIC_PAGE_MODULES['/docs/faq'].load, 'FAQ');
+const Terms = lazyRoute(PUBLIC_PAGE_MODULES['/legal/terms'].load, 'Terms');
+const PricingPolicy = lazyRoute(PUBLIC_PAGE_MODULES['/legal/pricing'].load, 'PricingPolicy');
+const Privacy = lazyRoute(PUBLIC_PAGE_MODULES['/legal/privacy'].load, 'Privacy');
+const Contact = lazyRoute(PUBLIC_PAGE_MODULES['/contact'].load, 'Contact');
+const DownloadsPage = lazyRoute(PUBLIC_PAGE_MODULES['/downloads'].load, 'DownloadsPage');
+const PluginDetailsPage = lazyRoute(PUBLIC_PAGE_MODULES['/downloads/plugins/wordpress-ai-search'].load, 'PluginDetailsPage');
 const Overview = lazyRoute(() => import('./pages/dashboard/Overview'), 'Overview');
 const AgentsList = lazyRoute(() => import('./pages/dashboard/AgentsList'), 'AgentsList');
 const AgentCreate = lazyRoute(() => import('./pages/dashboard/AgentCreate'), 'AgentCreate');
@@ -92,10 +93,12 @@ function lazyRoute<T extends Record<string, ComponentType>>(
 
 function ScrollToHash() {
   const location = useLocation();
+  const openedAt = useRef(location);
 
   useEffect(() => {
     if (!location.hash) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      // The browser places the address the app opened on: a reload of a prerendered page keeps its scroll position.
+      if (location !== openedAt.current) window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     const id = location.hash.replace('#', '');
@@ -148,13 +151,13 @@ function PublicSiteConcierge() {
   return location.pathname.replace(/\/$/, '') === '/invitations/accept' ? null : <SiteConcierge />;
 }
 
-function App() {
-  // Strip link secrets before lazy routes or external site widgets can render.
-  if (window.location.pathname.replace(/\/$/, '').endsWith('/invitations/accept')) {
-    captureInvitationToken(window.location, window.history, () => window.sessionStorage);
-  }
+/**
+ * Everything inside the router. The browser wraps it in a BrowserRouter and the prerender step
+ * (entry-prerender.tsx) in a StaticRouter, so both draw the same tree.
+ */
+export function AppContent() {
   return (
-    <BrowserRouter basename={basename}>
+    <>
       <ScrollToHash />
       {platform().publicSite && <PublicSiteConcierge />}
       <AppLinkRouter />
@@ -230,6 +233,18 @@ function App() {
           </Route>
         </Routes>
       </Suspense>
+    </>
+  );
+}
+
+function App() {
+  // Strip link secrets before lazy routes or external site widgets can render.
+  if (window.location.pathname.replace(/\/$/, '').endsWith('/invitations/accept')) {
+    captureInvitationToken(window.location, window.history, () => window.sessionStorage);
+  }
+  return (
+    <BrowserRouter basename={basename}>
+      <AppContent />
     </BrowserRouter>
   );
 }

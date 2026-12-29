@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ChevronDown, Menu, X } from 'lucide-react';
-import { authService } from '../services/auth';
+import { useIsSignedIn } from '../hooks/useIsSignedIn';
 import { FEATURES } from '../routes/features';
 import logo from '../assets/brand/innomightlabs-logo.png';
 import styles from './Navbar.module.css';
@@ -14,7 +14,7 @@ export function Navbar() {
   const featureButton = useRef<HTMLButtonElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const location = useLocation();
-  const isAuthenticated = authService.isAuthenticated();
+  const isAuthenticated = useIsSignedIn();
   const close = () => { setFeaturesOpen(false); setMobileOpen(false); };
 
   useEffect(() => {
@@ -51,9 +51,10 @@ export function Navbar() {
           <button ref={featureButton} type="button" className={`${styles.link} ${location.pathname.startsWith('/features/') ? styles.active : ''}`} aria-expanded={featuresOpen} aria-controls="feature-navigation" onClick={() => setFeaturesOpen(open => !open)}>
             Features <ChevronDown size={14} className={featuresOpen ? styles.chevronOpen : ''} />
           </button>
-          {featuresOpen && <div id="feature-navigation" className={styles.dropdown}>
+          {/* Always in the page, so the prerendered HTML links to the feature pages */}
+          <div id="feature-navigation" className={styles.dropdown} hidden={!featuresOpen}>
             {FEATURES.map(feature => <NavLink key={feature.path} to={feature.path} className={navClass} onClick={close}><span>{feature.title}<small>{feature.description}</small></span></NavLink>)}
-          </div>}
+          </div>
         </div>
         {platform().commerce.canSellSubscriptions && <NavLink to="/pricing" className={navClass} onClick={close}>Pricing</NavLink>}
         <NavLink to="/downloads" className={navClass} onClick={close}>Downloads</NavLink>

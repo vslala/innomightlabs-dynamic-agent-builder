@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --mode dev",
     "debug": "vite --mode debug",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/prerender.mjs",
     "build:native": "tsc -b && vite build --mode native",
     "cap:sync": "yarn build:native && cap sync",
     "design:audit": "node scripts/design-audit.mjs",

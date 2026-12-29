@@ -33,6 +33,18 @@
         }
       })();
     </script>
+    <!-- Before anything is drawn, since prerendered pages show before the app has started: the saved theme, and
+         whether this is the 404 redirect for a deep link, whose prerendered landing page must not show. -->
+    <script>
+      try {
+        if (window.location.search.indexOf('redirect=') !== -1) document.documentElement.dataset.redirected = '';
+        if (window.localStorage.getItem('innomightlabs.theme') === 'light') {
+          document.documentElement.dataset.theme = 'light';
+          document.documentElement.style.colorScheme = 'light';
+        }
+      } catch (_) {}
+    </script>
+    <style>html[data-redirected] #root[data-prerendered] { display: none; }</style>
     <link rel="icon" type="image/png" href="/favicon.png" />
     <!-- Installable site: name, icons and colours for "Add to Home Screen". No service worker on purpose. -->
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -109,6 +121,17 @@
           // Replace the URL without the redirect parameter
           history.replaceState(null, '', newUrl);
         }
+      })();
+    </script>
+    <!-- A prerendered page keeps its content only at its own address. index.html also answers the 404 redirect for
+         deep links (/dashboard/...): the app then draws that page in place of the landing page. -->
+    <script>
+      (function () {
+        var root = document.getElementById('root');
+        if (!root || !root.dataset.prerendered) return;
+        if (root.dataset.prerendered === window.location.pathname.replace(/(.)\/$/, '$1')) return;
+        root.textContent = '';
+        delete root.dataset.prerendered;
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

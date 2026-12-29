@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, hydrateRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { applyTheme, getStoredTheme } from './lib/theme'
@@ -17,9 +17,13 @@ applyTheme(getStoredTheme());
 
 // Tokens, storage and links come from the platform, so it is ready before anything renders.
 void initPlatform().then(() => {
-  createRoot(document.getElementById('root')!).render(
+  const root = document.getElementById('root')!
+  const app = (
     <StrictMode>
       <App />
-    </StrictMode>,
+    </StrictMode>
   )
+  // The build prerenders the public pages. index.html's own script empties one served for another address.
+  if (root.dataset.prerendered) hydrateRoot(root, app)
+  else createRoot(root).render(app)
 })

@@ -34,7 +34,8 @@
 .chipbtn:hover { border-color: var(--gradient-start); color: var(--gradient-start); }
 .chipbtn.on { background: rgba(87,157,255,.16); border-color: var(--gradient-start); color: var(--gradient-start); }
 
-.rv { opacity: 0; transform: translateY(24px); transition: opacity .7s, transform .7s; }
+/* Hidden until scrolled to, only where a script can reveal it: the prerendered page is read without one too. */
+@media (scripting: enabled) { .rv { opacity: 0; transform: translateY(24px); transition: opacity .7s, transform .7s; } }
 .rv.in { opacity: 1; transform: none; }
 
 :where(.story) section { padding: 64px 0; position: relative; }
