@@ -165,6 +165,27 @@ clip placed by the edit (`NarrationLine`). It edits as a recorded voice does.
   opened. A line that holds the picture has its words fitted into its room, so cuts there are approximate.
 - **Remove silences** cuts the gaps between lines, and quiet on the microphone, taking the picture with it.
 
+### Sound
+
+Besides the voice, a video carries what a page plays and effects placed on it.
+
+- **Page sound.** A scene with `sound: true` lets the hidden browser play (without `--mute-audio`), keeps a silent
+  stream open so it has an audio process from the start, and takes only that process tree with a Core Audio process
+  tap (`ProcessAudioTap`), muted at the speakers. The take records it as the system-audio track
+  (`BrowserSoundSource`), ducking under narration. Written pages start sounds on the `aura:play` event, fired as
+  filming starts. macOS asks once for permission to record audio (`NSAudioCaptureUsageDescription`).
+- **Sync.** Filmed frames reach Aura a little after the browser draws them. Each carries its draw time; the median
+  lateness moves the captured sound (and drawing sounds) later to match. Measured within 40 ms.
+- **Effects** (`SoundEffect`) are on the edit like narration lines, each with its own copy in the recording's
+  `effects/`, on an **Effects** track: added from the **Add Sound** menu, dragged or dropped from Finder, set and
+  removed by hand or by the agent (`set_effect`, `remove_effects`).
+- **Library** (`SoundLibrary`). Aura's sounds are synthesized (`SoundSynth`), so videos carry no licence. The
+  person's files live in `Movies/Aura/Sounds`, shared by every project; attaching audio to a project adds it.
+- **Mixing** (`VolumeEnvelope`, pure). Lanes keep their level keyframes; **volume ranges** lower, mute or fade a
+  stretch with short ramps, and **ducking** lowers a lane while anyone speaks, from narration and the recorded
+  voice's words. Effects duck unless turned off; page sound ducks on agent takes.
+- **Drawing sounds** (`drawing_sounds`) place pen and pop effects as parts are drawn, so each can be edited.
+
 ### Browser demo, sign-in and narration (built 2026-12-25)
 
 The Phase 9 recorder is merged. Departures from the design below:

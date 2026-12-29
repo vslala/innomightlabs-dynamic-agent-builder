@@ -99,6 +99,10 @@ protocol CaptureSource: AnyObject, Sendable {
     /// upstream of their writers. Read once, at retirement, purely for diagnostics: logging
     /// per drop would itself be a performance problem under the load that causes drops.
     var droppedFrameCount: Int { get }
+
+    /// How much later than the clock what it records belongs, read once it has stopped. Its
+    /// tracks are placed that much later.
+    var startDelay: TimeInterval { get }
 }
 
 /// A non-fatal report from a capture source. `at` is the host time of the buffer that
@@ -120,6 +124,7 @@ extension CaptureSource {
     func setMuted(_ muted: Bool) {}
     var latestVideoFrame: CVPixelBuffer? { nil }
     var droppedFrameCount: Int { 0 }
+    var startDelay: TimeInterval { 0 }
 }
 
 /// Everything needed to create one `TrackWriter`, as a value — so a source declares its tracks

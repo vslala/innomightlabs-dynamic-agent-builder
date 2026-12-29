@@ -22,6 +22,11 @@ final class BrowserFrameSource: CaptureSource, @unchecked Sendable {
     private(set) var writers: [TrackKind: TrackWriter] = [:]
     var onFailure: (@Sendable (Error) -> Void)?
     var latestVideoFrame: CVPixelBuffer? { queue.sync { latest } }
+    /// How long after the browser draws a frame it is written, typically. Whatever else is recorded
+    /// with the picture is this much ahead of it.
+    var pictureDelay: TimeInterval {
+        queue.sync { delays.isEmpty ? 0 : delays.sorted()[delays.count / 2] }
+    }
 
     private let frames: BrowserFrames
     private let queue = DispatchQueue(label: "com.innomightlabs.aura.browserframes", qos: .userInteractive)
@@ -29,6 +34,7 @@ final class BrowserFrameSource: CaptureSource, @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var latest: CVPixelBuffer?
     private var decoder: JPEGDecoder?
+    private var delays: [TimeInterval] = []
 
     init(frames: BrowserFrames) {
         self.frames = frames
@@ -81,23 +87,28 @@ final class BrowserFrameSource: CaptureSource, @unchecked Sendable {
     }
 
     private func tick() {
-        takeNewest()
+        if let drawn = takeNewest(), delays.count < 600 {
+            delays.append(max(0, min(1, Date().timeIntervalSince1970 - drawn)))
+        }
         guard timer != nil, let latest, let sample = Self.sample(latest, at: CMClockGetTime(CMClockGetHostTimeClock()))
         else { return }
         writers[.screen]?.append(sample)
     }
 
     /// Decodes the newest frame waiting, and drops the ones it replaces.
-    private func takeNewest() {
+    /// - Returns: when the browser drew it, in seconds since 1970, if one was waiting.
+    @discardableResult
+    private func takeNewest() -> TimeInterval? {
         let files = ((try? FileManager.default.contentsOfDirectory(atPath: frames.directory.path)) ?? [])
             .filter { $0.hasSuffix(".jpg") }
             .sorted()
-        guard let newest = files.last else { return }
+        guard let newest = files.last else { return nil }
         if let data = try? Data(contentsOf: frames.directory.appendingPathComponent(newest)) {
             if decoder == nil { decoder = JPEGDecoder() }
             if let picture = decoder?.decode(data) { latest = picture }
         }
         for file in files { try? FileManager.default.removeItem(at: frames.directory.appendingPathComponent(file)) }
+        return newest.dropLast(".jpg".count).split(separator: "-").last.flatMap { Double($0) }.map { $0 / 1000 }
     }
 
     private static func sample(_ picture: CVPixelBuffer, at time: CMTime) -> CMSampleBuffer? {

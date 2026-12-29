@@ -439,10 +439,20 @@ final class RecordingController: ObservableObject, BrowserTakeRecording {
         for source in retiring { await source.stop() }
 
         let writers = retiring.flatMap { source in source.writers.map { ($0.key, $0.value) } }
-        logTrackStartOffsets(of: writers)
+        let delays = retiring.filter { $0.startDelay > 0 }
+        logTrackStartOffsets(of: writers, delays: Dictionary(
+            delays.flatMap { source in source.kinds.map { ($0, source.startDelay) } }, uniquingKeysWith: max))
+        if let delay = delays.first?.startDelay { record(pictureDelay: delay) }
         logDroppedFrames(sources: retiring, writers: writers)
         await finish(writers.map(\.1))
         return writers.compactMap { $0.1.failureReason }
+    }
+
+    /// Kept with the recording, for what was placed by the clock rather than recorded.
+    private func record(pictureDelay: TimeInterval) {
+        guard let folder = currentSessionFolder, var manifest = RecordingManifest.load(from: folder.manifestURL) else { return }
+        manifest.pictureDelay = pictureDelay
+        try? manifest.write(to: folder.manifestURL)
     }
 
     /// One diagnostic event per kind that dropped anything, logged once here rather than per
@@ -523,10 +533,10 @@ final class RecordingController: ObservableObject, BrowserTakeRecording {
     /// the *live* source list — a writer retired mid-session is already gone from it by the
     /// time this runs, and a segment logged with no offset plays from zero, which for audio
     /// means early by the entire time it was not recording.
-    private func logTrackStartOffsets(of writers: [(TrackKind, TrackWriter)]) {
+    private func logTrackStartOffsets(of writers: [(TrackKind, TrackWriter)], delays: [TrackKind: TimeInterval] = [:]) {
         for (kind, writer) in writers {
             guard let firstSample = writer.firstAppendedHostTime else { continue }
-            let offset = max(0, CMTimeGetSeconds(firstSample - sessionStartTime))
+            let offset = max(0, CMTimeGetSeconds(firstSample - sessionStartTime)) + (delays[kind] ?? 0)
             sessionManager?.logEvent(RecordingEvent(
                 ts: offset,
                 type: .trackStart,

@@ -301,14 +301,29 @@ export class BrowserHost {
     // the screen is. Both the flag and the context need it for the screencast to be that size.
     this.scale = c.scale ?? null; this.window = c.window; this.pagesDir = c.pagesDir ?? null;
     const hidden = this.scale !== null;
+    // A take that records sound lets the browser play it, without waiting for a click; Aura takes
+    // the browser's audio itself, so it never reaches the speakers.
+    const sound = c.sound === true;
     this.context = await chromium.launchPersistentContext(c.profileDir, {
       executablePath: c.executablePath, headless: hidden, serviceWorkers: 'block',
       viewport: { width: c.window.width, height: c.window.height },
       ...(hidden ? { deviceScaleFactor: this.scale } : {}),
       // A dedicated profile can retain an unclean-exit marker after cancellation or a crash, and
       // Chrome's restore bubble would cover the page.
-      args: ['--hide-crash-restore-bubble', ...(hidden ? [`--force-device-scale-factor=${this.scale}`] : [])],
-      ignoreDefaultArgs: ['--enable-automation'], timeout: 30000,
+      args: ['--hide-crash-restore-bubble', ...(hidden ? [`--force-device-scale-factor=${this.scale}`] : []),
+        ...(sound ? ['--autoplay-policy=no-user-gesture-required'] : [])],
+      ignoreDefaultArgs: ['--enable-automation', ...(sound ? ['--mute-audio'] : [])], timeout: 30000,
+    });
+    // A silent, always-running output, so there is an audio stream to capture before the page makes
+    // its first sound.
+    if (sound) await this.context.addInitScript(() => {
+      const context = new AudioContext();
+      const silence = context.createGain();
+      silence.gain.value = 0;
+      const source = context.createOscillator();
+      source.connect(silence).connect(context.destination);
+      source.start();
+      void context.resume();
     });
     this.context.setDefaultTimeout(10000);
     this.context.setDefaultNavigationTimeout(20000);
@@ -419,7 +434,11 @@ export class BrowserHost {
   }
   async play() {
     await this.guard({ allowBlank: true });
-    if (isPage(this.page.url())) await this.page.evaluate(() => document.getAnimations().forEach(a => a.play()));
+    // A page Aura wrote starts its sounds on this, together with its animations.
+    if (isPage(this.page.url())) await this.page.evaluate(() => {
+      document.getAnimations().forEach(a => a.play());
+      window.dispatchEvent(new Event('aura:play'));
+    });
     return {};
   }
   safeURL(raw) {
@@ -668,9 +687,10 @@ export class BrowserHost {
     await this.hold();
     let count = 0;
     await this.watch({ format: 'jpeg', quality: 92, maxWidth: Math.round(this.window.width * this.scale),
-      maxHeight: Math.round(this.window.height * this.scale) }, data => {
+      maxHeight: Math.round(this.window.height * this.scale) }, (data, drawn) => {
       try {
-        const name = join(dir, String(++count).padStart(8, '0'));
+        // The name carries when the browser drew the frame, so Aura can tell how late it arrives.
+        const name = join(dir, `${String(++count).padStart(8, '0')}-${Math.round((drawn ?? Date.now() / 1000) * 1000)}`);
         writeFileSync(`${name}.tmp`, data);
         renameSync(`${name}.tmp`, `${name}.jpg`);
       } catch { /* The recording ended and took the folder with it. */ }
@@ -684,7 +704,7 @@ export class BrowserHost {
     else {
       this.screencast = await this.context.newCDPSession(this.page);
       this.screencast.on('Page.screencastFrame', frame => {
-        this.onFrame?.(Buffer.from(frame.data, 'base64'));
+        this.onFrame?.(Buffer.from(frame.data, 'base64'), frame.metadata?.timestamp);
         void this.screencast?.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {});
       });
     }

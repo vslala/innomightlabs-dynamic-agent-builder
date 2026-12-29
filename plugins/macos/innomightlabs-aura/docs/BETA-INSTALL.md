@@ -28,6 +28,9 @@ narrated videos for you.
 macOS asks the first time Aura uses your microphone or camera. For screen recording, turn Aura on under
 **System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording**, then quit and reopen Aura.
 
+When the agent first records the sound of a page, macOS asks to let Aura record audio from other apps. Allow it; Aura
+records only its own hidden browser.
+
 ## The agent
 
 1. Install the Cursor CLI and sign in:

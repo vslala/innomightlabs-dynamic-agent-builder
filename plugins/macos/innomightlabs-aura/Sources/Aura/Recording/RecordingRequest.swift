@@ -15,6 +15,8 @@ struct RecordingRequest: Sendable {
     var browserTake: BrowserTakeMetadata? = nil
     /// Set for a browser take: the screen track comes from these instead of `screenTarget`.
     var browserFrames: BrowserFrames? = nil
+    /// Set when a browser take records what its page plays.
+    var browserSound: ProcessAudioTap? = nil
 
     var isValid: Bool {
         guard profile.isRecordable else { return false }
@@ -33,7 +35,8 @@ struct RecordingRequest: Sendable {
             microphoneDeviceID: microphoneDeviceID,
             hidesSystemCursor: hidesSystemCursor,
             browserTake: browserTake,
-            browserFrames: browserFrames
+            browserFrames: browserFrames,
+            browserSound: browserSound
         )
     }
 }

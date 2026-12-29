@@ -50,6 +50,7 @@ actor PlaywrightBrowserHost: BrowserExploring {
         request.scale = configuration.scale
         request.pagesDir = configuration.pagesDirectory?.path
         request.preview = configuration.preview?.path
+        request.sound = configuration.sound
         do {
             let response: LaunchResponse = try await send(request, timeout: 40)
             guard response.chromePid > 0 else { throw BrowserHostError.invalidResponse }
@@ -299,6 +300,7 @@ actor PlaywrightBrowserHost: BrowserExploring {
         var dir: String? = nil
         var pagesDir: String? = nil
         var preview: String? = nil
+        var sound: Bool?
         var shown: [String]? = nil
         var drawn: [String]? = nil
         var action: DemoAction? = nil

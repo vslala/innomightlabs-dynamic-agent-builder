@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The keys Xcode cannot generate; the rest come from project.yml and are merged in. -->
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Aura records the sound of the pages its agent films, so their sound effects are in your video.</string>
+</dict>
+</plist>

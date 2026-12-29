@@ -34,6 +34,7 @@ struct ReplayOptions: Equatable, Sendable {
     var narration: NarrationTrack? = nil
     var pagesDirectory: URL? = nil
     var preview: URL? = nil
+    var sounds = SoundLibrary()
 }
 
 enum ReplayPhase: String, Equatable, Sendable { case rehearsal, take }
@@ -60,6 +61,7 @@ enum ReplayError: Error, LocalizedError {
     case busy, recorderBusy, expectationFailed, recordingInterrupted, invalidProfile, persistenceFailed
     case signInFailed(forgotten: Bool)
     case signInNeedsPerson
+    case noBrowserSound
     var errorDescription: String? {
         switch self {
         case .busy: "A browser replay is already running."
@@ -68,6 +70,8 @@ enum ReplayError: Error, LocalizedError {
         case .recordingInterrupted: "The browser recording was interrupted. Any partial session has been retained."
         case .invalidProfile: "Choose a local browser profile directory. Sign-ins are saved in the Keychain, never in a spec."
         case .persistenceFailed: "The browser take's session data could not be saved. Any partial session has been retained."
+        case .noBrowserSound:
+            "The page's sound could not be captured: the browser opened no audio. Record without sound, or try again."
         case .signInNeedsPerson:
             "The password was accepted but the site wants more, such as a one-time code. Open the sign-in page with "
                 + "browser_open, use browser_hand_over so the person can finish, then record again."
@@ -149,6 +153,9 @@ final class ReplayEngine: ObservableObject {
     private var takeStarted = false
     private var failureReason: String?
     private var narrationLines: [NarrationLine] = []
+    private var effects: [SoundEffect] = []
+    /// Takes the browser's sound, keeping it off the speakers, for as long as the browser is up.
+    private var soundTap: ProcessAudioTap?
 
     init(browser: any BrowserDriving, recordingController: RecordingController,
          vault: any CredentialStoring = KeychainCredentialStore()) {
@@ -183,6 +190,7 @@ final class ReplayEngine: ObservableObject {
         sessionFolder = nil; lastError = nil; failedStepID = nil; failureReason = nil
         takeStarted = false; currentStepID = nil
         narrationLines = []
+        effects = []
         providedCredential = nil
         state = .launching
         runTask = Task { await self.run(spec: spec, profileDirectory: profileDirectory, options: options) }
@@ -226,13 +234,16 @@ final class ReplayEngine: ObservableObject {
         var terminal: ReplayState = .finished
         do {
             try Task.checkCancellation()
-            _ = try await browser.launch(BrowserLaunch(profileDirectory: profileDirectory,
+            let launched = try await browser.launch(BrowserLaunch(profileDirectory: profileDirectory,
                 startURL: spec.startURL, window: spec.window, allowedOrigins: spec.allowedOrigins,
-                scale: FrameReplayCapture.scale, pagesDirectory: options.pagesDirectory, preview: options.preview))
+                scale: FrameReplayCapture.scale, pagesDirectory: options.pagesDirectory, preview: options.preview,
+                sound: spec.sound == true))
             try Task.checkCancellation()
             let firstRecordedStep = spec.steps.prefix { $0.action.isSignIn }.count
             try await signOut(for: spec)
             try await prepareStart(spec: spec, phase: .rehearsal, options: options, leadingCount: firstRecordedStep)
+            // Taken before anything is rehearsed, so nothing is heard while it works.
+            if spec.sound == true { soundTap = try await tapSound(of: launched.chromeProcessID) }
             for step in spec.steps.dropFirst(firstRecordedStep) {
                 try Task.checkCancellation()
                 state = .rehearsing(stepID: step.id)
@@ -248,6 +259,10 @@ final class ReplayEngine: ObservableObject {
             var request = prepared.request
             request.hidesSystemCursor = true
             request.browserTake = BrowserTakeMetadata(specID: spec.id, revision: spec.revision)
+            if let soundTap {
+                request.browserSound = soundTap
+                request.profile = RecordingProfile(tracks: request.profile.tracks.union([.systemAudio]))
+            }
             takeStarted = true
             sessionFolder = try await recorder.startBrowserTake(request, spec: spec, viewport: prepared.viewport)
             try Task.checkCancellation()
@@ -298,6 +313,9 @@ final class ReplayEngine: ObservableObject {
         // command to interrupt: its captured window must outlive media finalization.
         if !closeAfterRecording { await browser.close() }
         log?.close(); log = nil
+        if takeStarted, let folder = sessionFolder, !effects.isEmpty {
+            try? JSONEncoder().encode(effects).write(to: folder.effectListURL, options: .atomic)
+        }
         if takeStarted, let folder = sessionFolder, !narrationLines.isEmpty {
             // Kept for partial takes too: a line already played is already in the picture's timeline.
             try? JSONEncoder().encode(narrationLines).write(to: folder.narrationLinesURL, options: .atomic)
@@ -331,6 +349,9 @@ final class ReplayEngine: ObservableObject {
             }
         }
         if closeAfterRecording { await browser.close() }
+        // Only once the browser is gone, or its sound would return to the speakers.
+        soundTap?.close()
+        soundTap = nil
         takeStarted = false
         state = terminal
         runTask = nil
@@ -397,11 +418,17 @@ final class ReplayEngine: ObservableObject {
             if line != nil { try await wait(NarrationTiming.actionLead) }
         }
         var action = try step.action.resolved(parameters: spec.parameters)
+        let drawingSounds = phase == .take && spec.drawingSounds == true
+        if drawingSounds {
+            if case .draw = step.action { try placeSound("pen", options: options) }
+            if case .trace = step.action { try placeSound("whoosh", options: options) }
+        }
         // A drawing lasts as long as what is said over it, so the two finish together.
         let spoken = line.map { $0.clip.duration - NarrationTiming.actionLead } ?? 1.4
         action = action.lasting(phase == .rehearsal ? 0 : min(20, max(0.8, spoken)))
         let outcome = try await browser.perform(action, pacing: phase == .rehearsal ? .rehearsal : options.pacing)
         try Task.checkCancellation()
+        if drawingSounds, case .draw = step.action { try placeSound("pop", options: options) }
         if phase == .take, case .fill = step.action { try append(.typed) }
         if let expect = step.expect, !(try await browser.check(expect, timeout: 10)) {
             throw ReplayError.expectationFailed
@@ -413,6 +440,24 @@ final class ReplayEngine: ObservableObject {
             currentStepID = nil
         }
         try Task.checkCancellation()
+    }
+
+    // MARK: - Sound
+
+    /// The browser's audio process shows up once its first page has opened an output.
+    private func tapSound(of browser: Int32) async throws -> ProcessAudioTap {
+        for _ in 0..<50 {
+            let processes = ProcessAudioTap.audioProcesses(under: browser)
+            if !processes.isEmpty { return try ProcessAudioTap(processes: processes) }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw ReplayError.noBrowserSound
+    }
+
+    /// Places one of Aura's sounds at this moment of the take, as an ordinary effect to edit later.
+    private func placeSound(_ name: String, options: ReplayOptions) throws {
+        guard ownsRecording, let folder = sessionFolder, let at = recorder.currentSessionTime() else { return }
+        effects.append(try options.sounds.make(SoundEffect(at: at, name: name, gain: 0.6), in: folder.effectsURL))
     }
 
     // MARK: - Signing in

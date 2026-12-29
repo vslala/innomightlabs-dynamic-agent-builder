@@ -11,7 +11,11 @@ enum CaptureSourceFactory {
         // One source for both, because one `SCStream` produces both. See `ScreenCaptureSource`.
         let screenKinds = request.profile.screenCaptureKinds
         if let frames = request.browserFrames {
-            sources.append(BrowserFrameSource(frames: frames))
+            let picture = BrowserFrameSource(frames: frames)
+            sources.append(picture)
+            if let tap = request.browserSound {
+                sources.append(BrowserSoundSource(tap: tap) { picture.pictureDelay })
+            }
         } else if !screenKinds.isEmpty, let target = request.screenTarget {
             sources.append(ScreenCaptureSource(target: target, kinds: screenKinds, hidesSystemCursor: request.hidesSystemCursor))
         }

@@ -36,6 +36,8 @@ struct BrowserLaunch: Codable, Equatable, Sendable {
     var pagesDirectory: URL? = nil
     /// Where a small picture of what the browser shows is kept up to date.
     var preview: URL? = nil
+    /// A take that records the page's sound: the hidden browser plays it rather than staying mute.
+    var sound = false
 }
 
 struct BrowserSession: Codable, Equatable, Sendable {
