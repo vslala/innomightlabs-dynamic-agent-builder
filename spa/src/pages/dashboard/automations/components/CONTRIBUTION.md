@@ -4,7 +4,7 @@ These components render the chain and its operational panels. They are shared wi
 
 ## Layout and flow
 
-`ChainColumn.tsx` recursively renders `TriggerCard.tsx`, `StepCard.tsx`, `ConditionCard.tsx`, and `EndCard.tsx`; `InsertAffordance.tsx` opens `AddStepPalette.tsx`. `chainContext.ts` exposes the workspace graph/catalog, mutations, selections, run data, and gateway through `useChain`. `chainGateway.ts` defines `ChainGateway` and `apiChainGateway(automationId)` for smart-value previews and trigger schema/CRUD calls.
+`ChainColumn.tsx` recursively renders `TriggerCard.tsx`, `StepCard.tsx`, `ConditionCard.tsx`, and `EndCard.tsx`; `InsertAffordance.tsx` opens `AddStepPalette.tsx`. `chainContext.ts` exposes the workspace graph/catalog, mutations, selections, run data, and gateway through `useChain`. `chainGateway.ts` defines `ChainGateway` and `apiChainGateway(automationId)` for smart-value previews, trigger schema/CRUD calls and step approvals. Every call the shared workspace makes goes through it: the docs sandbox is public, and a signed-out 401 sends the visitor to the home page.
 
 `StepCard.tsx` combines action-schema editing, reference names, smart values, menus, and `StepDataPanel.tsx`. `ConditionBuilder.tsx` handles structured/raw expressions. `TriggerCard.tsx` owns trigger setup in place. `StepIcon.tsx` and `RunStatusBadge.tsx` provide consistent affordances; `runStatus.ts` maps statuses/time/duration.
 

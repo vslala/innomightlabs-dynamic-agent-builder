@@ -6,6 +6,7 @@
  * as well as a saved one.
  */
 
+import type { StepConsentState } from "../../../../types/consent";
 import { automationApiService } from "../../../../services/automations";
 import type {
   AutomationTriggerType,
@@ -21,6 +22,9 @@ export interface ChainGateway {
   createTrigger: (request: CreateAutomationTriggerRequest) => Promise<void>;
   updateTrigger: (triggerId: string, request: UpdateAutomationTriggerRequest) => Promise<void>;
   deleteTrigger: (triggerId: string) => Promise<void>;
+  listStepConsents: () => Promise<StepConsentState[]>;
+  approveStep: (nodeId: string, approval: { fingerprint: string; granted_actions?: string[] }) => Promise<StepConsentState>;
+  revokeStep: (nodeId: string) => Promise<void>;
 }
 
 export function apiChainGateway(automationId: string): ChainGateway {
@@ -35,5 +39,8 @@ export function apiChainGateway(automationId: string): ChainGateway {
       await automationApiService.updateTrigger(automationId, triggerId, request);
     },
     deleteTrigger: (triggerId) => automationApiService.deleteTrigger(automationId, triggerId),
+    listStepConsents: () => automationApiService.listStepConsents(automationId),
+    approveStep: (nodeId, approval) => automationApiService.approveStep(automationId, nodeId, approval),
+    revokeStep: (nodeId) => automationApiService.revokeStep(automationId, nodeId),
   };
 }

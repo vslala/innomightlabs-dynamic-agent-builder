@@ -8,9 +8,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { automationApiService } from "../../../../services/automations/AutomationApiService";
 import type { AutomationGraphResponse } from "../../../../types/automation";
 import type { StepConsentState } from "../../../../types/consent";
+import type { ChainGateway } from "../components/chainGateway";
 import type { SaveState } from "./useAutomationDraft";
 
 export interface StepConsents {
@@ -22,30 +22,31 @@ export interface StepConsents {
 export function useStepConsents(
   graph: AutomationGraphResponse | null,
   saveState: SaveState,
-  flush: () => Promise<boolean>
+  flush: () => Promise<boolean>,
+  gateway: ChainGateway
 ): StepConsents {
   const automationId = graph?.automation.automation_id;
   const [byNodeId, setByNodeId] = useState<Map<string, StepConsentState>>(new Map());
 
   const load = useCallback(async () => {
     if (!automationId) return new Map<string, StepConsentState>();
-    const loaded = byNode(await automationApiService.listStepConsents(automationId));
+    const loaded = byNode(await gateway.listStepConsents());
     setByNodeId(loaded);
     return loaded;
-  }, [automationId]);
+  }, [automationId, gateway]);
 
   // Whenever what is saved changes: a step added or edited may now need approval, or its approval gone stale
   useEffect(() => {
     if (saveState !== "saved" || !automationId) return;
     let cancelled = false;
-    automationApiService
-      .listStepConsents(automationId)
+    gateway
+      .listStepConsents()
       .then((states) => !cancelled && setByNodeId(byNode(states)))
       .catch((error) => console.error("Failed to load step approvals:", error));
     return () => {
       cancelled = true;
     };
-  }, [graph, saveState, automationId]);
+  }, [graph, saveState, automationId, gateway]);
 
   const approve = useCallback(
     async (nodeId: string, grantedActions: string[] = []) => {
@@ -53,22 +54,22 @@ export function useStepConsents(
       if (!(await flush())) throw new Error("Your changes haven't saved yet. Try again once they have.");
       const current = (await load()).get(nodeId);
       if (!current) return;
-      const approved = await automationApiService.approveStep(automationId, nodeId, {
+      const approved = await gateway.approveStep(nodeId, {
         fingerprint: current.fingerprint,
         granted_actions: grantedActions,
       });
       setByNodeId((states) => new Map(states).set(nodeId, approved));
     },
-    [automationId, flush, load]
+    [automationId, flush, gateway, load]
   );
 
   const revoke = useCallback(
     async (nodeId: string) => {
       if (!automationId) return;
-      await automationApiService.revokeStep(automationId, nodeId);
+      await gateway.revokeStep(nodeId);
       await load();
     },
-    [automationId, load]
+    [automationId, gateway, load]
   );
 
   return { byNodeId, approve, revoke };

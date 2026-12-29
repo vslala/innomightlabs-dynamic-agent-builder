@@ -112,6 +112,12 @@ export function useSandboxAutomation(stage: TutorialStage, expandedNodeId: strin
         ),
       deleteTrigger: async (triggerId) =>
         setTriggers((triggers) => triggers.filter((item) => item.trigger_id !== triggerId)),
+      // Nothing here acts for anyone, so no step asks for approval.
+      listStepConsents: async () => [],
+      approveStep: async () => {
+        throw new Error("This is a tutorial sandbox, so there is nothing to approve.");
+      },
+      revokeStep: async () => undefined,
     }),
     [graph.automation.automation_id, runs.context, setTriggers]
   );

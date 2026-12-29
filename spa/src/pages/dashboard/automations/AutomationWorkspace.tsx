@@ -303,7 +303,7 @@ export function AutomationWorkspace({
     [draft, runs, update]
   );
 
-  const stepConsents = useStepConsents(draft.graph, draft.saveState, draft.flush);
+  const stepConsents = useStepConsents(draft.graph, draft.saveState, draft.flush, gateway);
 
   const chainValue = useMemo<ChainContextValue | null>(() => {
     if (!draft.graph || !draft.chain) return null;
