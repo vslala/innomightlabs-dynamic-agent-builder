@@ -47,6 +47,7 @@ import { getStoredTheme, setStoredTheme, type AppTheme } from "../../lib/theme";
 import { useCanManageSettings } from "../../hooks/useCanManageSettings";
 import { ImageGenerationSettingsCard } from "./ImageGenerationSettingsCard";
 import { ImageReadingSettingsCard } from "./ImageReadingSettingsCard";
+import { AutomationRunRetentionCard } from "./AutomationRunRetentionCard";
 import { OAuthGuide } from "./OAuthGuide";
 import { ProviderRow } from "./ProviderRow";
 import { removalPrompt } from "./providerLabels";
@@ -818,6 +819,8 @@ export function Settings() {
       <ImageReadingSettingsCard />
 
       <ImageGenerationSettingsCard />
+
+      <AutomationRunRetentionCard />
 
       {userInfo && <DeleteAccountCard email={userInfo.email} />}
 

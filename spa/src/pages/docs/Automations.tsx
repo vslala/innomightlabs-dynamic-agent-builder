@@ -561,6 +561,13 @@ export function Automations() {
           counts, the success rate, the median duration, and when it last ran.
         </p>
         <p>
+          Every run is kept unless an admin turns on <strong>Automation Run Retention</strong> in
+          Settings and chooses how many days to keep a run. After that, a run is purged that many
+          days after it finishes, together with its conversation, images and the files it saved to
+          Artifacts. This can't be undone. The automation itself is kept, and the purge covers every
+          member's runs in the account. Expired runs are removed within a few hours.
+        </p>
+        <p>
           The status in the top bar controls whether schedules fire:
         </p>
         <ul>

@@ -83,6 +83,7 @@ export function AutomationWorkspace({
   params,
   gateway,
   operations,
+  runRetentionDays = null,
 }: {
   automation: AutomationResponse;
   draft: AutomationDraft;
@@ -90,6 +91,8 @@ export function AutomationWorkspace({
   params: WorkspaceParams;
   gateway: ChainGateway;
   operations: WorkspaceOperations;
+  /** Days a finished run is kept, when the account purges old ones. */
+  runRetentionDays?: number | null;
 }) {
 
   const [paletteEdgeId, setPaletteEdgeId] = useState<string | null>(null);
@@ -432,6 +435,7 @@ export function AutomationWorkspace({
         onHeightChange={setDrawerHeight}
         onTabChange={(tab) => update({ panel: tab })}
         inspectRunHref={operations.inspectRunHref}
+        retentionDays={runRetentionDays}
       />
 
       <AddStepPalette

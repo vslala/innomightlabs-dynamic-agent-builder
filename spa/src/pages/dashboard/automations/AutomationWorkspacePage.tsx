@@ -13,6 +13,7 @@ import { AutomationWorkspace, type WorkspaceOperations } from "./AutomationWorks
 import { apiChainGateway } from "./components/chainGateway";
 import { useAutomationDraft } from "./hooks/useAutomationDraft";
 import { useAutomationRuns } from "./hooks/useAutomationRuns";
+import { useRunRetentionDays } from "./hooks/useRunRetentionDays";
 import { useWorkspaceParams } from "./hooks/useWorkspaceParams";
 import { useAutomationDetailContext } from "./types";
 
@@ -23,6 +24,7 @@ export function AutomationWorkspacePage() {
   const params = useWorkspaceParams();
   const draft = useAutomationDraft(automationId);
   const runs = useAutomationRuns(automationId);
+  const runRetentionDays = useRunRetentionDays();
   const gateway = useMemo(() => apiChainGateway(automationId), [automationId]);
 
   const operations = useMemo<WorkspaceOperations>(
@@ -55,6 +57,7 @@ export function AutomationWorkspacePage() {
       params={params}
       gateway={gateway}
       operations={operations}
+      runRetentionDays={runRetentionDays}
     />
   );
 }

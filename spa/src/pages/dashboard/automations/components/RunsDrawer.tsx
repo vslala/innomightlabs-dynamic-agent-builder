@@ -14,6 +14,7 @@ import type { AutomationRunsState } from "../hooks/useAutomationRuns";
 import { AutomationAnalyticsPanel } from "./AutomationAnalyticsPanel";
 import { RunStatusBadge } from "./RunStatusBadge";
 import { formatRelativeTime, formatRunTime } from "./runStatus";
+import { daysLabel } from "../runRetention";
 
 export type DrawerHeight = "rail" | "half";
 
@@ -25,6 +26,7 @@ export function RunsDrawer({
   onHeightChange,
   onTabChange,
   inspectRunHref,
+  retentionDays = null,
 }: {
   runs: AutomationRunsState;
   /** Selection is owned by the `run` query parameter, not by this component. */
@@ -34,6 +36,7 @@ export function RunsDrawer({
   onHeightChange: (height: DrawerHeight) => void;
   onTabChange: (tab: "runs" | "analytics") => void;
   inspectRunHref?: (runId: string) => string;
+  retentionDays?: number | null;
 }) {
   const expanded = height === "half";
 
@@ -89,6 +92,11 @@ export function RunsDrawer({
 
             <TabsContent value="runs">
               {runs.runsError ? <div className="automation-drawer__error">{runs.runsError}</div> : null}
+              {retentionDays ? (
+                <p className="automation-drawer__hint">
+                  Runs are purged {daysLabel(retentionDays)} after they finish.
+                </p>
+              ) : null}
               <div className="automation-drawer__list">
                 {runs.runs.length === 0 ? (
                   <p className="automation-drawer__hint">

@@ -12,6 +12,7 @@ import type {
   CreateAutomationTriggerRequest,
   EnableAutomationSkillRequest,
   PaginatedResponse,
+  RunRetentionSettings,
   SaveAutomationGraphRequest,
   SmartValuePreviewRequest,
   SmartValuePreviewResponse,
@@ -26,6 +27,18 @@ import type { StepConsentState } from "../../types/consent";
 import type { FormSchema } from "../../types/form";
 
 class AutomationApiService {
+  async getRunRetention(): Promise<RunRetentionSettings> {
+    return httpClient.get<RunRetentionSettings>("/automations/settings/run-retention");
+  }
+
+  async getRunRetentionForm(): Promise<FormSchema> {
+    return httpClient.get<FormSchema>("/automations/settings/run-retention/form");
+  }
+
+  async saveRunRetention(data: RunRetentionSettings): Promise<RunRetentionSettings> {
+    return httpClient.put<RunRetentionSettings>("/automations/settings/run-retention", data);
+  }
+
   async listAutomations(): Promise<AutomationResponse[]> {
     return httpClient.get<AutomationResponse[]>("/automations");
   }

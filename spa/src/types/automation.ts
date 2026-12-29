@@ -290,3 +290,9 @@ export interface PaginatedResponse<T> {
   next_cursor?: string | null;
   has_more: boolean;
 }
+
+/** How long the account keeps automation runs. Off unless an admin turns it on. */
+export interface RunRetentionSettings {
+  enabled: boolean;
+  retention_days: number;
+}
