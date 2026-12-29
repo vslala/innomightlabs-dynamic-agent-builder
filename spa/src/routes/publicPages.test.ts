@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildRobotsTxt, buildSitemap, indexablePages, indexablePaths, PUBLIC_PAGES } from "./publicPages";
+import { buildRobotsTxt, buildSitemap, indexablePages, indexablePaths, pageJsonLd, pageMeta, PUBLIC_PAGES } from "./publicPages";
 
 describe("public pages", () => {
   it("lists only indexable pages with a fixed path", () => {
@@ -34,13 +34,38 @@ describe("public pages", () => {
 
   it("publishes the WordPress AI Search reviewer URL as an indexed static page", () => {
     const path = "/downloads/plugins/wordpress-ai-search";
-    expect(indexablePages()).toContainEqual({
+    expect(indexablePages()).toContainEqual(expect.objectContaining({
       path, indexed: true, title: "Innomight AI Search for WordPress", section: "Product",
-    });
+    }));
     expect(buildSitemap(indexablePaths())).toContain(
       `<loc>https://innomightlabs.com${path}</loc>`,
     );
     expect(indexablePaths()).not.toContain("/downloads/plugins/:pluginId");
+  });
+
+  it("gives every indexed page a unique, substantive description", () => {
+    const descriptions = indexablePages().map((page) => page.description);
+    for (const page of indexablePages()) {
+      expect(page.description, page.path).toBeTruthy();
+      expect(page.description!.length, page.path).toBeGreaterThanOrEqual(50);
+      expect(page.description!.length, page.path).toBeLessThanOrEqual(200);
+    }
+    expect(new Set(descriptions).size).toBe(descriptions.length);
+  });
+
+  it("builds per-page title, canonical and JSON-LD", () => {
+    const faq = indexablePages().find((page) => page.path === "/docs/faq")!;
+    expect(pageMeta(faq)).toMatchObject({
+      title: "FAQ | InnoMight Labs",
+      canonical: "https://innomightlabs.com/docs/faq",
+      image: "https://innomightlabs.com/icon-512.png",
+    });
+    const home = indexablePages().find((page) => page.path === "/")!;
+    expect(pageMeta(home).canonical).toBe("https://innomightlabs.com/");
+    const ld = JSON.parse(pageJsonLd(faq));
+    expect(ld["@graph"][0]).toMatchObject({ "@type": "WebPage", url: "https://innomightlabs.com/docs/faq" });
+    expect(JSON.parse(pageJsonLd(home))["@graph"].map((n: { "@type": string }) => n["@type"]))
+      .toContain("SoftwareApplication");
   });
 
   it("has no duplicate paths", () => {

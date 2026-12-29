@@ -2,7 +2,11 @@
  * Build-time output for public pages, generated from `src/routes/publicPages.ts`.
  *
  * - `sitemap.xml` and `robots.txt` at the site root.
- * - A copy of `index.html` at `<path>.html` for each indexable page,
+ * - A copy of `index.html` at `<path>.html` for each indexable page, with
+ *   that page's own title/meta/canonical/Open Graph/Twitter/JSON-LD injected
+ *   from `publicPages.ts` (the shell copy is not server-rendered page body;
+ *   React still renders the page, crawlers just get correct head metadata
+ *   in the first HTML response instead of the homepage's),
  *   plus a noindex invitation shell that avoids the sensitive 404 redirect.
  *   GitHub Pages has no SPA fallback: an unknown path gets `404.html`, which
  *   answers with HTTP 404 and redirects in JavaScript. Crawlers stop at the 404,
@@ -18,7 +22,7 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Plugin, ResolvedConfig } from "vite";
 
-import { buildRobotsTxt, buildSitemap, indexablePaths, PUBLIC_PAGES } from "../src/routes/publicPages";
+import { buildRobotsTxt, buildSitemap, indexablePages, indexablePaths, pageJsonLd, pageMeta, PUBLIC_PAGES, type PublicPage } from "../src/routes/publicPages";
 
 const wordpressMedia: Record<string, string> = {
   "screenshot-4.png": "image/png",
@@ -33,6 +37,45 @@ const wordpressMedia: Record<string, string> = {
   "demo-microservices.vtt": "text/vtt; charset=utf-8",
 };
 const wordpressMediaPath = "plugins/wordpress-ai-search/";
+
+function escapeAttr(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+/**
+ * Inject one public page's head metadata into its shell copy.
+ * Removes the homepage title/description/OG tags baked into index.html so a
+ * shell never carries two titles or another page's description. Dashboard,
+ * auth and app routes never pass through here: only indexable public pages
+ * get shells. Idempotent via the seo marker block.
+ */
+export function applyPageMeta(shell: string, page: PublicPage): string {
+  const meta = pageMeta(page);
+  const block = [
+    "    <!-- seo:start (generated from src/routes/publicPages.ts) -->",
+    `    <title>${escapeAttr(meta.title)}</title>`,
+    `    <meta name="description" content="${escapeAttr(meta.description)}" />`,
+    `    <link rel="canonical" href="${escapeAttr(meta.canonical)}" />`,
+    `    <meta property="og:title" content="${escapeAttr(meta.title)}" />`,
+    `    <meta property="og:description" content="${escapeAttr(meta.description)}" />`,
+    `    <meta property="og:type" content="website" />`,
+    `    <meta property="og:url" content="${escapeAttr(meta.canonical)}" />`,
+    `    <meta property="og:image" content="${escapeAttr(meta.image)}" />`,
+    `    <meta name="twitter:card" content="summary" />`,
+    `    <meta name="twitter:title" content="${escapeAttr(meta.title)}" />`,
+    `    <meta name="twitter:description" content="${escapeAttr(meta.description)}" />`,
+    `    <meta name="twitter:image" content="${escapeAttr(meta.image)}" />`,
+    `    <script type="application/ld+json">${pageJsonLd(page)}</script>`,
+    "    <!-- seo:end -->",
+  ].join("\n");
+  const stripped = shell
+    .replace(/\s*<!-- seo:start[\s\S]*?<!-- seo:end -->\s*(?=<\/head>)/i, "")
+    .replace(/\s*<title>[\s\S]*?<\/title>/i, "")
+    .replace(/\s*<meta\s+name="description"[^>]*>/i, "")
+    .replace(/\s*<meta\s+property="og:(?:title|description|type|url|image)"[^>]*>/gi, "")
+    .replace(/\s*<link\s+rel="canonical"[^>]*>/i, "");
+  return stripped.replace(/<\/head>/i, `${block}\n  </head>`);
+}
 
 export function publicPagesPlugin(): Plugin {
   let config: ResolvedConfig;
@@ -93,11 +136,11 @@ export function publicPagesPlugin(): Plugin {
 
       await writeFile(path.join(outDir, "sitemap.xml"), buildSitemap(paths));
       await writeFile(path.join(outDir, "robots.txt"), buildRobotsTxt());
-      for (const page of paths) {
-        if (page === "/") continue;
-        const file = path.join(outDir, `${page}.html`);
+      for (const page of indexablePages()) {
+        // "/" is index.html itself; every other page gets its own shell file.
+        const file = page.path === "/" ? path.join(outDir, "index.html") : path.join(outDir, `${page.path}.html`);
         await mkdir(path.dirname(file), { recursive: true });
-        await writeFile(file, shell);
+        await writeFile(file, applyPageMeta(shell, page));
       }
       // The sensitive nonindexed route must not rely on the 404 query redirect.
       const invitationPage = PUBLIC_PAGES.find((page) => page.path === "/invitations/accept");
@@ -106,7 +149,7 @@ export function publicPagesPlugin(): Plugin {
         await mkdir(path.dirname(file), { recursive: true });
         await writeFile(file, shell.replace(/<head>/i, '<head>\n    <meta name="robots" content="noindex, nofollow" />'));
       }
-      config.logger.info(`public pages: sitemap with ${paths.length} URLs, ${paths.length - 1} indexed page shells${invitationPage ? ", 1 nonindexed invitation shell" : ""}`);
+      config.logger.info(`public pages: sitemap with ${paths.length} URLs, ${paths.length} indexed page shells with per-page meta${invitationPage ? ", 1 nonindexed invitation shell" : ""}`);
     },
   };
 }
