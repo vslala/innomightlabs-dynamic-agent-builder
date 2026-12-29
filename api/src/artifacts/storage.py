@@ -6,6 +6,7 @@ from typing import IO, Any, cast
 
 import boto3
 
+from src.common.s3 import delete_prefix
 from src.config import settings
 
 SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -40,6 +41,9 @@ class ArtifactStorage:
     def delete_artifact(self, key: str) -> None:
         # Exact-key deletion is idempotent for missing objects in the unversioned media bucket.
         self.client.delete_object(Bucket=self.bucket, Key=key)
+
+    def delete_prefix(self, prefix: str) -> int:
+        return delete_prefix(self.client, self.bucket, prefix)
 
     def get_object_body(self, key: str) -> bytes:
         return cast(bytes, self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read())

@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import boto3
 
+from src.common.s3 import delete_prefix
 from src.config import settings
 
 log = logging.getLogger(__name__)
@@ -117,21 +118,11 @@ class ConversationMediaStorage:
     def delete_conversation_prefix(self, agent_id: str, conversation_id: str) -> int:
         return self.delete_prefix(f"agents/{agent_id}/conversations/{conversation_id}/")
 
+    def delete_object(self, key: str) -> None:
+        self.client.delete_object(Bucket=self.bucket, Key=key)
+
     def delete_prefix(self, prefix: str) -> int:
-        deleted_count = 0
-        paginator = self.client.get_paginator("list_objects_v2")
-
-        for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
-            objects = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
-            if not objects:
-                continue
-
-            self.client.delete_objects(
-                Bucket=self.bucket,
-                Delete={"Objects": objects, "Quiet": True},
-            )
-            deleted_count += len(objects)
-
-        if deleted_count:
-            log.info("Deleted %d conversation media objects under %s", deleted_count, prefix)
-        return deleted_count
+        deleted = delete_prefix(self.client, self.bucket, prefix)
+        if deleted:
+            log.info("Deleted %d conversation media objects under %s", deleted, prefix)
+        return deleted

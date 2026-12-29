@@ -13,6 +13,8 @@ from src.agents.image_generation.storage import ConversationMediaStorage
 from src.agents.access import require_agent
 from src.agents.repository import AgentRepository
 from src.common.pagination import Paginated
+from src.conversations.deletion import ConversationDeletionError, ConversationFilesError
+from src.conversations.deletion import delete_conversation as delete_with_contents
 from src.conversations.documents import document_owner
 from src.documents.models import DocumentReadError, DocumentResponse, DocumentStatus
 from src.documents.service import get_document_service
@@ -464,35 +466,10 @@ async def delete_conversation(conversation_id: str, partition: Partition):
     """
 
     conversation = owned_conversation(conversation_id, partition)
-
-    # Its documents first (the files, then their records): a document must not outlive its conversation, and a
-    # failure here leaves the conversation in place to delete again
     try:
-        get_document_service().delete_all(document_owner(conversation))
-    except Exception as e:
+        delete_with_contents(conversation, partition)
+    except ConversationFilesError as e:
         raise HTTPException(status_code=503, detail="The conversation's files couldn't be deleted. Try again.") from e
-
-    # Delete all messages in this conversation first, and any reports on them
-    message_repository.delete_by_conversation(conversation_id)
-    ContentReportRepository().delete_for_conversation(conversation_id)
-
-    try:
-        ConversationMediaStorage().delete_conversation_prefix(
-            conversation.agent_id,
-            conversation_id,
-        )
-    except Exception:
-        # Do not leave a user-visible deletion failure after DynamoDB cleanup
-        # succeeded. S3 cleanup can be retried operationally by prefix.
-        import logging
-
-        logging.getLogger(__name__).warning(
-            "Failed to delete media for conversation %s", conversation_id, exc_info=True
-        )
-
-    # Delete conversation
-    deleted = conversation_repository.delete_by_id(conversation_id, partition)
-    if not deleted:
-        raise HTTPException(status_code=500, detail="Failed to delete conversation")
-
+    except ConversationDeletionError as e:
+        raise HTTPException(status_code=500, detail="Failed to delete conversation") from e
     return None

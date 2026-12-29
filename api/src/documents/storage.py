@@ -16,6 +16,7 @@ from typing import Any, Optional
 import boto3
 from botocore.exceptions import ClientError
 
+from src.common.s3 import delete_prefix
 from src.config import settings
 from src.documents.models import Document, ParsedDocument
 from src.documents.outline import describe_reading
@@ -41,7 +42,7 @@ class DocumentStorage:
     def put_reading(self, document: Document, reading: ParsedDocument) -> None:
         """Replace the previous reading (a re-parse can have fewer tables or pages) with this one."""
         for part in READING_PARTS:
-            self._delete_prefix(document.prefix + part)
+            delete_prefix(self.client, self.bucket, document.prefix + part)
         self._put(f"{document.prefix}document.md", reading.markdown.encode(), "text/markdown; charset=utf-8")
         self._put(f"{document.prefix}outline.json", json.dumps(describe_reading(reading)).encode(), "application/json")
         if reading.structured is not None:
@@ -76,7 +77,7 @@ class DocumentStorage:
         return self._get(f"{document.prefix}pages/{number}.png")
 
     def delete(self, document: Document) -> None:
-        self._delete_prefix(document.prefix)
+        delete_prefix(self.client, self.bucket, document.prefix)
 
     def _put(self, key: str, body: bytes, content_type: str) -> None:
         self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type)
@@ -89,10 +90,3 @@ class DocumentStorage:
                 return None
             raise
         return body
-
-    def _delete_prefix(self, prefix: str) -> None:
-        paginator = self.client.get_paginator("list_objects_v2")
-        for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
-            objects = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
-            if objects:
-                self.client.delete_objects(Bucket=self.bucket, Delete={"Objects": objects, "Quiet": True})
