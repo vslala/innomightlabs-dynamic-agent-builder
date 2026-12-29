@@ -5,6 +5,7 @@ import Foundation
 public struct ACPBackend: AgentBackend {
     private let provider: any ACPProvider
     private let environment: [String: String]
+    private let confinement: Confinement?
 
     public var id: String { provider.id }
     public var displayName: String { provider.displayName }
@@ -13,10 +14,13 @@ public struct ACPBackend: AgentBackend {
     ///   - environment: Aura's own environment. Only the basics and the provider's keys are passed on,
     ///     so unrelated secrets never reach an agent.
     ///   - overrides: Set on the agent regardless, such as a token the person saved in Aura.
+    ///   - confinement: Limits on every session. Signing in is not confined: it opens a browser.
     public init(provider: any ACPProvider,
                 environment: [String: String] = ProcessInfo.processInfo.environment,
-                overrides: [String: String] = [:]) {
+                overrides: [String: String] = [:],
+                confinement: Confinement? = nil) {
         self.provider = provider
+        self.confinement = confinement
         let basics = ["HOME", "USER", "LOGNAME", "PATH", "SHELL", "TMPDIR", "LANG", "LC_ALL",
                       "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"]
         let inherited = Set(basics + provider.environmentKeys)
@@ -57,7 +61,7 @@ public struct ACPBackend: AgentBackend {
         if let instructions = request.instructions {
             try provider.prepare(workspace: request.workspace, instructions: instructions)
         }
-        let connection = try await connect(in: request.workspace)
+        let connection = try await connect(in: request.workspace, confinedTo: confinement)
         do {
             var params: [String: JSONValue] = [
                 "cwd": .string(request.workspace.path),
@@ -84,11 +88,27 @@ public struct ACPBackend: AgentBackend {
     }
 
     /// Starts the first candidate that answers `initialize` and offers the provider's auth method.
-    private func connect(in directory: URL) async throws -> Connection {
+    private func connect(in directory: URL, confinedTo confinement: Confinement? = nil) async throws -> Connection {
+        var environment = environment
+        var profile: String?
+        if let confinement {
+            // Failing to confine fails the session, rather than running unconfined.
+            environment.merge(try provider.confine(in: confinement.home)) { $1 }
+            profile = confinement.profile(
+                workspace: directory,
+                installation: provider.installationPaths.map { URL(filePath: ($0 as NSString).expandingTildeInPath) },
+                userHome: FileManager.default.homeDirectoryForCurrentUser)
+        }
         for candidate in provider.executableCandidates {
             let path = (candidate as NSString).expandingTildeInPath
+            var executable = URL(filePath: path)
+            var arguments = provider.arguments
+            if let profile {
+                arguments = ["-p", profile, path] + arguments
+                executable = Confinement.tool
+            }
             guard FileManager.default.isExecutableFile(atPath: path),
-                  let process = try? LineProcess(executable: URL(filePath: path), arguments: provider.arguments,
+                  let process = try? LineProcess(executable: executable, arguments: arguments,
                                                  environment: environment, directory: directory)
             else { continue }
             let peer = JSONRPCPeer(process: process)

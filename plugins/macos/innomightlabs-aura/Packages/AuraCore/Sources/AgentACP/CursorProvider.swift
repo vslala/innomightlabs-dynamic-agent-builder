@@ -14,7 +14,37 @@ public struct CursorProvider: ACPProvider {
     /// A token in the environment is used instead of the stored login.
     public let environmentKeys = ["CURSOR_AUTH_TOKEN", "CURSOR_API_KEY", "CURSOR_API_ENDPOINT"]
 
+    public let installationPaths = ["~/.local/bin", "~/.local/share/cursor-agent"]
+
     public init() {}
+
+    /// Cursor's commands and file writes are refused outright, and nothing else is allowed without
+    /// asking except the tools of Aura. Its web and file reading are its own to do; the sandbox
+    /// limits what there is to read. The person's model choice is carried over, nothing else: not
+    /// their permissions, which may allow everything, nor their MCP servers, rules or history.
+    public func confine(in folder: URL) throws -> [String: String] {
+        let config = folder.appending(path: "config"), data = folder.appending(path: "data")
+        for directory in [config, data] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        var settings: [String: Any] = [
+            "version": 1,
+            "editor": ["vimMode": false],
+            "approvalMode": "allowlist",
+            "permissions": ["allow": ["Mcp(aura:*)"], "deny": ["Shell(*)", "Write(**)", "WebFetch(*)"]],
+            "autoAcceptWebSearch": false,
+        ]
+        let own = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".cursor/cli-config.json")
+        if let data = try? Data(contentsOf: own),
+           let theirs = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            for key in ["model", "selectedModel", "modelParameters", "modelSelectionHistory", "maxMode"] {
+                settings[key] = theirs[key]
+            }
+        }
+        try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys])
+            .write(to: config.appending(path: "cli-config.json"), options: .atomic)
+        return ["CURSOR_CONFIG_DIR": config.path(percentEncoded: false), "CURSOR_DATA_DIR": data.path(percentEncoded: false)]
+    }
 
     /// Cursor does not accept a system prompt over ACP, but it reads `AGENTS.md`.
     public func prepare(workspace: URL, instructions: String) throws {
