@@ -109,9 +109,19 @@ def test_default_app_login_lands_with_a_one_time_code_and_welcomes_the_user(
 
     session = test_client.post("/auth/session", json={"code": code})
     assert session.status_code == 200
+    assert session.json()["is_new_user"] is True
+    assert session.json()["provider"] == "google"
+    assert session.json()["signup_event_id"]
     me = test_client.get("/auth/me", headers={"Authorization": f"Bearer {session.json()['token']}"})
     assert me.json()["email"] == "new.user@example.com"
     assert test_client.post("/auth/session", json={"code": code}).status_code == 401
+
+    # Signing in again is not a signup: no GA sign_up for a returning user.
+    again = _callback(test_client, DEFAULT_APP, "code=abc")
+    again_code = parse_qs(urlparse(again.headers["location"]).query)["code"][0]
+    again_session = test_client.post("/auth/session", json={"code": again_code})
+    assert again_session.json()["is_new_user"] is False
+    assert again_session.json()["signup_event_id"] is None
 
 
 @pytest.mark.parametrize("app", [DEFAULT_APP, "bidsignal"])

@@ -30,10 +30,10 @@ describe("web login URLs", () => {
 describe("web adapter", () => {
   it("redeems a login code into the auth_token and forgets the last account choice", async () => {
     values.set("active_account_id", "old-account");
-    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ token: "session-jwt" })));
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ token: "session-jwt", is_new_user: true, provider: "google", signup_event_id: "evt-1" })));
     vi.stubGlobal("fetch", fetcher);
     const web = createWebPlatform();
-    await web.auth.complete("one-use");
+    expect(await web.auth.complete("one-use")).toEqual({ isNewUser: true, method: "google", signupEventId: "evt-1" });
     expect(values.get("auth_token")).toBe("session-jwt");
     expect(values.has("active_account_id")).toBe(false);
     expect(fetcher).toHaveBeenCalledWith(expect.stringContaining("/auth/session"), expect.objectContaining({

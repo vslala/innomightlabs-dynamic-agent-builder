@@ -29,12 +29,21 @@ export interface Platform {
   ready(): Promise<void>;
 }
 
+/** What finishing sign-in learned: whether this login created the account (GA sign_up), and how. */
+export interface AuthCompletion {
+  isNewUser: boolean;
+  /** OAuth provider name ("google" | "cognito"), when the server says. No PII. */
+  method?: string;
+  /** Random one-time id from the server, only for deduplicating the sign_up event locally. */
+  signupEventId?: string;
+}
+
 /** Starting and finishing sign-in. The adapter owns how a provider page opens and how the code is redeemed. */
 export interface AuthSession {
   /** Web: this tab leaves for the provider. Native: the system browser opens; the app link finishes it. */
   begin(provider: LoginProvider, options?: { invitation?: string }): Promise<void>;
   /** Redeems the one-time code from `/login-success` (web) or the `auth` app link (native) for a session. */
-  complete(code: string): Promise<void>;
+  complete(code: string): Promise<AuthCompletion>;
   /** Ends the session on the server where one exists (native: revoke this device), then clears tokens. */
   end(): Promise<void>;
 }

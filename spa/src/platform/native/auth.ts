@@ -35,6 +35,8 @@ export function createNativeAuth(tokens: NativeTokens, storage: KeyValueStore, d
         });
         await tokens.save(sessionFrom(pair));
         storage.remove("active_account_id");
+        // No GA in the store apps, so no sign_up event to fire from here.
+        return { isNewUser: false };
       } finally {
         storage.remove("pkce_verifier");
       }

@@ -27,6 +27,14 @@ LOGIN_CODE_TTL_SECONDS = 60
 
 
 @dataclass(frozen=True)
+class LoginCodeRedemption:
+    user_id: str
+    is_new_user: bool = False
+    provider: str | None = None
+    signup_event_id: str | None = None
+
+
+@dataclass(frozen=True)
 class AppTokens:
     access_token: str
     expires_in: int
@@ -45,6 +53,7 @@ class AppTokenRepository:
 
     def put_login_code(
         self, code_hash: str, user_id: str, app: str, expires_at: int, code_challenge: str | None = None,
+        *, is_new_user: bool = False, provider: str | None = None, signup_event_id: str | None = None,
     ) -> None:
         item: dict[str, Any] = {
             "pk": f"AuthCode#{code_hash}", "sk": "AuthCode#Metadata",
@@ -52,6 +61,11 @@ class AppTokenRepository:
         }
         if code_challenge is not None:
             item["code_challenge"] = code_challenge
+        if is_new_user:
+            # Carried on the one-time code so the SPA can fire GA sign_up exactly once, for new users only.
+            item["is_new_user"] = True
+            item["provider"] = provider
+            item["signup_event_id"] = signup_event_id
         self.table.put_item(Item=item)
 
     def take_login_code(self, code_hash: str) -> Optional[dict[str, Any]]:
@@ -101,18 +115,36 @@ class AppTokenRepository:
 repository = AppTokenRepository()
 
 
-def create_login_code(user_id: str, app: str, code_challenge: str | None = None) -> str:
+def create_login_code(
+    user_id: str, app: str, code_challenge: str | None = None,
+    *, is_new_user: bool = False, provider: str | None = None,
+) -> str:
     code = secrets.token_urlsafe(32)
-    repository.put_login_code(_hash(code), user_id, app, int(time.time()) + LOGIN_CODE_TTL_SECONDS, code_challenge)
+    repository.put_login_code(
+        _hash(code), user_id, app, int(time.time()) + LOGIN_CODE_TTL_SECONDS, code_challenge,
+        is_new_user=is_new_user, provider=provider,
+        signup_event_id=secrets.token_urlsafe(16) if is_new_user else None,
+    )
     return code
 
 
 def redeem_login_code(code: str, app: str) -> Optional[str]:
     """The user_id the code was issued to, if it is unused, unexpired and was issued for this app."""
+    redemption = redeem_login_session(code, app)
+    return redemption.user_id if redemption else None
+
+
+def redeem_login_session(code: str, app: str) -> Optional[LoginCodeRedemption]:
+    """Like redeem_login_code, plus whether this login created the account (for GA sign_up)."""
     item = repository.take_login_code(_hash(code))
     if item is None or item["app"] != app or int(item["expires_at"]) < time.time():
         return None
-    return str(item["user_id"])
+    return LoginCodeRedemption(
+        user_id=str(item["user_id"]),
+        is_new_user=bool(item.get("is_new_user")),
+        provider=str(item["provider"]) if item.get("provider") else None,
+        signup_event_id=str(item["signup_event_id"]) if item.get("signup_event_id") else None,
+    )
 
 
 def redeem_native_login_code(code: str, code_verifier: str) -> Optional[str]:

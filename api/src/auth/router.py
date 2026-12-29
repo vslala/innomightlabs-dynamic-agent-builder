@@ -62,7 +62,7 @@ from src.skills.google_mail.oauth import (
     save_credentials as save_google_mail_credentials,
 )
 from .oauth_handoff import handoff_redirect, safe_return_to
-from .app_tokens import create_login_code, redeem_login_code as redeem_app_login_code
+from .app_tokens import create_login_code, redeem_login_session
 from .apps import (
     DEFAULT_APP,
     NONCE_COOKIE,
@@ -272,16 +272,23 @@ class LoginCodeRequest(BaseModel):
 
 class LoginSessionResponse(BaseModel):
     token: str
+    # True only when this login created the account; the SPA fires GA sign_up (secondary) on it.
+    is_new_user: bool = False
+    provider: str | None = None
+    signup_event_id: str | None = None
 
 
 @router.post("/session", response_model=LoginSessionResponse)
 async def redeem_login_code(body: LoginCodeRequest) -> LoginSessionResponse:
     """Trade the one-time code from /login-success for a session token, so the token never sits in a URL."""
-    user_id = redeem_app_login_code(body.code, DEFAULT_APP)
-    user = identity_repository.get(user_id) if user_id else None
-    if not user or not user.is_active:
+    redemption = redeem_login_session(body.code, DEFAULT_APP)
+    user = identity_repository.get(redemption.user_id) if redemption else None
+    if not redemption or not user or not user.is_active:
         raise HTTPException(status_code=401, detail="Invalid or expired login code")
-    return LoginSessionResponse(token=create_access_token(user))
+    return LoginSessionResponse(
+        token=create_access_token(user), is_new_user=redemption.is_new_user,
+        provider=redemption.provider, signup_event_id=redemption.signup_event_id,
+    )
 
 
 def _email_verified(user_info: dict[str, Any]) -> bool:
@@ -624,7 +631,7 @@ async def _oauth_callback(
 
         # Every app redeems a one-time code (our SPA at /auth/session, other apps' backends at
         # /auth/token); the token never touches the browser URL.
-        login_code = create_login_code(user.user_id, app, context.code_challenge)
+        login_code = create_login_code(user.user_id, app, context.code_challenge, is_new_user=is_new_user, provider=provider_name)
         query = {"code": login_code}
         if invitation is not None:
             # The browser retains the redeemable token; OAuth never accepts or grants membership.

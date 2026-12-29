@@ -11,7 +11,7 @@
 | `DownloadsPage.tsx`, `PluginDetailsPage.tsx` | List plugins, load `pluginId` detail through `downloadsApiService`, render README with MarkdownRenderer, link to download URLs |
 | `Pricing.tsx` | Load plans through `pricingService`, select billing cycle, start checkout; signed-out selection is remembered as `pendingCheckout` in sessionStorage |
 | `Login.tsx`, `LoginSuccess.tsx` | Sign-in and callback; save auth token, establish active account, resume eligible pending checkout or enter dashboard |
-| `PaymentSuccess.tsx`, `PaymentCancel.tsx` | Checkout return states; success looks up session/subscription state and deduplicates conversion tracking |
+| `PaymentSuccess.tsx`, `PaymentCancel.tsx` | Checkout return states; success looks up session/subscription state and deduplicates conversion tracking; `signUpTracking.ts` fires GA `sign_up` once when `/auth/session` says the login created the account |
 
 ## Routing and extension
 
