@@ -150,7 +150,8 @@ def api_under_test(code: Path, log_path: Path) -> Iterator[str]:
         "DYNAMODB_TABLE": "agent-benchmark",
         "JWT_SECRET": secrets.token_hex(32),
         "SCHEDULER_RUNTIME_ENABLED": "false",
-        "LOG_LEVEL": "WARNING",
+        # The loop logs each model call (stop reason, tool calls, reasoning, tokens): what explains a failed trial
+        "LOG_LEVEL": "INFO",
     }
     command = [sys.executable, str(API_DIR / "benchmarks" / "api_server.py"), "--code", str(code), "--port", str(port)]
     log_path.parent.mkdir(parents=True, exist_ok=True)
