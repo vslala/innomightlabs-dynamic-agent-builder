@@ -55,6 +55,21 @@ enum EditOperationDescription {
             let words = line.text.split(separator: " ")
             let preview = words.prefix(7).joined(separator: " ") + (words.count > 7 ? "…" : "")
             return "Narrate at \(TimeFormatting.timecode(line.at)): “\(preview)”"
+        case .setEffect(let effect):
+            return effect.name.isEmpty ? "Change a sound effect" : "Sound effect “\(effect.name)” at \(TimeFormatting.timecode(max(0, effect.at)))"
+        case .removeEffects(let ids):
+            return "Remove \(ids.count) sound effect\(ids.count == 1 ? "" : "s")"
+        case .setVolumeRange(let range):
+            let what = switch range.kind {
+            case .level: range.gain == 0 ? "Mute" : "Lower"
+            case .fadeIn: "Fade in"
+            case .fadeOut: "Fade out"
+            }
+            return "\(what) \(Self.name(range.lane)) from \(TimeFormatting.timecode(range.span.start)) to \(TimeFormatting.timecode(range.span.end))"
+        case .removeVolumeRanges(let ids):
+            return "Remove \(ids.count) volume change\(ids.count == 1 ? "" : "s")"
+        case .setLaneDucking(let lane, let enabled):
+            return enabled ? "Lower \(Self.name(lane)) while someone speaks" : "Stop lowering \(Self.name(lane)) for speech"
         case .removeNarration(let ids):
             return "Remove \(ids.count) narration line\(ids.count == 1 ? "" : "s")"
         case .restoreWords(let ids):
@@ -92,6 +107,7 @@ enum EditOperationDescription {
         switch lane {
         case .microphone: return "microphone"
         case .systemAudio: return "system audio"
+        case .effects: return "sound effects"
         }
     }
 }

@@ -172,6 +172,8 @@ struct OverlayKeyframe: Codable, Hashable, Sendable {
 enum AudioLane: String, Codable, CaseIterable, Sendable {
     case microphone
     case systemAudio = "system_audio"
+    /// Sounds placed on the video.
+    case effects
 }
 
 struct GainKeyframe: Codable, Hashable, Sendable {
@@ -195,14 +197,18 @@ struct AudioLaneSettings: Codable, Hashable, Sendable {
     /// Play the denoised copy of this lane's audio instead of the recording. The copy is
     /// derived data (see `SessionFolder.studioSoundURL`), so this flag is the whole edit.
     var studioSound: Bool
+    /// Make way for the voice: drop while someone is speaking. Effects do unless turned off.
+    var ducks: Bool
 
     init(
         lane: AudioLane,
         muted: Bool = false,
         gain: [GainKeyframe] = [],
         offset: TimeInterval = 0,
-        studioSound: Bool = false
+        studioSound: Bool = false,
+        ducks: Bool? = nil
     ) {
+        self.ducks = ducks ?? (lane == .effects)
         self.lane = lane
         self.muted = muted
         self.gain = gain
@@ -211,7 +217,7 @@ struct AudioLaneSettings: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case lane, muted, gain, offset, studioSound
+        case lane, muted, gain, offset, studioSound, ducks
     }
 
     init(from decoder: Decoder) throws {
@@ -222,6 +228,7 @@ struct AudioLaneSettings: Codable, Hashable, Sendable {
         // Optional so documents written before slip existed still load.
         offset = try container.decodeIfPresent(TimeInterval.self, forKey: .offset) ?? 0
         studioSound = try container.decodeIfPresent(Bool.self, forKey: .studioSound) ?? false
+        ducks = try container.decodeIfPresent(Bool.self, forKey: .ducks) ?? (lane == .effects)
     }
 }
 
@@ -294,12 +301,15 @@ struct SessionEdit: Codable, Equatable, Sendable {
     /// Bookkeeping like `hasSeededBrowserViewport`: undoing the seed must not make the next open
     /// seed again.
     var hasSeededDemoEffects: Bool
+    /// Sounds placed on the video, and changes to lane levels over stretches of it.
+    var effects: [SoundEffect] = []
+    var volumeRanges: [VolumeRange] = []
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, recordingDuration, cuts, splitPoints, markers
         case micTimeOffset, cameraOverlay, audioLanes, cameraStyle, transcriptIdentity, name
         case speechReplacements, screenCrop, hasSeededBrowserViewport
-        case zooms, cursorStyle, narration, hasSeededDemoEffects
+        case zooms, cursorStyle, narration, hasSeededDemoEffects, effects, volumeRanges
     }
 
     init(
@@ -373,6 +383,8 @@ struct SessionEdit: Codable, Equatable, Sendable {
         cursorStyle = try container.decodeIfPresent(CursorStyle.self, forKey: .cursorStyle) ?? .standard
         narration = try container.decodeIfPresent([NarrationLine].self, forKey: .narration) ?? []
         hasSeededDemoEffects = try container.decodeIfPresent(Bool.self, forKey: .hasSeededDemoEffects) ?? false
+        effects = try container.decodeIfPresent([SoundEffect].self, forKey: .effects) ?? []
+        volumeRanges = try container.decodeIfPresent([VolumeRange].self, forKey: .volumeRanges) ?? []
     }
 
     /// A fresh document for an unedited recording: nothing cut, both lanes at unity gain, and

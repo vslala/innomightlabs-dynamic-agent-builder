@@ -102,7 +102,7 @@ final class StudioToolbox: ObservableObject {
         "export_video": "Export video", "write_page": "Write a page", "read_page": "Read a page",
         "draw_diagram": "Draw a diagram", "draw_board": "Draw a whiteboard",
         "set_pronunciation": "Set a pronunciation", "list_pronunciations": "Read pronunciations",
-        "ask_user": "Ask you", "show_attachment": "Put your file in a slide",
+        "ask_user": "Ask you", "show_attachment": "Put your file in a slide", "list_sounds": "Read the sound library",
     ]
 
     /// What the call was about, in a few words.
@@ -515,6 +515,9 @@ final class StudioToolbox: ObservableObject {
                 onScenesChanged(nil)
                 return .text("Deleted.")
             },
+            AuraTool("list_sounds", "The sound effects that can be put on the video: Aura's, and files they added.") { [unowned self] _ in
+                .json(takes.sounds.sounds.map { SoundSummary(name: $0.name, theirs: $0.file != nil) })
+            },
             AuraTool("video_timeline", "The whole video as they see it: narration lines, captions, zooms and cuts, "
                      + "with ids, and times in seconds on their timeline.") { [unowned self] _ in
                 .json(try await timeline.editor().digest())
@@ -538,6 +541,12 @@ final class StudioToolbox: ObservableObject {
                 })
             },
         ]
+    }
+
+    private struct SoundSummary: Encodable {
+        let name: String
+        /// A file the person added, not one of Aura's.
+        let theirs: Bool
     }
 
     private struct SceneSummary: Encodable {
@@ -650,6 +659,13 @@ final class StudioToolbox: ObservableObject {
     {"op":"replace_speech","start":<s>,"end":<s>,"text":"<new words>"} (re-speaks what they said there, in their voice)
     {"op":"set_lane_gain","lane":"microphone"|"system_audio","t":<s>,"gain":0-1}
     {"op":"set_lane_studio_sound","lane":"microphone","enabled":true} (removes background noise)
+    {"op":"set_effect","sound":"<name from list_sounds>","t":<s>,"gain":0-1} (add a sound effect; with "id" from \
+    video_timeline's sound.effects, move it or change its level)
+    {"op":"remove_effects","ids":["<effect id>"]}
+    {"op":"set_volume_range","lane":"effects"|"system_audio"|"microphone","start":<s>,"end":<s>,\
+    "kind":"level"|"fade_in"|"fade_out","gain":0-1} (lower a stretch, gain 0 mutes; or fade it)
+    {"op":"remove_volume_ranges","ids":["<volume range id>"]}
+    {"op":"set_lane_ducking","lane":"effects"|"system_audio","enabled":true} (lower it while someone speaks; effects do already)
     On a scene you scripted, changing what happens on screen or adding a line needs record_scene.
     """
 
@@ -664,6 +680,10 @@ final class StudioToolbox: ObservableObject {
             "outro": ["type": "string", "description": "Spoken after the last step."],
             "shown": ["type": "array", "items": ["type": "string"], "description":
                 "Parts already on screen when the scene begins, such as those earlier scenes drew."],
+            "sound": ["type": "boolean", "description":
+                "Record what the page plays. Set it when the page has sound worth keeping."],
+            "drawing_sounds": ["type": "boolean", "description":
+                "Pen and pop sounds as drawings appear, only when they want drawing sounds."],
             "steps": [
                 "type": "array",
                 "items": [

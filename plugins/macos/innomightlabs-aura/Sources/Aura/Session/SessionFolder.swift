@@ -60,6 +60,12 @@ struct SessionFolder {
         narrationURL.appendingPathComponent(lineID.uuidString).appendingPathExtension("m4a")
     }
 
+    /// The effects a take placed as it went, written when it ends so the editor can add them.
+    var effectListURL: URL { rootURL.appendingPathComponent("effects.json") }
+
+    /// The sound effects placed on this recording, each its own copy.
+    var effectsURL: URL { rootURL.appendingPathComponent("effects", isDirectory: true) }
+
     var replacementsURL: URL { rootURL.appendingPathComponent("replacements", isDirectory: true) }
 
     var demoSpecURL: URL { rootURL.appendingPathComponent("demo-spec.json") }

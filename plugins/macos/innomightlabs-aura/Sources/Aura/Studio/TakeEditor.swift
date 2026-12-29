@@ -78,6 +78,15 @@ struct TakeEditor {
                 if try await !review.renderNarration(line) {
                     problems.append("A narration line was refused: it overlaps another.")
                 }
+            } else if case .setEffect(let effect) = operation {
+                do {
+                    if try !review.setEffect(effect) {
+                        problems.append("The sound effect was refused: "
+                                        + (review.store?.lastError?.localizedDescription ?? "it could not be placed."))
+                    }
+                } catch {
+                    problems.append(error.localizedDescription)
+                }
             } else if case .replaceSpeech(let replacement) = operation {
                 if try await !review.renderReplacement(replacement) {
                     problems.append("The new speech was refused: "
@@ -110,11 +119,14 @@ final class TakeLibrary {
     let directory: URL
     let speech: SpeechEngineHub
     private let wordTimer: (any WordTimer)?
+    /// The person's sounds and Aura's, shared by every recording.
+    let sounds: SoundLibrary
     private var open: [String: Open] = [:]
     private var watching: [String: AnyCancellable] = [:]
     private var claims: [ObjectIdentifier: () -> Set<String>] = [:]
 
     init(speech: SpeechEngineHub, directory: URL = SessionFolder.defaultBaseDirectory, wordTimer: (any WordTimer)? = nil) {
+        sounds = SoundLibrary(folder: directory.appendingPathComponent("Sounds", isDirectory: true))
         self.wordTimer = wordTimer
         self.speech = speech
         self.directory = directory
@@ -179,7 +191,7 @@ final class TakeLibrary {
     private func entry(_ folder: SessionFolder) -> Open {
         let session = folder.id
         if let existing = open[session] { return existing }
-        let review = ReviewViewModel(folder: folder, speech: speech, wordTimer: wordTimer)
+        let review = ReviewViewModel(folder: folder, speech: speech, wordTimer: wordTimer, sounds: sounds)
         // A reload brings a new store, so its document is followed through the model.
         watching[session] = review.$store
             .compactMap { $0 }

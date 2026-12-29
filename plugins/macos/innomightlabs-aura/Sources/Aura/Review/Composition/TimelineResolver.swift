@@ -13,13 +13,17 @@ enum TimelineResolver {
 
     /// - Parameter speechClips: the rendered clip for each replacement that has one. Passed in
     ///   so this stays pure; a replacement missing from it plays as the original voice.
+    /// - Parameter effectClips: each sound effect's file, by effect id.
+    /// - Parameter voice: where the recorded voice is heard, in session time, for ducking.
     static func resolve(
         document: SessionEdit,
         probes: [SourceTrackProbe],
         style: PiPStyle? = nil,
         speechClips: [UUID: URL] = [:],
         cursorPath: CursorPath? = nil,
-        narrationClips: [UUID: URL] = [:]
+        narrationClips: [UUID: URL] = [:],
+        effectClips: [UUID: URL] = [:],
+        voice: [TimeSpan] = []
     ) -> ResolvedTimeline {
         // The document owns the style; the parameter is an override for previews and tests.
         let style = style ?? document.cameraStyle
@@ -71,7 +75,45 @@ enum TimelineResolver {
                 }
             }
 
-        return ResolvedTimeline(
+        var spoken = voice + narration.map { TimeSpan(start: $0.at, end: $0.slotEnd) }
+            + document.speechReplacements.map(\.span)
+        spoken = VolumeEnvelope.merged(spoken)
+        // A held picture is only ever held for someone to finish speaking.
+        let speaking = spoken.flatMap { timeMap.compositionSpans(forSource: $0) }
+            + timeMap.segments.filter(\.isHold).map { TimeSpan($0.composition) }
+
+        /// The changes a lane's ranges and ducking make, on the composition's clock.
+        func changes(_ lane: AudioLane) -> [VolumeEnvelope.Change] {
+            let ranged = document.volumeRanges.filter { $0.lane == lane }.flatMap { range in
+                timeMap.compositionSpans(forSource: range.span).map {
+                    VolumeEnvelope.Change(span: $0, kind: range.kind, gain: range.gain)
+                }
+            }
+            // The voice never makes way for itself.
+            return ranged + (lane != .microphone && document.settings(for: lane).ducks ? VolumeEnvelope.ducking(speaking) : [])
+        }
+        func ramps(_ keyframes: [ResolvedGainKeyframe], _ changes: [VolumeEnvelope.Change]) -> [VolumeEnvelope.Ramp] {
+            changes.isEmpty ? [] : VolumeEnvelope.ramps(
+                keyframes: keyframes.map { (Timeline.seconds($0.at), $0.gain) }, changes: changes,
+                duration: timeMap.duration)
+        }
+
+        let sounds = document.effects.compactMap { effect in
+            effectClips[effect.id].map {
+                ResolvedSoundEffect(
+                    id: effect.id, url: $0, at: effect.at, duration: Timeline.time(seconds: effect.duration),
+                    gain: effect.gain)
+            }
+        }
+        var mix = ResolvedSoundMix()
+        mix.voiceRamps = ramps(voiceKeyframes, changes(.microphone))
+        if !sounds.isEmpty {
+            mix.effects = sounds
+            mix.effectKeyframes = resolveGain(document: document, lane: .effects, timeMap: timeMap)
+            mix.effectChanges = changes(.effects)
+        }
+
+        var resolved = ResolvedTimeline(
             timeMap: timeMap,
             renderSize: renderSize,
             frameDuration: Timeline.frameDuration,
@@ -99,7 +141,7 @@ enum TimelineResolver {
                 let keyframes = lane == .microphone
                     ? silencing(voiceKeyframes, over: replacedRanges, duration: timeMap.cmDuration)
                     : resolveGain(document: document, lane: lane, timeMap: timeMap)
-                return ResolvedAudioLane(
+                var resolvedLane = ResolvedAudioLane(
                     lane: lane,
                     segments: segments.map {
                         PlacedSegment(
@@ -109,6 +151,8 @@ enum TimelineResolver {
                     },
                     keyframes: keyframes
                 )
+                resolvedLane.ramps = ramps(keyframes, changes(lane))
+                return resolvedLane
             },
             style: style,
             screenCrop: screenCrop,
@@ -117,6 +161,8 @@ enum TimelineResolver {
             effects: effects,
             narration: narration
         )
+        resolved.sound = mix
+        return resolved
     }
 
     /// The lane's gain with silence cut under each range, returning to whatever level was in

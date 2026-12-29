@@ -63,6 +63,12 @@ enum EditOperation: Codable, Equatable, Sendable {
     /// accepting it speaks the line first.
     case setNarration(NarrationLine)
     case removeNarration(ids: [UUID])
+    /// Add or replace (by id) a sound effect. Applied only once its file is in the recording.
+    case setEffect(SoundEffect)
+    case removeEffects(ids: [UUID])
+    case setVolumeRange(VolumeRange)
+    case removeVolumeRanges(ids: [UUID])
+    case setLaneDucking(lane: AudioLane, enabled: Bool)
 
     private enum Op: String, Codable {
         case removeRange = "remove_range"
@@ -92,13 +98,18 @@ enum EditOperation: Codable, Equatable, Sendable {
         case setCursorStyle = "set_cursor_style"
         case setNarration = "set_narration"
         case removeNarration = "remove_narration"
+        case setEffect = "set_effect"
+        case removeEffects = "remove_effects"
+        case setVolumeRange = "set_volume_range"
+        case removeVolumeRanges = "remove_volume_ranges"
+        case setLaneDucking = "set_lane_ducking"
     }
 
     private enum CodingKeys: String, CodingKey {
         case op, start, end, t, rect, visible, lane, gain, muted, enabled, seconds, words, ids
         case shape, cornerRadius, borderWidth, borderColor, shadowOpacity, shadowRadius
         case cutIds, id, label, name, spans
-        case text, originalText, duration
+        case text, originalText, duration, sound, kind
         case ease, scale, ripple
         // Accepted on decode only, never written: a language model reaches for these names
         // regardless of what we document, and losing a whole operation to a synonym is worse
@@ -219,6 +230,33 @@ enum EditOperation: Codable, Equatable, Sendable {
             ))
         case .removeNarration:
             self = .removeNarration(ids: try container.decode([UUID].self, forKey: .ids))
+        case .setEffect:
+            // An agent names a sound and when; or an effect it can see, and what to change. What it
+            // leaves out stays as it was, marked here by a negative.
+            self = .setEffect(SoundEffect(
+                id: try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(),
+                at: try container.decodeIfPresent(TimeInterval.self, forKey: .t) ?? -1,
+                name: try container.decodeIfPresent(String.self, forKey: .sound) ?? "",
+                gain: try container.decodeIfPresent(Double.self, forKey: .gain) ?? -1
+            ))
+        case .removeEffects:
+            self = .removeEffects(ids: try container.decode([UUID].self, forKey: .ids))
+        case .setVolumeRange:
+            self = .setVolumeRange(VolumeRange(
+                id: try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(),
+                lane: try container.decode(AudioLane.self, forKey: .lane),
+                span: TimeSpan(
+                    start: try container.decode(TimeInterval.self, forKey: .start),
+                    end: try container.decode(TimeInterval.self, forKey: .end)),
+                kind: try container.decodeIfPresent(VolumeRange.Kind.self, forKey: .kind) ?? .level,
+                gain: try container.decodeIfPresent(Double.self, forKey: .gain) ?? 0.3
+            ))
+        case .removeVolumeRanges:
+            self = .removeVolumeRanges(ids: try container.decode([UUID].self, forKey: .ids))
+        case .setLaneDucking:
+            self = .setLaneDucking(
+                lane: try container.decode(AudioLane.self, forKey: .lane),
+                enabled: try container.decode(Bool.self, forKey: .enabled))
         case .setCameraStyle:
             self = .setCameraStyle(PiPStyle(
                 shape: try container.decodeIfPresent(PiPStyle.Shape.self, forKey: .shape) ?? .rectangle,
@@ -330,6 +368,30 @@ enum EditOperation: Codable, Equatable, Sendable {
         case .removeNarration(let ids):
             try container.encode(Op.removeNarration, forKey: .op)
             try container.encode(ids, forKey: .ids)
+        case .setEffect(let effect):
+            try container.encode(Op.setEffect, forKey: .op)
+            try container.encode(effect.id, forKey: .id)
+            try container.encode(effect.at, forKey: .t)
+            try container.encode(effect.name, forKey: .sound)
+            try container.encode(effect.gain, forKey: .gain)
+        case .removeEffects(let ids):
+            try container.encode(Op.removeEffects, forKey: .op)
+            try container.encode(ids, forKey: .ids)
+        case .setVolumeRange(let range):
+            try container.encode(Op.setVolumeRange, forKey: .op)
+            try container.encode(range.id, forKey: .id)
+            try container.encode(range.lane, forKey: .lane)
+            try container.encode(range.span.start, forKey: .start)
+            try container.encode(range.span.end, forKey: .end)
+            try container.encode(range.kind, forKey: .kind)
+            try container.encode(range.gain, forKey: .gain)
+        case .removeVolumeRanges(let ids):
+            try container.encode(Op.removeVolumeRanges, forKey: .op)
+            try container.encode(ids, forKey: .ids)
+        case .setLaneDucking(let lane, let enabled):
+            try container.encode(Op.setLaneDucking, forKey: .op)
+            try container.encode(lane, forKey: .lane)
+            try container.encode(enabled, forKey: .enabled)
         case .removeRanges(let spans):
             try container.encode(Op.removeRanges, forKey: .op)
             try container.encode(spans, forKey: .spans)
@@ -378,6 +440,10 @@ enum EditOperationError: Error, Equatable, LocalizedError {
     case narrationNotRendered
     case narrationOverlaps
     case noSuchNarration
+    case effectWithoutSound
+    case noSuchEffect
+    case emptyVolumeRange
+    case noSuchVolumeRange
 
     var errorDescription: String? {
         switch self {
@@ -441,6 +507,14 @@ enum EditOperationError: Error, Equatable, LocalizedError {
             return "Another line of narration is already playing then."
         case .noSuchNarration:
             return "That narration line is no longer there."
+        case .effectWithoutSound:
+            return "That sound effect has no sound."
+        case .noSuchEffect:
+            return "That sound effect is no longer there."
+        case .emptyVolumeRange:
+            return "Choose a stretch of the video to change the volume of."
+        case .noSuchVolumeRange:
+            return "That volume change is no longer there."
         }
     }
 }
@@ -633,6 +707,35 @@ extension SessionEdit {
 
         case .setNarration(let line):
             edit.narration = try validatedNarration(adding: line)
+
+        case .setEffect(let effect):
+            var stored = effect
+            stored.at = try Self.snapped(effect.at)
+            guard !stored.isDraft, stored.duration > 0, stored.duration.isFinite else { throw EditOperationError.effectWithoutSound }
+            guard (0...1).contains(stored.gain) else { throw EditOperationError.gainOutOfRange(stored.gain) }
+            guard stored.at <= recordingDuration else { throw EditOperationError.timeOutsideTimeline(stored.at) }
+            edit.effects = (self.effects.filter { $0.id != effect.id } + [stored]).sorted { $0.at < $1.at }
+
+        case .removeEffects(let ids):
+            let wanted = Set(ids)
+            guard effects.contains(where: { wanted.contains($0.id) }) else { throw EditOperationError.noSuchEffect }
+            edit.effects = effects.filter { !wanted.contains($0.id) }
+
+        case .setVolumeRange(let range):
+            var stored = range
+            stored.span = TimeSpan(
+                start: try Self.snapped(max(0, range.span.start)), end: try Self.snapped(min(range.span.end, recordingDuration)))
+            guard !stored.span.isEmpty else { throw EditOperationError.emptyVolumeRange }
+            guard (0...1).contains(stored.gain) else { throw EditOperationError.gainOutOfRange(stored.gain) }
+            edit.volumeRanges = (volumeRanges.filter { $0.id != range.id } + [stored]).sorted { $0.span.start < $1.span.start }
+
+        case .removeVolumeRanges(let ids):
+            let wanted = Set(ids)
+            guard volumeRanges.contains(where: { wanted.contains($0.id) }) else { throw EditOperationError.noSuchVolumeRange }
+            edit.volumeRanges = volumeRanges.filter { !wanted.contains($0.id) }
+
+        case .setLaneDucking(let lane, let enabled):
+            edit.audioLanes = Self.updatingLane(lane, in: audioLanes) { $0.ducks = enabled }
 
         case .removeNarration(let ids):
             let wanted = Set(ids)

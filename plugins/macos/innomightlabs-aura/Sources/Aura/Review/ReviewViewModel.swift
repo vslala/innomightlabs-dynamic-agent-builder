@@ -184,6 +184,7 @@ final class ReviewViewModel: ObservableObject {
     // Speech replacement (see `ReviewViewModel+Speech`). Stored here because extensions cannot.
     let speech: SpeechEngineHub
     private let wordTimer: (any WordTimer)?
+    let sounds: SoundLibrary
     private var wordTask: Task<Void, Never>?
     /// Lines the model could not be run on, so it is not tried on every change.
     private var untimeable: Set<UUID> = []
@@ -252,8 +253,10 @@ final class ReviewViewModel: ObservableObject {
         builder: any CompositionBuilding = LayerInstructionCompositionBuilder(),
         exporter: any ExportEngine = AVAssetExportEngine(),
         speech: SpeechEngineHub = SpeechEngineHub(),
-        wordTimer: (any WordTimer)? = nil
+        wordTimer: (any WordTimer)? = nil,
+        sounds: SoundLibrary = SoundLibrary()
     ) {
+        self.sounds = sounds
         self.wordTimer = wordTimer
         self.folder = folder
         self.builder = builder
@@ -562,7 +565,8 @@ final class ReviewViewModel: ObservableObject {
         let clips = availableSpeechClips(for: document)
         let resolved = TimelineResolver.resolve(
             document: document, probes: probes, speechClips: clips,
-            cursorPath: cursorPath, narrationClips: availableNarrationClips(for: document)
+            cursorPath: cursorPath, narrationClips: availableNarrationClips(for: document),
+            effectClips: availableEffectClips(for: document), voice: recordedSpeech
         )
         let wasReady = state == .ready
 
@@ -1652,6 +1656,7 @@ final class ReviewViewModel: ObservableObject {
             if let document = store?.document { followNarration(document) }
             reconcileExcludedWords()
             reproject()
+            if ducksSomething, let document = store?.document { scheduleRebuildForSpeech(document: document) }
             return
         }
 
@@ -1669,6 +1674,7 @@ final class ReviewViewModel: ObservableObject {
             transcriptState = .ready
             reconcileExcludedWords()
             reproject()
+            if ducksSomething, let document = store?.document { scheduleRebuildForSpeech(document: document) }
         } catch {
             guard !Task.isCancelled else { return }
             transcriptState = .failed(error.localizedDescription)

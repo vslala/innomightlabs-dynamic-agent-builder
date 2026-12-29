@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The strip above the lanes: the playhead readout, whatever the current selection affords, and
 /// zoom. Controls appear only when they apply — there is no selection toolbar until there is a
@@ -30,6 +32,7 @@ struct TimelineToolbar: View {
                     .help("Centre the view on the playhead")
             }
 
+            soundMenu
             followToggle
 
             markerMenu
@@ -37,6 +40,29 @@ struct TimelineToolbar: View {
         }
         .padding(.horizontal, AuraTheme.Space.md)
         .frame(height: 44)
+    }
+
+    /// Adds a sound at the playhead: from the library, or the person's own file.
+    private var soundMenu: some View {
+        Menu {
+            ForEach(viewModel.sounds.sounds) { sound in
+                Button(sound.name) { viewModel.addEffect(sound.name, at: viewModel.playheadSourceTime) }
+            }
+            Divider()
+            Button("From File…") {
+                let panel = NSOpenPanel()
+                panel.allowedContentTypes = [.audio]
+                panel.allowsMultipleSelection = false
+                guard panel.runModal() == .OK, let file = panel.url else { return }
+                viewModel.addEffect(file: file, at: viewModel.playheadSourceTime)
+            }
+        } label: {
+            Label("Add Sound", systemImage: "sparkle")
+                .font(.system(size: 11, weight: .medium))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Add a sound effect at the playhead")
     }
 
     private var timecodeChip: some View {
@@ -77,6 +103,15 @@ struct TimelineToolbar: View {
                         .foregroundStyle(AuraTheme.textTertiary)
                 }
             }
+            .fixedSize()
+
+            Menu("Volume") {
+                ForEach(viewModel.mixableLanes, id: \.lane) { item in
+                    Menu(item.title) { VolumePresetMenu(viewModel: viewModel, lane: item.lane) }
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .font(.system(size: 11, weight: .medium))
             .fixedSize()
 
             action("Delete", symbol: "scissors", tint: ReviewPalette.cut, enabled: kept > 0) {

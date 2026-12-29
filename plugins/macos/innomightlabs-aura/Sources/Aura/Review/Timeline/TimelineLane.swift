@@ -18,6 +18,7 @@ enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
     case camera
     case voice
     case systemAudio
+    case effects
 
     var id: String { rawValue }
 
@@ -28,6 +29,7 @@ enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
         case .camera: return "Camera"
         case .voice: return "Voice"
         case .systemAudio: return "System Audio"
+        case .effects: return "Effects"
         }
     }
 
@@ -38,6 +40,7 @@ enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
         case .camera: return "camera"
         case .voice: return "mic"
         case .systemAudio: return "speaker.wave.2"
+        case .effects: return "sparkle"
         }
     }
 
@@ -49,6 +52,7 @@ enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
         // Room for the narration lines above the waveform.
         case .voice: return 56
         case .systemAudio: return 44
+        case .effects: return 36
         }
     }
 
@@ -56,6 +60,7 @@ enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .voice: return .microphone
         case .systemAudio: return .systemAudio
+        case .effects: return .effects
         case .captions, .screen, .camera: return nil
         }
     }
@@ -64,7 +69,7 @@ enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .screen: return .screen
         case .camera: return .camera
-        case .captions, .voice, .systemAudio: return nil
+        case .captions, .voice, .systemAudio, .effects: return nil
         }
     }
 }

@@ -147,4 +147,20 @@ record it again; work on it with `video_timeline` and `video_edit`:
 
 Only change their words as far as they asked; say what you changed.
 
+## Sound
+
+Scenes are silent but for narration unless you ask for more.
+
+- A page that plays sound (a product demo, a video, your own animation): set `sound: true` on the scene and its sound
+  is recorded onto the System Audio track, quietly under the narration.
+- In pages you write, make effects with Web Audio or `<audio>`; they play without a click. Start them on the
+  `aura:play` event, which fires when filming starts, the moment CSS animations begin, so their delays match:
+  `addEventListener('aura:play', () => { const c = new AudioContext(); … c.currentTime + 0.8 … })`.
+- Ready-made effects (`list_sounds`) go on with `video_edit` `set_effect`, at a moment from `video_timeline`: a pop as
+  something appears, a whoosh on a change of subject, a click on a press. Use them sparingly; one that matters beats
+  ten that distract. They add their own files to the same list.
+- Drawings are silent unless they ask for drawing sounds: then set `drawing_sounds: true`.
+- Effects and page sound drop automatically while someone speaks. Change a level with `set_effect`, or a stretch with
+  `set_volume_range` (lower, mute, fade); `set_lane_ducking` turns the automatic lowering off or on.
+
 Clicks are real. Never delete data, buy, send messages or change settings unless they asked for exactly that.

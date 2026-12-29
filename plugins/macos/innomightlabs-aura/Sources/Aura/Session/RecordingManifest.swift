@@ -35,6 +35,8 @@ struct RecordingManifest: Codable, Equatable, Sendable {
     var cameraName: String?
     var microphoneName: String?
     var browserTake: BrowserTakeMetadata? = nil
+    /// How late a filmed browser's picture ran behind the clock.
+    var pictureDelay: TimeInterval? = nil
 
     init(
         schemaVersion: Int = currentSchemaVersion,

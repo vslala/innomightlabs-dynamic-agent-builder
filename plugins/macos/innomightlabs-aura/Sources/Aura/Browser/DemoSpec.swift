@@ -234,12 +234,17 @@ struct DemoSpec: Codable, Equatable, Sendable {
     /// Parts of a written page already on screen when the take begins; those it draws are hidden until then.
     var shown: [String]? = nil
     var steps: [DemoStep]
+    /// Record what the page plays.
+    var sound: Bool? = nil
+    /// Put pen and pop sounds where the page's drawings appear.
+    var drawingSounds: Bool? = nil
 
-    private enum Keys: String, CodingKey { case format, id, revision, title, startURL, allowedOrigins, window, parameters, intro, outro, shown, steps }
+    private enum Keys: String, CodingKey { case format, id, revision, title, startURL, allowedOrigins, window, parameters, intro, outro, shown, steps, sound, drawingSounds }
 
     init(id: UUID = UUID(), revision: Int = 0, title: String, startURL: URL, allowedOrigins: [String],
          window: WindowSize, parameters: [String: String] = [:], intro: String? = nil, outro: String? = nil, shown: [String]? = nil,
-         steps: [DemoStep]) {
+         steps: [DemoStep], sound: Bool? = nil, drawingSounds: Bool? = nil) {
+        self.sound = sound; self.drawingSounds = drawingSounds
         self.id = id; self.revision = revision; self.title = title; self.startURL = startURL
         self.allowedOrigins = allowedOrigins; self.window = window; self.parameters = parameters
         self.intro = intro; self.outro = outro; self.shown = shown; self.steps = steps
@@ -255,6 +260,8 @@ struct DemoSpec: Codable, Equatable, Sendable {
         intro = try c.decodeIfPresent(String.self, forKey: .intro); outro = try c.decodeIfPresent(String.self, forKey: .outro)
         shown = try c.decodeIfPresent([String].self, forKey: .shown)
         steps = try c.decode([DemoStep].self, forKey: .steps)
+        sound = try c.decodeIfPresent(Bool.self, forKey: .sound)
+        drawingSounds = try c.decodeIfPresent(Bool.self, forKey: .drawingSounds)
         try validate()
     }
 
@@ -266,6 +273,7 @@ struct DemoSpec: Codable, Equatable, Sendable {
         try c.encode(parameters, forKey: .parameters); try c.encodeIfPresent(intro, forKey: .intro)
         try c.encodeIfPresent(outro, forKey: .outro); try c.encodeIfPresent(shown, forKey: .shown)
         try c.encode(steps, forKey: .steps)
+        try c.encodeIfPresent(sound, forKey: .sound); try c.encodeIfPresent(drawingSounds, forKey: .drawingSounds)
     }
 
     static func origin(of url: URL) throws -> String {

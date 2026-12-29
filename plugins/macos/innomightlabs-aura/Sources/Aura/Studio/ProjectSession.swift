@@ -203,6 +203,8 @@ final class ProjectSession: ObservableObject {
             defer { if scoped { file.stopAccessingSecurityScopedResource() } }
             do {
                 attaching.append(try store.attach(file, to: project.id))
+                // A sound they give a project is theirs to use in any of them.
+                if SoundLibrary.extensions.contains(file.pathExtension.lowercased()) { try takes.sounds.add(file) }
             } catch {
                 attachProblem = error.localizedDescription
             }

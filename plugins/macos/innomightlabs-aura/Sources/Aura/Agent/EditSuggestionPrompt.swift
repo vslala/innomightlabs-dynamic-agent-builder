@@ -156,6 +156,17 @@ enum EditSuggestionPrompt {
               start while another is speaking; one longer than its gap pauses the picture.
         {"op":"remove_narration","ids":["<demo.narration[].id>"]}
 
+        OPERATIONS — sound effects (`sound` in the digest lists what is there)
+        {"op":"set_effect","sound":"click"|"pop"|"whoosh"|"pen"|"typing"|"chime"|"success","t":<s>,"gain":0-1}
+              put a sound on the video; to move or change one, give its "id" from sound.effects
+        {"op":"remove_effects","ids":["<sound.effects[].id>"]}
+        {"op":"set_volume_range","lane":"effects"|"system_audio"|"microphone","start":<s>,"end":<s>,
+         "kind":"level"|"fade_in"|"fade_out","gain":0-1}
+              lower (or with gain 0, mute) a lane over a stretch, or fade it
+        {"op":"remove_volume_ranges","ids":["<sound.volumeRanges[].id>"]}
+        {"op":"set_lane_ducking","lane":"effects"|"system_audio","enabled":<bool>}
+              lower that lane while someone speaks
+
         REQUESTS (not edits — Aura answers these and you continue)
         {"op":"request_transcript","from":<s>,"to":<s>}
               get word detail for another range. Use this instead of guessing.

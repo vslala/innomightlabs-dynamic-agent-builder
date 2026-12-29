@@ -36,6 +36,7 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
 
         let speechTrackID = await insertSpeech(timeline, into: composition)
         let narrationTrackID = await insertNarration(timeline, into: composition)
+        let effectTracks = await insertEffects(timeline, into: composition)
 
         guard base != nil || overlay != nil || !audio.isEmpty else {
             throw CompositionError.noUsableMedia
@@ -66,7 +67,11 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
             )
         // Speech made for the video is the voice too, so it follows the voice's level and mute.
         let audioMix = makeAudioMix(
-            lanes: audio, voice: [speechTrackID, narrationTrackID].compactMap { $0 }, keyframes: timeline.speechKeyframes)
+            audio.map { ($0.trackID, $0.lane.keyframes, $0.lane.ramps) }
+                + [speechTrackID, narrationTrackID].compactMap { $0 }.map {
+                    ($0, timeline.speechKeyframes, timeline.sound.voiceRamps)
+                }
+                + effectTracks)
 
         // A snapshot, so nothing that happens to the mutable composition afterwards can
         // affect an export already in flight.
@@ -338,6 +343,49 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
         return track.trackID
     }
 
+    // MARK: - Sound effects
+
+    /// Lays the sound effects down, as many tracks as overlap at once, each with its level curve.
+    /// A cut takes its stretch of an effect with it, as it does the picture.
+    private func insertEffects(_ timeline: ResolvedTimeline, into composition: AVMutableComposition) async -> [Levels] {
+        var tracks: [(track: AVMutableCompositionTrack, end: CMTime, gains: [VolumeEnvelope.Change])] = []
+        for effect in timeline.sound.effects.sorted(by: { $0.at < $1.at }) {
+            let asset = AVURLAsset(url: effect.url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            guard let source = try? await asset.loadTracks(withMediaType: .audio).first,
+                  let length = try? await asset.load(.duration), length.isNumeric else { continue }
+            let available = CMTimeRange(start: .zero, duration: Timeline.normalized(length))
+            let span = CMTimeRange(start: Timeline.time(seconds: effect.at), duration: effect.duration)
+            let pieces: [(clip: CMTimeRange, at: CMTime)] = timeline.timeMap.segments.filter { !$0.isHold }.compactMap { segment in
+                let overlap = segment.source.intersection(span)
+                let wanted = CMTimeRange(start: overlap.start - span.start, duration: overlap.duration).intersection(available)
+                guard overlap.duration > .zero, wanted.duration > .zero else { return nil }
+                return (wanted, segment.composition.start + (overlap.start - segment.source.start))
+            }
+            guard let first = pieces.first, let last = pieces.last else { continue }
+
+            var index = tracks.firstIndex { $0.end <= first.at }
+            if index == nil, let track = composition.addMutableTrack(
+                withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+                tracks.append((track, .zero, []))
+                index = tracks.count - 1
+            }
+            guard let index else { continue }
+            for piece in pieces {
+                try? tracks[index].track.insertTimeRange(piece.clip, of: source, at: piece.at)
+            }
+            let end = last.at + last.clip.duration
+            tracks[index].end = end
+            tracks[index].gains.append(VolumeEnvelope.Change(
+                span: TimeSpan(start: Timeline.seconds(first.at), end: Timeline.seconds(end)), gain: effect.gain, ease: 0))
+        }
+        let keyframes = timeline.sound.effectKeyframes.map { (Timeline.seconds($0.at), $0.gain) }
+        return tracks.map { entry in
+            (entry.track.trackID, timeline.sound.effectKeyframes, VolumeEnvelope.ramps(
+                keyframes: keyframes, changes: timeline.sound.effectChanges + entry.gains,
+                duration: timeline.timeMap.duration))
+        }
+    }
+
     // MARK: - Narration
 
     /// Lays each narration clip on one extra audio track at its session time.
@@ -577,21 +625,25 @@ struct LayerInstructionCompositionBuilder: CompositionBuilding {
 
     // MARK: - Audio
 
-    private func makeAudioMix(
-        lanes: [InsertedAudioLane],
-        voice: [CMPersistentTrackID],
-        keyframes voiceKeyframes: [ResolvedGainKeyframe]
-    ) -> AVAudioMix? {
-        guard !lanes.isEmpty || !voice.isEmpty else { return nil }
+    private typealias Levels = (CMPersistentTrackID, [ResolvedGainKeyframe], [VolumeEnvelope.Ramp])
+
+    private func makeAudioMix(_ tracks: [Levels]) -> AVAudioMix? {
+        guard !tracks.isEmpty else { return nil }
 
         let mix = AVMutableAudioMix()
-        let tracks = lanes.map { ($0.trackID, $0.lane.keyframes) } + voice.map { ($0, voiceKeyframes) }
-
-        mix.inputParameters = tracks.map { trackID, keyframes in
+        mix.inputParameters = tracks.map { trackID, keyframes, ramps in
             let parameters = AVMutableAudioMixInputParameters()
             parameters.trackID = trackID
-            for keyframe in keyframes {
-                parameters.setVolume(Float(keyframe.gain), at: keyframe.at)
+            if ramps.isEmpty {
+                for keyframe in keyframes {
+                    parameters.setVolume(Float(keyframe.gain), at: keyframe.at)
+                }
+            } else {
+                for ramp in ramps {
+                    parameters.setVolumeRamp(
+                        fromStartVolume: Float(ramp.from), toEndVolume: Float(ramp.to),
+                        timeRange: CMTimeRange(start: Timeline.time(seconds: ramp.start), end: Timeline.time(seconds: ramp.end)))
+                }
             }
             return parameters
         }

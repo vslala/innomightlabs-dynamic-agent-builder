@@ -37,10 +37,16 @@ struct SceneScript: Codable, Equatable, Sendable {
     var steps: [Step]
     /// Parts of a written page already drawn when the scene begins.
     var shown: [String]?
+    /// Record what the page plays.
+    var sound: Bool?
+    /// Pen and pop sounds as drawings appear.
+    var drawing_sounds: Bool?
 
     /// 16:9, so a take fills a 4K frame.
     static let window = WindowSize(width: 1440, height: 810)
-    private static let fields: Set<String> = ["scene", "name", "start_url", "intro", "outro", "steps", "shown"]
+    private static let fields: Set<String> = [
+        "scene", "name", "start_url", "intro", "outro", "steps", "shown", "sound", "drawing_sounds",
+    ]
     private static let stepFields: Set<String> = [
         "action", "target", "url", "text", "key", "y", "seconds", "say", "zoom", "highlight", "expect_url", "done_when", "ids",
     ]
@@ -75,7 +81,8 @@ struct SceneScript: Codable, Equatable, Sendable {
             id: id, title: name, startURL: start_url,
             allowedOrigins: Array(Set(origins + [startOrigin, Pages.origin])).sorted(),
             window: Self.window, intro: intro, outro: outro, shown: shown,
-            steps: try steps.enumerated().map { try demoStep($0.element, number: $0.offset + 1) }
+            steps: try steps.enumerated().map { try demoStep($0.element, number: $0.offset + 1) },
+            sound: sound, drawingSounds: drawing_sounds
         )
         do {
             try spec.validate()
@@ -88,6 +95,7 @@ struct SceneScript: Codable, Equatable, Sendable {
     /// The script as a person reads it: each action, with what is said over it.
     func markdown(number: Int) -> String {
         var lines = ["# Scene \(number): \(name)", "", "Starts at \(start_url.absoluteString)", ""]
+        if sound == true { lines += ["Records the page's sound.", ""] }
         if let intro { lines += ["> \(intro)", ""] }
         for (index, step) in steps.enumerated() {
             lines.append("\(index + 1). \(Self.describe(step))")

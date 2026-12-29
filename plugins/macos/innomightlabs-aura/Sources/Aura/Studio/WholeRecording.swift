@@ -64,6 +64,9 @@ enum WholeRecording {
     static func shareClips(of edit: SessionEdit, from source: SessionFolder, to target: SessionFolder) throws {
         let clips = edit.narration.map { (source.narrationClipURL(for: $0.id), target.narrationClipURL(for: $0.id)) }
             + edit.speechReplacements.map { (source.speechClipURL(for: $0.id), target.speechClipURL(for: $0.id)) }
+            + edit.effects.map {
+                (source.effectsURL.appendingPathComponent($0.file), target.effectsURL.appendingPathComponent($0.file))
+            }
         let files = FileManager.default
         for (from, to) in clips where files.fileExists(atPath: from.path) && !files.fileExists(atPath: to.path) {
             try files.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)

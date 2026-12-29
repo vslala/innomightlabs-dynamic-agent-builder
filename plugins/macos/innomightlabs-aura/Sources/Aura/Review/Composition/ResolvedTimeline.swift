@@ -117,6 +117,8 @@ struct ResolvedAudioLane: Equatable, Sendable {
     let segments: [PlacedSegment]
     /// Non-empty, sorted, deduplicated, and guaranteed to start at composition time zero.
     let keyframes: [ResolvedGainKeyframe]
+    /// The whole level curve when ranges or ducking shape it; empty when the keyframes say it all.
+    var ramps: [VolumeEnvelope.Ramp] = []
 
     /// The first segment's offset — what a consumer that reasons about "this lane" as a
     /// single thing (the transcript, which is produced from only the microphone's first
@@ -145,6 +147,25 @@ struct ResolvedNarration: Equatable, Sendable {
     let duration: CMTime
     /// Where the recording stops giving the line room; what is left plays through a hold there.
     let slotEnd: TimeInterval
+}
+
+/// A sound effect whose file is on disk and ready to play.
+struct ResolvedSoundEffect: Equatable, Sendable {
+    let id: UUID
+    let url: URL
+    /// Session time it starts.
+    let at: TimeInterval
+    let duration: CMTime
+    let gain: Double
+}
+
+/// The sound placed on the video and how loud the tracks made for it are.
+struct ResolvedSoundMix: Equatable, Sendable {
+    var effects: [ResolvedSoundEffect] = []
+    var effectKeyframes: [ResolvedGainKeyframe] = []
+    var effectChanges: [VolumeEnvelope.Change] = []
+    /// The curve for speech made for the video, when ranges shape the voice.
+    var voiceRamps: [VolumeEnvelope.Ramp] = []
 }
 
 /// What the compositor draws over the screen: the magnified region and the rendered cursor.
@@ -193,6 +214,7 @@ struct ResolvedTimeline: Equatable, Sendable {
     /// Nil when there is nothing to draw, so the cheap path stays available.
     var effects: ResolvedDemoEffects? = nil
     var narration: [ResolvedNarration] = []
+    var sound = ResolvedSoundMix()
 
     var duration: CMTime { timeMap.cmDuration }
     var hasVideo: Bool { base != nil }

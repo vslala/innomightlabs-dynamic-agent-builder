@@ -151,6 +151,30 @@ struct SessionDigest: Codable, Equatable, Sendable {
     /// A browser demo's steps and the polish on them. Absent for any other recording, so an
     /// ordinary session's digest is exactly what it always was.
     var demo: Demo? = nil
+    /// Sound effects and volume changes, with the handles to change them. Absent when there are none.
+    var sound: Sound? = nil
+
+    struct Sound: Codable, Equatable, Sendable {
+        struct Effect: Codable, Equatable, Sendable {
+            let id: String
+            let at: Double
+            let sound: String
+            let seconds: Double
+            let gain: Double
+        }
+        struct Range: Codable, Equatable, Sendable {
+            let id: String
+            let lane: String
+            let start: Double
+            let end: Double
+            let kind: String
+            let gain: Double
+        }
+        let effects: [Effect]
+        let volumeRanges: [Range]
+        /// Lanes lowered while someone speaks.
+        let ducked: [String]
+    }
 
     /// What happened in a browser take and how it has been dressed up, in recording time.
     ///
@@ -315,7 +339,8 @@ struct SessionDigest: Codable, Equatable, Sendable {
                 SpeechRef(id: $0.id.uuidString, start: round2($0.span.start), end: round2($0.span.end), text: String($0.text.prefix(200)))
             },
             speechReplacementsOmitted: max(0, document.speechReplacements.count - maxSpeechReplacements),
-            demo: demo(steps: demoSteps, document: document, cap: demoLimit)
+            demo: demo(steps: demoSteps, document: document, cap: demoLimit),
+            sound: sound(document, cap: demoLimit)
         )
     }
 
@@ -337,6 +362,20 @@ struct SessionDigest: Codable, Equatable, Sendable {
                 Demo.Line(id: $0.id.uuidString, at: round2($0.at), end: round2($0.end), text: String($0.text.prefix(200)))
             },
             omitted: omitted
+        )
+    }
+
+    private static func sound(_ document: SessionEdit, cap: Int) -> Sound? {
+        guard !document.effects.isEmpty || !document.volumeRanges.isEmpty else { return nil }
+        return Sound(
+            effects: document.effects.prefix(cap).map {
+                Sound.Effect(id: $0.id.uuidString, at: round2($0.at), sound: $0.name, seconds: round2($0.duration), gain: round2($0.gain))
+            },
+            volumeRanges: document.volumeRanges.prefix(cap).map {
+                Sound.Range(id: $0.id.uuidString, lane: $0.lane.rawValue, start: round2($0.span.start),
+                            end: round2($0.span.end), kind: $0.kind.rawValue, gain: round2($0.gain))
+            },
+            ducked: AudioLane.allCases.filter { document.settings(for: $0).ducks }.map(\.rawValue)
         )
     }
 

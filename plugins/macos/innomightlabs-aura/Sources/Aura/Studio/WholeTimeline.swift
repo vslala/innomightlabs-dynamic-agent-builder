@@ -34,16 +34,21 @@ enum WholeTimeline {
             whole.zooms += edit.zooms.map { var zoom = $0; zoom.span = zoom.span.moved(by: at); return zoom }
             whole.narration += edit.narration.map { var line = $0; line.at += at; return line }
             whole.speechReplacements += edit.speechReplacements.map { var new = $0; new.span = new.span.moved(by: at); return new }
+            whole.effects += edit.effects.map { var effect = $0; effect.at += at; return effect }
+            whole.volumeRanges += edit.volumeRanges.map { var range = $0; range.span = range.span.moved(by: at); return range }
             whole.cameraOverlay += overlay(of: scene)
         }
         // A cut or zoom that was split between two scenes is one again.
         whole.cuts = rejoined(whole.cuts, \.span)
         whole.zooms = rejoined(whole.zooms, \.span)
+        whole.volumeRanges = rejoined(whole.volumeRanges, \.span)
         whole.audioLanes = AudioLane.allCases.map { lane in
             let settings = scenes.map { $0.edit.settings(for: lane) }
             var joined = AudioLaneSettings(lane: lane)
             joined.muted = !settings.isEmpty && settings.allSatisfy(\.muted)
             joined.studioSound = settings.contains(where: \.studioSound)
+            // Lowering for speech where any scene with that sound asks for it.
+            joined.ducks = lane == .effects ? settings.allSatisfy(\.ducks) : settings.contains(where: \.ducks)
             joined.offset = settings.first?.offset ?? 0
             joined.gain = zip(scenes, settings).flatMap { scene, own -> [GainKeyframe] in
                 let start = GainKeyframe(t: scene.offset, gain: own.muted && !joined.muted ? 0 : scene.edit.gain(for: lane, at: 0))
@@ -159,6 +164,10 @@ enum WholeTimeline {
             new.span = span
             return new
         }
+        part.effects = whole.effects.filter { holds($0.at) }.map { var effect = $0; effect.at = rounded(effect.at - start); return effect }
+        part.volumeRanges = whole.volumeRanges.compactMap { range in
+            clipped(range.span).map { var new = range; new.span = $0; return new }
+        }
         part.cameraOverlay = whole.cameraOverlay.filter { holds($0.t) }.map {
             OverlayKeyframe(t: rounded($0.t - start), rect: $0.rect, visible: $0.visible)
         }
@@ -185,6 +194,8 @@ enum WholeTimeline {
         take(\.markers)
         take(\.zooms)
         take(\.narration)
+        take(\.effects)
+        take(\.volumeRanges)
         take(\.speechReplacements)
         take(\.cameraOverlay)
         take(\.audioLanes)

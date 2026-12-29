@@ -33,6 +33,7 @@ struct TimelineView: View {
         TimelineLane.allCases.filter { lane in
             if lane == .captions { return viewModel.showsCaptions && !viewModel.projection.cues.isEmpty }
             if lane == .voice, !(viewModel.store?.document.narration.isEmpty ?? true) { return true }
+            if lane == .effects { return !(viewModel.store?.document.effects.isEmpty ?? true) }
             if let audio = lane.audioLane {
                 return viewModel.timeline?.audio.contains { $0.lane == audio } ?? false
             }
@@ -71,6 +72,12 @@ struct TimelineView: View {
                     .onHover {
                         isHoveringLanes = $0
                         viewModel.isPointerOverTimeline = $0
+                    }
+                    .dropDestination(for: URL.self) { files, location in
+                        let time = stamp(atX: location.x, width: width).seconds
+                        let sounds = files.filter { SoundLibrary.extensions.contains($0.pathExtension.lowercased()) }
+                        for file in sounds { viewModel.addEffect(file: file, at: time) }
+                        return !sounds.isEmpty
                     }
                     .onAppear { viewModel.requestWaveformDetail(viewWidth: width) }
                     .onChange(of: window) { _, _ in viewModel.requestWaveformDetail(viewWidth: width) }
@@ -149,9 +156,21 @@ struct TimelineView: View {
                 .overlay(alignment: .topLeading) {
                     NarrationLaneView(viewModel: viewModel, window: window, width: width)
                 }
+                .overlay(alignment: .bottomLeading) {
+                    VolumeRangesView(viewModel: viewModel, lane: .microphone, window: window, width: width)
+                }
 
         case .systemAudio:
             AudioLaneWaveform(viewModel: viewModel, lane: .systemAudio, height: lane.height)
+                .overlay(alignment: .bottomLeading) {
+                    VolumeRangesView(viewModel: viewModel, lane: .systemAudio, window: window, width: width)
+                }
+
+        case .effects:
+            EffectLaneView(viewModel: viewModel, window: window, width: width, height: lane.height)
+                .overlay(alignment: .bottomLeading) {
+                    VolumeRangesView(viewModel: viewModel, lane: .effects, window: window, width: width)
+                }
         }
     }
 
@@ -368,6 +387,14 @@ private struct LaneLabel: View {
     private var menu: some View {
         if let audio = lane.audioLane {
             Button(isMuted ? "Unmute" : "Mute") { viewModel.setLaneMuted(audio, !isMuted) }
+            if audio != .microphone {
+                Toggle("Lower While Someone Speaks", isOn: Binding(
+                    get: { viewModel.store?.document.settings(for: audio).ducks ?? false },
+                    set: { viewModel.apply(.setLaneDucking(lane: audio, enabled: $0)) }))
+            }
+            if viewModel.selection != nil {
+                VolumePresetMenu(viewModel: viewModel, lane: audio)
+            }
             // Cleaning and sync are for something recorded; spoken lines need neither.
             if viewModel.probes.contains(where: { $0.kind.lane == audio }) {
                 Button(viewModel.isStudioSoundOn(audio) ? "Turn Off Studio Sound" : "Studio Sound") {
