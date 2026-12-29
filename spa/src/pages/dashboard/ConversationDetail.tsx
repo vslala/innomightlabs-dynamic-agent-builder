@@ -4,11 +4,13 @@ import { ArrowDown, ChevronLeft, Loader2, MessageSquare } from "lucide-react";
 import { ChatFormRenderer, type FormAnswer } from "../../components/chat/ChatFormRenderer";
 import { CanvasSidePanel } from "../../components/chat/CanvasSidePanel";
 import { ChatComposer } from "../../components/chat/ChatComposer";
+import { ChatSettingsPills } from "../../components/chat/ChatSettingsPills";
 import { TokenUsageIndicator, type LiveTokenUsageUpdate } from "../../components/chat/TokenUsageIndicator";
 import { ChatStreamRenderer } from "../../components/chat/ChatStreamRenderer";
 import { COMPACT_QUERY } from "../../components/dashboard/breakpoints";
 import { featureFlags } from "../../config/featureFlags";
 import { useFileAttachments } from "../../hooks/useFileAttachments";
+import { useChatSettings } from "../../hooks/useChatSettings";
 import { useConversationImages } from "../../hooks/useConversationImages";
 import { useConversationDocuments } from "../../hooks/useConversationDocuments";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -351,6 +353,11 @@ export function ConversationDetail() {
   }, [expanded]);
 
   const isIlaConversation = isIla(conversation?.agent_id);
+  const chatSettings = useChatSettings(
+    isIlaConversation ? undefined : conversation?.agent_id,
+    conversation?.conversation_id,
+    setChatError,
+  );
   // Ila shows the tool she's running as one line instead of a list, then the next; it steps aside once her reply streams in.
   const ilaWorkingStatus = isIlaConversation ? ilaStatus(toolActivities, isSending && !streamingContent) : null;
   // The trace of her finished tool calls stays up while the turn runs, even once her reply starts to stream.
@@ -770,6 +777,7 @@ export function ConversationDetail() {
       finish: finishTurn,
     };
 
+    await chatSettings.settled();
     await chatService.sendMessage(
       conversation.agent_id,
       conversation.conversation_id,
@@ -1175,6 +1183,15 @@ export function ConversationDetail() {
               }
               notice={composerNotice}
               statusIndicator={<TokenUsageIndicator agentId={conversation.agent_id} liveUsage={liveTokenUsage} />}
+              rightActions={
+                chatSettings.inputs.length > 0 && (
+                  <ChatSettingsPills
+                    inputs={chatSettings.inputs}
+                    values={chatSettings.values}
+                    onChange={chatSettings.change}
+                  />
+                )
+              }
               submitDisabled={!composerHasContent || isSending || uploadsInProgress}
               onAttachFiles={() => fileInputRef.current?.click()}
               onAttachDocuments={() => documentInputRef.current?.click()}

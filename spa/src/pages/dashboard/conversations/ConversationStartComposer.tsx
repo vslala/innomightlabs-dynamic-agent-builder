@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { Bot, Plus } from "lucide-react";
 import { ChatComposer } from "../../../components/chat/ChatComposer";
 import { TokenUsageIndicator } from "../../../components/chat/TokenUsageIndicator";
@@ -16,6 +16,8 @@ export type ConversationStartMode = "chat" | "image";
 interface ConversationStartComposerProps {
   agents: AgentResponse[];
   selectedAgentId: string;
+  /** Pickers for what this chat sets over the agent's settings, beside the agent picker. */
+  settings?: ReactNode;
   prompt: string;
   /** Files picked before the conversation exists; the conversation page uploads them. */
   files: File[];
@@ -38,6 +40,7 @@ interface ConversationStartComposerProps {
 export function ConversationStartComposer({
   agents,
   selectedAgentId,
+  settings,
   prompt,
   files,
   mode,
@@ -163,12 +166,15 @@ export function ConversationStartComposer({
           onChange: onDebugChange,
         }}
         rightActions={
-          <PillSelect
-            value={selectedAgentId}
-            options={agentOptions}
-            placeholder="Select agent"
-            onChange={onAgentChange}
-          />
+          <>
+            <PillSelect
+              value={selectedAgentId}
+              options={agentOptions}
+              placeholder="Select agent"
+              onChange={onAgentChange}
+            />
+            {settings}
+          </>
         }
       />
     </section>

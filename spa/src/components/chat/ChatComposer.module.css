@@ -45,6 +45,8 @@
 
 .phoneTopRow {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   min-width: 0;
   padding: 2px 4px 0;
 }
@@ -77,8 +79,11 @@
 }
 
 .rightActions {
-  min-width: 11rem;
-  max-width: 16rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
 }
 
 .roundIconButton {

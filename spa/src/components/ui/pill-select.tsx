@@ -17,13 +17,15 @@ interface PillSelectProps {
   value: string;
   options: PillSelectOption[];
   placeholder?: string;
+  /** What is being picked, for screen readers. */
+  label?: string;
   onChange: (value: string) => void;
 }
 
-export function PillSelect({ value, options, placeholder = "Select", onChange }: PillSelectProps) {
+export function PillSelect({ value, options, placeholder = "Select", label, onChange }: PillSelectProps) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className={styles.trigger}>
+      <SelectTrigger className={styles.trigger} aria-label={label}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>

@@ -8,6 +8,7 @@ This directory holds reusable React lifecycle/state logic; page-specific hooks c
 | --- | --- |
 | `useAppResume.ts` | Runs the latest handler when the tab or app returns to the foreground (`platform().lifecycle.onResume`) |
 | `useArtifactHtml.ts` | Gated authenticated text fetch; loading/loaded/failed discriminated state |
+| `useChatSettings.ts` | The composer's per-chat settings from the backend form: saves changes in a conversation (await `settled()` before sending), holds them for a new one until `saveTo` |
 | `useCanManageSettings.ts` | Settings-control visibility through SettingsAccessService |
 | `useFileAttachments.ts` | Chat attachment validation, reading, Excel conversion, and state |
 | `useConversationDocuments.ts` | The composer's documents: uploads not yet sent, upload, remove, `takeForSending()` (the message's references), and a 3 s poll only while one is still being read |

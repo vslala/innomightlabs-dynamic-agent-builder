@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { SearchInput } from "../../components/ui/search-input";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useChatSettings } from "../../hooks/useChatSettings";
+import { ChatSettingsPills } from "../../components/chat/ChatSettingsPills";
 import { conversationApiService } from "../../services/conversations";
 import { agentApiService, type AgentResponse } from "../../services/agents/AgentApiService";
 import { agentDisplayName } from "../../services/builder/ila";
@@ -43,6 +45,7 @@ export function Conversations() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const oneColumn = useMediaQuery(ONE_COLUMN_QUERY);
+  const chatSettings = useChatSettings(selectedAgentId || undefined);
 
   const loadAgents = async () => {
     try {
@@ -117,6 +120,10 @@ export function Conversations() {
         title: titleFromPrompt(message, mode),
         agent_id: selectedAgentId,
       });
+      // The conversation exists now; failing here only means it starts on the agent's own settings, which it shows.
+      await chatSettings
+        .saveTo(conversation.conversation_id)
+        .catch((err) => console.error("Error saving chat settings:", err));
       setPrompt("");
       setFiles([]);
       navigate(`/dashboard/conversations/${conversation.conversation_id}`, {
@@ -181,6 +188,9 @@ export function Conversations() {
     <ConversationStartComposer
       agents={agents}
       selectedAgentId={selectedAgentId}
+      settings={
+        <ChatSettingsPills inputs={chatSettings.inputs} values={chatSettings.values} onChange={chatSettings.change} />
+      }
       prompt={prompt}
       files={files}
       mode={mode}

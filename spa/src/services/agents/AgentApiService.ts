@@ -99,7 +99,20 @@ export interface Agent2AgentTaskResponse {
   task: Agent2AgentTask;
 }
 
+/** What one chat sets over its agent's settings, by the field names of the chat settings form. */
+export type ChatSettings = Record<string, string>;
+
 class AgentApiService {
+  /** The settings this chat offers: for a conversation, or for a new one with the agent. */
+  async getChatSettings(agentId: string, conversationId?: string): Promise<FormSchema> {
+    const query = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : "";
+    return httpClient.get<FormSchema>(`/agents/${agentId}/chat-settings${query}`);
+  }
+
+  async updateChatSettings(agentId: string, conversationId: string, settings: ChatSettings): Promise<void> {
+    await httpClient.put(`/agents/${agentId}/${conversationId}/chat-settings`, settings);
+  }
+
   /**
    * Get the form schema for creating an agent
    */
