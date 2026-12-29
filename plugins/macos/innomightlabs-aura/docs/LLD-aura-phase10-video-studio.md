@@ -12,6 +12,60 @@
 > browser recording, narration in the person's cloned voice, slides, zoom and cursor effects, and rendering.
 > Aura owns one video framework. Each agent is an interchangeable driver of it. ACP with Cursor is built first.
 
+## Implementation notes
+
+### Agent-first studio (built 2026-12-25)
+
+The owner's direction: **the agent is the recorder.** The person makes projects and talks; the agent explores,
+records and edits on its own. What that changes from the design below:
+
+- **No approval gate.** The agent records without asking; the person asks for changes afterwards. `storyboard_propose`,
+  approval digests and project allow-lists are not built. A take may visit only the sites the agent explored.
+  Exploring may visit any https site.
+- **The studio window** (`Studio/Views`) opens maximized at launch: projects, each with its chat, videos playing in
+  it, and setup cards for the agent and browser. The menu bar recorder stays. The manual browser-demo window and
+  demonstration capture are removed.
+- **Tools** (`Studio/Tools`), served over MCP: `browser_open`, `browser_look` (optionally with a screenshot),
+  `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_sign_in`, `browser_sign_out`,
+  `record_video`, `get_storyboard`, `video_timeline`, `video_edit`, `job_status`. The storyboard is
+  `StoryboardDraft`, turned into a `DemoSpec`. Long work is a job because Cursor abandons a tool call after about 60 s.
+- **Transport:** Aura's own binary run with `--aura-mcp-bridge` pipes the agent's stdio to a private Unix socket.
+  The MCP protocol is small enough to speak directly; no SDK.
+- **Permissions:** calls to Aura's tools are allowed; anything else the agent asks to do is shown to the person.
+  Cursor may ask before it names the server, so `CursorProvider` also reads its MCP call title.
+- **Edits** run the editor's own view model headlessly (`TakeEditor`), and captions now follow narration edits.
+- **Only Cursor** (ACP) is connected. The InnomightLabs cloud backend is not built.
+
+Spikes answered: Cursor connects to the MCP server passed in `session/new`, asks permission for each call, passes
+image results to the model, and times out a call after about 60 s.
+
+Verified with the real Cursor agent on a local practice site: it signed out, explored, signed in, recorded a narrated
+tour in about 70 s, and changed the closing line on request. **Not yet run on a real site with a real account**, or
+with the Voice Studio voice.
+
+### Browser demo, sign-in and narration (built 2026-12-25)
+
+The Phase 9 recorder is merged, and a bundled **InnomightLabs tour** (`innomightlabs-tour.json`) records the landing
+page, sign-in and five dashboard pages. Departures from the design below:
+
+- **The storyboard is the Phase 9 `DemoSpec`** for now: one browser scene. `StoryboardKit` and other scene kinds
+  come when a video needs more than a browser.
+- **Aura's own Chromium, not Google Chrome.** `BrowserEngineInstaller` downloads Node, `playwright-core` 1.66.1 and
+  Chrome for Testing 161 with pinned hashes, on consent. Its password manager is switched off in each profile: its
+  "Save password?" prompt was filmed, showing the username, and it would have kept its own copy.
+- **Sign-in** is a spec action, `{"action": "signIn", "doneWhen": …}`, not a tool. The session is cleared before
+  rehearsal and take, so both sign in the same way. The take pauses while signing in. A saved sign-in that fails
+  once is forgotten and the browser handed to the person.
+- **Login Keychain, not the data protection keychain**, which refused development builds
+  (`errSecMissingEntitlement`, -34018). Another program reading an item makes macOS ask the person. Revisit with
+  Developer ID signing.
+- **Narration uses the Voice Studio voice** when there is one, joined by `SpeechStitcher`; otherwise a macOS voice.
+- **Captions** come from the narration lines, written as the take's `transcript.json`.
+
+Verified end to end on a local practice site with a test password and a macOS voice: rehearsal, sign-in, recording,
+and an MP4 with SRT exported from the editor. No filled sign-in field appears in any frame. On the live site the
+tour was run as far as the Cognito sign-in form; **the dashboard steps have not run against the real dashboard**.
+
 ## Terms
 
 | Term | Meaning here |

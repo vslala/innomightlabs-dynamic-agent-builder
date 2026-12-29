@@ -52,6 +52,21 @@ def prompt(message):
         say(outcome.get("optionId", outcome["outcome"]))
         if command == "cancel":
             stop = "cancelled"
+    elif command == "mcp":
+        send({"method": "session/update", "params": {"update": {
+            "sessionUpdate": "tool_call_update", "toolCallId": "t1",
+            "rawInput": {"providerIdentifier": "aura", "toolName": "look"}}}})
+        reply = ask("session/request_permission", {
+            "toolCall": {"toolCallId": "t1", "title": "anything"},
+            "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}],
+        })
+        say(reply["result"]["outcome"]["outcome"])
+    elif command == "mcp-early":
+        reply = ask("session/request_permission", {
+            "toolCall": {"toolCallId": "t2", "title": "aura-look: look", "kind": "other"},
+            "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}],
+        })
+        say(reply["result"]["outcome"]["outcome"])
     elif command == "extension":
         reply = ask("vendor/question", {})
         say(json.dumps(reply.get("result") or reply["error"]["code"]))

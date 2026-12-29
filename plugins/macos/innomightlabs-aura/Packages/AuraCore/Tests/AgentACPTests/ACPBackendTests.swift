@@ -13,6 +13,7 @@ private struct FakeProvider: ACPProvider {
     var extensionReply: JSONValue?
 
     func handle(_ method: String, _ params: JSONValue) async -> JSONValue? { extensionReply }
+    func serverTool(of call: JSONValue) -> ToolReference? { CursorProvider().serverTool(of: call) }
 }
 
 final class ACPBackendTests: XCTestCase {
@@ -108,6 +109,31 @@ final class ACPBackendTests: XCTestCase {
         }
         XCTAssertEqual(turn.text, "yes")
         await session.close()
+    }
+
+    func testAPermissionRequestSaysWhichToolServerTheCallGoesTo() async throws {
+        let session = try await open()
+        var tools: [ToolReference?] = []
+        for command in ["mcp", "mcp-early", "permission"] {
+            _ = try await run(session, command) { request in
+                tools.append(request.tool)
+                await request.respond(request.options.first?.id)
+            }
+        }
+        let look = ToolReference(server: "aura", name: "look")
+        XCTAssertEqual(tools, [look, look, nil], "the agent's own tools name no server")
+        await session.close()
+    }
+
+    func testCursorOnlyReadsAServerFromItsOwnToolCallTitles() {
+        let cursor = CursorProvider()
+        func tool(_ title: String, _ kind: String) -> ToolReference? {
+            cursor.serverTool(of: ["title": .string(title), "kind": .string(kind)])
+        }
+        XCTAssertEqual(tool("aura-browser_open: browser_open", "other"), ToolReference(server: "aura", name: "browser_open"))
+        XCTAssertNil(tool("aura-browser_open: browser_open", "execute"), "a command is never taken for a tool")
+        XCTAssertNil(tool("aura-browser_open: rm", "other"))
+        XCTAssertNil(tool("Run aura-x: x now", "other"))
     }
 
     func testCancelAnswersPendingPermissionsAsCancelled() async throws {

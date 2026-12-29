@@ -1,13 +1,9 @@
 import AVFoundation
 import SwiftUI
 
-@main
 struct AuraApp: App {
+    @NSApplicationDelegateAdaptor private var app: AuraAppDelegate
     @StateObject private var recordingController: RecordingController
-    /// Held by the app, not by a view: review windows outlive the menu that opened them, and
-    /// the menu's content view does not exist most of the time.
-    private let reviewWindows = ReviewWindowPresenter()
-    private let settingsWindow = SettingsWindowPresenter()
 
     // Behind `FeatureFlags.isWakeWordListenerEnabled` and off by default — see there for why.
     // Still the Stage 2 manual-verification wiring: detections only reach a debug log, so
@@ -47,9 +43,10 @@ struct AuraApp: App {
 
     init() {
         let controller = RecordingController()
-        let presenter = reviewWindows
-        controller.onSessionCompleted = { folder in presenter.open(folder) }
         _recordingController = StateObject(wrappedValue: controller)
+        let delegate = app
+        controller.onSessionCompleted = { folder in delegate.reviewWindows.open(folder) }
+        let presenter = delegate.reviewWindows
 
         Task { @MainActor in Self.openSessionFromEnvironment(using: presenter) }
 
@@ -66,8 +63,9 @@ struct AuraApp: App {
         MenuBarExtra {
             MenuBarContentView(
                 controller: recordingController,
-                reviewWindows: reviewWindows,
-                settingsWindow: settingsWindow
+                reviewWindows: app.reviewWindows,
+                settingsWindow: app.settingsWindow,
+                studio: app.studio
             )
         } label: {
             // `.original` keeps the mark's colour. A menu bar image is templated by default,

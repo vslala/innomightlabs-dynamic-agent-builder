@@ -69,6 +69,8 @@ flowchart LR
 | `Agent/` | Talking to the agent and parsing suggestions | Apply edits itself |
 | `Audio/`, `Voice/` | Signal analysis, wake word | Depend on `Review/` |
 | `App/` | App shell, menus, preferences, feature flags | Hold domain logic |
+| `Studio/` | The agent-first studio: projects, chat, and the tools an agent works with (`Studio/Tools`) | Hand an agent a credential |
+| `Browser/` | Driving Aura's browser: exploring, rehearsing, recording, signing in | Depend on `Studio/` |
 
 `Packages/AuraCore` holds modules with no UI or video dependencies: `AgentKit` (what the app sees of any agent)
 and `AgentACP` (the Agent Client Protocol). A vendor's differences go in its `ACPProvider`, nowhere else.

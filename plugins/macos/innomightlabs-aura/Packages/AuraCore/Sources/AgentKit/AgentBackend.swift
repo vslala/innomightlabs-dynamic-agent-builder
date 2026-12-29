@@ -110,6 +110,16 @@ public struct ToolActivity: Equatable, Sendable {
     }
 }
 
+/// A tool offered by a server the client gave the agent.
+public struct ToolReference: Equatable, Sendable {
+    public let server: String
+    public let name: String
+    public init(server: String, name: String) {
+        self.server = server
+        self.name = name
+    }
+}
+
 public struct PermissionRequest: Sendable {
     public struct Option: Equatable, Sendable {
         public let id: String
@@ -124,12 +134,16 @@ public struct PermissionRequest: Sendable {
     }
 
     public let title: String
+    /// The server tool being called, when the agent says. Nil for its own tools.
+    public let tool: ToolReference?
     /// The whole input, so the person sees the full command they are allowing.
     public let detail: String
     public let options: [Option]
     private let answer: @Sendable (String?) async -> Void
 
-    public init(title: String, detail: String, options: [Option], answer: @escaping @Sendable (String?) async -> Void) {
+    public init(title: String, tool: ToolReference? = nil, detail: String, options: [Option],
+                answer: @escaping @Sendable (String?) async -> Void) {
+        self.tool = tool
         self.title = title
         self.detail = detail
         self.options = options

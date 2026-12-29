@@ -45,6 +45,8 @@ actor ACPSession: RPCHandler {
     private var turn: AsyncThrowingStream<AgentEvent, Error>.Continuation?
     private var cancelling = false
     private var waiting: [UUID: CheckedContinuation<String?, Never>] = [:]
+    /// Which server tool each call in this turn is.
+    private var tools: [String: ToolReference] = [:]
 
     init(peer: JSONRPCPeer, provider: any ACPProvider) {
         self.peer = peer
@@ -57,6 +59,7 @@ actor ACPSession: RPCHandler {
         guard turn == nil else { return continuation.finish(throwing: AgentError.busy) }
         turn = continuation
         cancelling = false
+        tools = [:]
         var content: [JSONValue] = []
         if let preface = await preface.take() { content.append(["type": "text", "text": .string(preface)]) }
         content.append(["type": "text", "text": .string(text)])
@@ -88,8 +91,11 @@ actor ACPSession: RPCHandler {
     }
 
     func notification(_ method: String, _ params: JSONValue) {
-        guard method == "session/update", let turn, let update = params["update"],
-              let event = Self.event(from: update) else { return }
+        guard method == "session/update", let turn, let update = params["update"] else { return }
+        if let id = update["toolCallId"]?.string, let tool = provider.serverTool(of: update) {
+            tools[id] = tool
+        }
+        guard let event = Self.event(from: update) else { return }
         turn.yield(event)
     }
 
@@ -115,6 +121,7 @@ actor ACPSession: RPCHandler {
             waiting[key] = continuation
             turn.yield(.permission(PermissionRequest(
                 title: call?["title"]?.string ?? "Run a tool",
+                tool: call?["toolCallId"]?.string.flatMap { tools[$0] } ?? call.flatMap(provider.serverTool),
                 detail: input.map { String(decoding: $0, as: UTF8.self) } ?? "",
                 options: options,
                 answer: { [weak self] choice in await self?.answer(key, choice) })))

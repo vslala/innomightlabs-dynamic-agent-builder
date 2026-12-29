@@ -1,3 +1,4 @@
+import AgentKit
 import Foundation
 
 /// Cursor's CLI, `agent acp`.
@@ -18,6 +19,19 @@ public struct CursorProvider: ACPProvider {
     /// Cursor does not accept a system prompt over ACP, but it reads `AGENTS.md`.
     public func prepare(workspace: URL, instructions: String) throws {
         try instructions.write(to: workspace.appending(path: "AGENTS.md"), atomically: true, encoding: .utf8)
+    }
+
+    /// Cursor names the MCP server and tool in an update's input, which it fills in itself. Its
+    /// permission request can arrive first, and then only says `server-tool: tool`, in a title it
+    /// writes for MCP calls, which are of kind `other`.
+    public func serverTool(of call: JSONValue) -> ToolReference? {
+        if let server = call["rawInput"]?["providerIdentifier"]?.string, let name = call["rawInput"]?["toolName"]?.string {
+            return ToolReference(server: server, name: name)
+        }
+        guard call["kind"]?.string == "other", let title = call["title"]?.string,
+              let match = title.wholeMatch(of: /([A-Za-z0-9_]+)-([A-Za-z0-9_]+): ([A-Za-z0-9_]+)/),
+              match.2 == match.3 else { return nil }
+        return ToolReference(server: String(match.1), name: String(match.2))
     }
 
     public func preface(for instructions: String) -> String? {

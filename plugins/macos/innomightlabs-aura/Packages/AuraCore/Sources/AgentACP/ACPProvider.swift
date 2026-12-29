@@ -21,6 +21,9 @@ public protocol ACPProvider: Sendable {
     /// Sent ahead of the first prompt of a new session.
     func preface(for instructions: String) -> String?
     func isSignInRequired(_ error: RPCError) -> Bool
+    /// Which server tool a tool call is, which the protocol has no field for. Given both updates
+    /// and permission requests, since either may be the first to say.
+    func serverTool(of call: JSONValue) -> ToolReference?
     /// A vendor extension the agent may call. Nil answers "method not found".
     func handle(_ method: String, _ params: JSONValue) async -> JSONValue?
 }
@@ -32,6 +35,7 @@ extension ACPProvider {
     public func preface(for instructions: String) -> String? { instructions }
     public func isSignInRequired(_ error: RPCError) -> Bool { error.code == -32000 }
     public func handle(_ method: String, _ params: JSONValue) async -> JSONValue? { nil }
+    public func serverTool(of call: JSONValue) -> ToolReference? { nil }
 }
 
 public enum ACPProviders {
