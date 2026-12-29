@@ -1362,7 +1362,7 @@ export const releaseMonths: { id: string; label: string }[] = changeLogEntries
   .filter((month, index, months) => months.indexOf(month) === index)
   .map((month) => ({
     id: month,
-    label: new Intl.DateTimeFormat("en", { month: "long", year: "numeric" }).format(
+    label: new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" }).format(
       new Date(`${month}-01T00:00:00Z`)
     ),
   }));
