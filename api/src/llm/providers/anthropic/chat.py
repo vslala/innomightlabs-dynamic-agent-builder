@@ -134,59 +134,24 @@ class AnthropicProvider(LLMProvider):
         try:
             # Call Anthropic streaming API
             async with client.messages.stream(**cast(Any, request_params)) as stream:
-                # Track current tool use block being accumulated
-                current_tool_use: dict[str, Any] | None = None
-
                 async for event in stream:
-                    # Handle text deltas
                     if event.type == "content_block_delta":
-                        delta = event.delta
-                        text_delta = getattr(delta, "text", None)
+                        text_delta = getattr(event.delta, "text", None)
                         if text_delta is not None:
                             yield LLMEvent(type="text", content=text_delta)
 
-                        # Handle tool input deltas
-                        elif getattr(delta, "partial_json", None) is not None:
-                            # Tool input is being streamed as partial JSON
-                            pass  # Accumulate in content_block_stop
-
-                    # Handle content block start (for tool use)
-                    elif event.type == "content_block_start":
-                        if hasattr(event.content_block, "type") and event.content_block.type == "tool_use":
-                            current_tool_use = {
-                                "id": event.content_block.id,
-                                "name": event.content_block.name,
-                                "input": ""
-                            }
-                            log.info(f"Tool use started: {event.content_block.name}")
-
-                    # Handle content block stop (emit complete tool_use)
                     elif event.type == "content_block_stop":
-                        if current_tool_use:
-                            # Get the final complete message to extract tool input
-                            final_message = await stream.get_final_message()
-                            
-                            # Find the matching tool use block
-                            for content_block in final_message.content:
-                                if hasattr(content_block, "type") and content_block.type == "tool_use":
-                                    if content_block.id == current_tool_use["id"]:
-                                        yield LLMEvent(
-                                            type="tool_use",
-                                            tool_use_id=content_block.id,
-                                            tool_name=content_block.name,
-                                            tool_input=content_block.input,
-                                        )
-                                        break
-                            
-                            current_tool_use = None
+                        # The SDK hands over each block whole as it closes. Asking it for the final message here
+                        # would read the rest of the stream, losing every later block, the usage and the stop.
+                        block = cast(Any, event).content_block
+                        if block.type == "tool_use":
+                            yield LLMEvent.tool_call(block.id, block.name, block.input)
 
-                    # Handle message stop event
                     elif event.type == "message_stop":
                         final_message = await stream.get_final_message()
                         stop_reason = final_message.stop_reason
                         log.info(f"Anthropic stream completed: {stop_reason}")
                         yield LLMEvent(type="stop", content=stop_reason_of(stop_reason, ANTHROPIC_STOP_REASONS))
-
                         yield usage_event(final_message.usage)
 
         except Exception as e:

@@ -78,7 +78,7 @@ class FakeAnthropicStream:
     client.messages.stream(...)."""
 
     def __init__(self, events, final_message):
-        self._events = events
+        self._events = iter(events)
         self._final_message = final_message
 
     async def __aenter__(self):
@@ -95,6 +95,8 @@ class FakeAnthropicStream:
             yield event
 
     async def get_final_message(self):
+        """Like the SDK, reads the rest of the stream first."""
+        list(self._events)
         return self._final_message
 
 
@@ -132,12 +134,14 @@ async def test_anthropic_provider_yields_usage_event_from_final_message(monkeypa
     assert usage_events[0].completion_tokens == 20
 
 
-def _stream_capturing_request(monkeypatch, usage) -> dict:
-    """Replace the client with one that answers with `usage` and keeps the request it was sent."""
+def _stream_events(monkeypatch, *events, usage=None) -> dict:
+    """Replace the client with one that streams `events` then ends with `usage`, and keeps the request it was sent."""
     request: dict = {}
     stream_obj = FakeAnthropicStream(
-        events=[SimpleNamespace(type="message_stop")],
-        final_message=SimpleNamespace(stop_reason="end_turn", usage=usage),
+        events=[*events, SimpleNamespace(type="message_stop")],
+        final_message=SimpleNamespace(
+            stop_reason="end_turn", usage=usage or SimpleNamespace(input_tokens=1, output_tokens=1)
+        ),
     )
 
     def stream(**kwargs):
@@ -151,8 +155,8 @@ def _stream_capturing_request(monkeypatch, usage) -> dict:
     return request
 
 
-async def _usage_of_a_call(**options):
-    events = [
+async def _events_of_a_call(**options):
+    return [
         event
         async for event in AnthropicProvider().stream_response(
             messages=chat_messages([{"role": "user", "content": [{"type": "text", "text": "Look this up"}, {"type": "text", "text": "Carry on"}]}]),
@@ -160,11 +164,14 @@ async def _usage_of_a_call(**options):
             **options,
         )
     ]
-    return next(event for event in events if event.type == "usage")
+
+
+async def _usage_of_a_call(**options):
+    return next(event for event in await _events_of_a_call(**options) if event.type == "usage")
 
 
 async def test_a_call_that_continues_a_conversation_marks_where_the_next_call_reads_the_cache(monkeypatch):
-    request = _stream_capturing_request(monkeypatch, SimpleNamespace(input_tokens=1, output_tokens=1))
+    request = _stream_events(monkeypatch)
 
     await _usage_of_a_call(cache_key="conversation-1")
 
@@ -174,7 +181,7 @@ async def test_a_call_that_continues_a_conversation_marks_where_the_next_call_re
 
 async def test_a_one_off_call_is_not_cached(monkeypatch):
     """Anthropic charges extra for a cache write, which a call nothing follows never reads back."""
-    request = _stream_capturing_request(monkeypatch, SimpleNamespace(input_tokens=1, output_tokens=1))
+    request = _stream_events(monkeypatch)
 
     await _usage_of_a_call()
 
@@ -194,10 +201,24 @@ def test_only_the_newest_messages_last_two_blocks_are_marked():
 
 
 async def test_the_prompt_counts_the_tokens_anthropic_read_from_and_wrote_to_the_cache(monkeypatch):
-    _stream_capturing_request(monkeypatch, SimpleNamespace(
+    _stream_events(monkeypatch, usage=SimpleNamespace(
         input_tokens=10, output_tokens=20, cache_read_input_tokens=900, cache_creation_input_tokens=90,
     ))
 
     usage = await _usage_of_a_call(cache_key="conversation-1")
 
     assert (usage.prompt_tokens, usage.cache_read_tokens, usage.cache_write_tokens) == (1000, 900, 90)
+
+
+async def test_every_tool_call_of_a_response_arrives_with_its_usage_and_stop(monkeypatch):
+    calls = [
+        SimpleNamespace(type="tool_use", id=call_id, name="get_record", input={"id": call_id})
+        for call_id in ("toolu_1", "toolu_2")
+    ]
+    _stream_events(monkeypatch, *(SimpleNamespace(type="content_block_stop", content_block=call) for call in calls))
+
+    events = await _events_of_a_call()
+
+    assert [(event.type, event.tool_use_id) for event in events] == [
+        ("tool_use", "toolu_1"), ("tool_use", "toolu_2"), ("stop", ""), ("usage", ""),
+    ]
