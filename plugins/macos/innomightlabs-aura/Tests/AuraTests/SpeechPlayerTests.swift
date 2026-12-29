@@ -6,6 +6,12 @@ import XCTest
 final class SpeechPlayerTests: XCTestCase {
     /// Regression: after one piece had finished, the next was never heard.
     func testPlaysAgainAfterFinishing() async throws {
+        // A sleeping Mac runs no audio cycles, and starting a player then raises an exception
+        // Swift cannot catch.
+        try XCTSkipIf(CGDisplayIsAsleep(CGMainDisplayID()) != 0, "The Mac is asleep.")
+        // A sleeping Mac runs no audio cycles, and starting a player then raises an exception
+        // Swift cannot catch.
+        try XCTSkipIf(CGDisplayIsAsleep(CGMainDisplayID()) != 0, "The Mac is asleep.")
         let player = SpeechPlayer()
         let length = 0.5
         let silence = [Float](repeating: 0, count: Int(SpeechAudio.sampleRate * length))

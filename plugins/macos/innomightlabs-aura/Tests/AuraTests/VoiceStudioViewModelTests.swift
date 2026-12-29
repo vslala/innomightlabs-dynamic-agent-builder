@@ -370,6 +370,16 @@ final class VoiceStudioViewModelTests: XCTestCase {
         XCTAssertFalse(model.canMakeAudio, "there is no voice yet")
     }
 
+    func testNarrationUsesTheClonedVoiceWhenThereIsOne() async throws {
+        let model = try await studioWithVoice(style: .expressive)
+        let voice = try NarrationVoice.resolve(studio: model.engine, store: store)
+
+        XCTAssertTrue(NarrationVoice.usesClone(studio: model.engine, store: store))
+        XCTAssertTrue(voice.cacheID.hasPrefix("clone:"))
+        XCTAssertEqual(voice.sample.style, .expressive)
+        XCTAssertEqual(voice.sample.audioURL, store.referenceURL)
+    }
+
     func testDeletingTheVoiceForgetsIt() async throws {
         let model = try await studioWithVoice()
 

@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 final class SettingsWindowPresenter: NSObject, NSWindowDelegate {
     private var window: NSWindow?
-    private lazy var voice = VoiceStudioViewModel(engine: .voiceStudio())
+    private lazy var voice = VoiceStudioViewModel(engine: .voiceStudio)
 
     func open() {
         // A closed window is rebuilt, so each opening shows the agents' current state.

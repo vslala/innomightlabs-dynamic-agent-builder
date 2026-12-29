@@ -1,6 +1,6 @@
 import Foundation
 
-/// Opt-in switches for work that isn't ready to be on by default.
+/// Runtime switches for features with explicit availability or privacy costs.
 ///
 /// Read from `UserDefaults`, so a flag can be flipped without a rebuild:
 ///

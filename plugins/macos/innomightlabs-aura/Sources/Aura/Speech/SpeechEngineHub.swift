@@ -32,13 +32,12 @@ final class SpeechEngineHub: ObservableObject {
         self.makeEngine = makeEngine
     }
 
-    /// Voice Studio's engine. A second hub, so it installs and loads apart from Speech Replacement's.
-    static func voiceStudio() -> SpeechEngineHub {
-        SpeechEngineHub(
-            installer: SpeechEngineInstaller(bundle: .chatterbox),
-            makeEngine: { ChatterboxSpeechEngine(bundleDirectory: $0) }
-        )
-    }
+    /// Voice Studio's engine. A second hub, so it installs and loads apart from Speech
+    /// Replacement's, and one for the app, so demos and settings never load the model twice.
+    static let voiceStudio = SpeechEngineHub(
+        installer: SpeechEngineInstaller(bundle: .chatterbox),
+        makeEngine: { ChatterboxSpeechEngine(bundleDirectory: $0) }
+    )
 
     var isReady: Bool { installer.isReady }
 
