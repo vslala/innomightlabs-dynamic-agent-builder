@@ -4,6 +4,7 @@ import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { OAuthReturn } from "./OAuthReturn";
 import { CommandPalette } from "./CommandPalette";
+import { navItems } from "./navItems";
 import { cn } from "../../lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { COMPACT_QUERY, isConversationThread } from "./breakpoints";
@@ -11,17 +12,11 @@ import { authService, type UserInfo } from "../../services/auth";
 import "./DashboardLayout.css";
 
 const pageTitles: Record<string, string> = {
-  "/dashboard": "Overview",
-  "/dashboard/agents": "Agents",
-  "/dashboard/automations": "Automations",
-  "/dashboard/conversations": "Conversations",
-  "/dashboard/artifacts": "Artifacts",
-  "/dashboard/knowledge-bases": "Knowledge Bases",
-  "/dashboard/connectors": "Connectors",
-  "/dashboard/iam": "IAM",
+  ...Object.fromEntries(navItems.map((item) => [item.to, item.label])),
+  "/dashboard/agents/new": "New Agent",
+  "/dashboard/agents/marketplace": "Agent Marketplace",
+  "/dashboard/automations/marketplace": "Automation Marketplace",
   "/dashboard/iam/members": "IAM — Members",
-  "/dashboard/whats-new": "What's New",
-  "/dashboard/settings": "Settings",
 };
 
 const NAVIGATION_ID = "dashboard-navigation";
@@ -114,6 +109,12 @@ export function DashboardLayout() {
     }
     if (location.pathname.startsWith("/dashboard/iam/members/")) {
       return "IAM — Member permissions";
+    }
+    if (location.pathname.startsWith("/dashboard/build/")) {
+      return "Build with Ila";
+    }
+    if (location.pathname.startsWith("/dashboard/leads/")) {
+      return "Leads";
     }
     // Check for agent detail page
     if (location.pathname.startsWith("/dashboard/agents/")) {

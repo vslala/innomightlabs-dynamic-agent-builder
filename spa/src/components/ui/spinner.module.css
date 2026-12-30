@@ -1,7 +1,7 @@
 @reference "tailwindcss";
 
 .spinner {
-  @apply animate-spin rounded-full border-2 border-[var(--gradient-start)] border-t-transparent;
+  @apply block animate-spin rounded-full border-2 border-[var(--gradient-start)] border-t-transparent;
 }
 
 .sizeSm {

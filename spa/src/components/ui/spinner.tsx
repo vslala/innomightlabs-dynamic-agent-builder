@@ -18,12 +18,13 @@ const spinnerVariants = cva(styles.spinner, {
 });
 
 export interface SpinnerProps
-  extends React.HTMLAttributes<HTMLDivElement>,
+  extends React.HTMLAttributes<HTMLSpanElement>,
     VariantProps<typeof spinnerVariants> {}
 
-const Spinner = React.forwardRef<HTMLDivElement, SpinnerProps>(
+const Spinner = React.forwardRef<HTMLSpanElement, SpinnerProps>(
   ({ className, size, ...props }, ref) => (
-    <div
+    // A span, so a spinner beside text is valid inside a paragraph or a button
+    <span
       ref={ref}
       className={cn(spinnerVariants({ size, className }))}
       {...props}
