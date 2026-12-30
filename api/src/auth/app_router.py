@@ -64,8 +64,8 @@ def _response(user: Identity, tokens: app_tokens.AppTokens) -> TokenResponse:
 @router.post("/token", response_model=TokenResponse)
 async def exchange_login_code(body: TokenRequest, app: str = Depends(authenticated_app)) -> TokenResponse:
     """Redeem the one-time code the login redirect carried for an access and refresh token."""
-    user_id = app_tokens.redeem_login_code(body.code, app)
-    user = _active(identity_repository.get(user_id) if user_id else None)
+    login = app_tokens.redeem_login_code(body.code, app)
+    user = _active(identity_repository.get(login.user_id) if login else None)
     return _response(user, app_tokens.issue_tokens(user, app))
 
 

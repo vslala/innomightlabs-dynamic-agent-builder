@@ -36,7 +36,7 @@ export function createFakePlatform(
       },
       complete: async (code) => {
         token = `token-for-${code}`;
-        return { isNewUser: false };
+        return {};
       },
       end: async () => {
         token = null;

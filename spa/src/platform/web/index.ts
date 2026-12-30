@@ -26,17 +26,11 @@ export function createWebPlatform(): Platform {
         window.location.href = loginUrl(provider, options?.invitation);
       },
       complete: async (code) => {
-        const session = await apiPost<{
-          token: string; is_new_user?: boolean; provider?: string | null; signup_event_id?: string | null;
-        }>("/auth/session", { code });
+        const session = await apiPost<{ token: string; signup_method?: string | null }>("/auth/session", { code });
         await tokens.save({ accessToken: session.token });
         // A new session starts in the account the API remembers, not the one the last person chose here.
         storage.remove("active_account_id");
-        return {
-          isNewUser: session.is_new_user === true,
-          method: session.provider ?? undefined,
-          signupEventId: session.signup_event_id ?? undefined,
-        };
+        return { signupMethod: session.signup_method ?? undefined };
       },
       // The web token is stateless: there is no server session to end.
       end: () => tokens.clear(),

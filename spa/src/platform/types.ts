@@ -29,13 +29,10 @@ export interface Platform {
   ready(): Promise<void>;
 }
 
-/** What finishing sign-in learned: whether this login created the account (GA sign_up), and how. */
+/** What finishing sign-in learned. */
 export interface AuthCompletion {
-  isNewUser: boolean;
-  /** OAuth provider name ("google" | "cognito"), when the server says. No PII. */
-  method?: string;
-  /** Random one-time id from the server, only for deduplicating the sign_up event locally. */
-  signupEventId?: string;
+  /** The provider, when this sign-in created the account. */
+  signupMethod?: string;
 }
 
 /** Starting and finishing sign-in. The adapter owns how a provider page opens and how the code is redeemed. */

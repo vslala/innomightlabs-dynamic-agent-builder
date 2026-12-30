@@ -3,6 +3,7 @@ import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
 import { httpClient } from '../services/http';
 import styles from './PaymentResult.module.css';
+import { trackSubscribeConversion } from '../lib/analytics';
 
 type CheckoutSessionResponse = {
   email: string;
@@ -16,45 +17,20 @@ type SubscriptionStatusResponse = {
   is_active: boolean;
 };
 
-declare global {
-  interface Window {
-    gtag?: (...args: unknown[]) => void;
-  }
-}
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Fire the Google Ads "Subscribe" conversion once per checkout session.
-// transaction_id lets Google dedupe; the sessionStorage flag avoids re-firing on refresh.
-const trackSubscribeConversion = (sessionId: string) => {
-  const key = `gads_conversion_${sessionId}`;
-  if (sessionStorage.getItem(key)) {
-    return;
-  }
-  sessionStorage.setItem(key, '1');
-  window.gtag?.('event', 'conversion', {
-    send_to: 'AW-880600478/SYbjCNTo-4odEJ7L86MD',
-    transaction_id: sessionId,
-  });
-};
-
 export function PaymentSuccess() {
+  const [sessionId] = useState(() => new URLSearchParams(window.location.search).get('session_id'));
   const [status, setStatus] = useState('Confirming payment...');
   const [email, setEmail] = useState<string | null>(null);
   const [tier, setTier] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    sessionId ? null : 'Missing checkout session. Please contact support.',
+  );
 
   useEffect(() => {
     let active = true;
-    const params = new URLSearchParams(window.location.search);
-    const sessionId = params.get('session_id');
-
-    if (!sessionId) {
-      setError('Missing checkout session. Please contact support.');
-      return () => {
-        active = false;
-      };
-    }
+    if (!sessionId) return;
 
     const pollSubscription = async () => {
       for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -102,7 +78,7 @@ export function PaymentSuccess() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [sessionId]);
 
   return (
     <>
