@@ -67,12 +67,63 @@
   margin-top: 4px;
 }
 
-.cursor {
+.column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.userColumn {
+  align-items: flex-end;
+}
+
+.userColumn .withImages {
+  align-self: stretch;
+}
+
+/* Always on screen for touch; with a pointer they wait for the message to be hovered or focused */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.userColumn .actions {
+  flex-direction: row-reverse;
+}
+
+.time {
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .actions {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .messageRow:hover .actions,
+  .actions:focus-within {
+    opacity: 1;
+  }
+}
+
+/* The typing caret sits at the end of the text being written, not on a line of its own */
+.streaming > div > p:last-child::after,
+.streaming > div > :is(ul, ol):last-child > li:last-child::after,
+.streaming > div > :is(h1, h2, h3):last-child::after {
+  content: "";
   display: inline-block;
   width: 0.5rem;
   height: 1rem;
-  margin-left: 2px;
+  margin-left: 3px;
   vertical-align: text-bottom;
+  border-radius: 2px;
   background: var(--gradient-start);
   animation: blink 1s step-end infinite;
 }
@@ -232,7 +283,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cursor {
+  .streaming > div > ::after,
+  .streaming li::after {
     animation: none;
   }
 }

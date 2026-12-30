@@ -5,9 +5,8 @@
 import { useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import { MermaidMarkdownPre } from "./mermaid-markdown";
+import { CodeBlock } from "./code-block";
 import remarkGfm from "remark-gfm";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 import type { Components } from "react-markdown";
 
 interface MarkdownRendererProps {
@@ -41,23 +40,7 @@ const baseComponents: Components = {
         );
       }
 
-      return (
-        <SyntaxHighlighter
-          style={oneDark}
-          language={match ? match[1] : "text"}
-          PreTag="div"
-          customStyle={{
-            margin: "0.75rem 0",
-            borderRadius: "0.5rem",
-            fontSize: "0.875rem",
-            maxWidth: "100%",
-            overflowX: "auto",
-          }}
-          wrapLongLines
-        >
-          {String(children).replace(/\n$/, "")}
-        </SyntaxHighlighter>
-      );
+      return <CodeBlock code={String(children).replace(/\n$/, "")} language={match ? match[1] : "text"} />;
     },
 
     // Styled paragraphs

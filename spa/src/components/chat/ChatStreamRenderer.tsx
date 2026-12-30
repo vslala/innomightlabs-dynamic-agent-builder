@@ -7,6 +7,8 @@ import { InlineCanvasCard } from "./InlineCanvasCard";
 import { ToolActivityCard } from "./ToolActivityCard";
 import { ToolActivitySummary } from "./ToolActivitySummary";
 import { AccordionPanel, MarkdownRenderer } from "../ui";
+import { CopyButton } from "../ui/copy-button";
+import { formatMessageTime } from "./messageTime";
 import { SubmittedFormMessage } from "./SubmittedFormMessage";
 import { isSubmittedFormMessage } from "./submittedFormParser";
 import { ConsentDecisionMessage } from "./consent/ConsentDecisionMessage";
@@ -218,32 +220,44 @@ function MessageRowView({ message, userPicture, userName, onExpandCanvas, render
   const isUser = message.role === "user";
   const hasImages = Boolean(message.images?.length);
 
+  // A submitted form or a decision is a record of a click, not text worth copying
+  const copyable =
+    Boolean(message.content) && !(isUser && isSubmittedFormMessage(message)) && !isConsentDecisionMessage(message);
+
   return (
-    <div className={cn(styles.row, isUser && styles.userRow)}>
+    <div className={cn(styles.row, styles.messageRow, isUser && styles.userRow)}>
       {isUser && <UserAvatar picture={userPicture} name={userName} />}
-      <div className={cn(styles.bubble, isUser ? styles.user : styles.assistant, hasImages && styles.withImages)}>
-        {message.content && (
-          <div className={styles.content}>
-            {isUser && isSubmittedFormMessage(message) ? (
-              <SubmittedFormMessage message={message} />
-            ) : isConsentDecisionMessage(message) ? (
-              <ConsentDecisionMessage message={message} />
-            ) : isUser ? (
-              message.content
-            ) : (
-              <MarkdownRenderer content={message.content} />
-            )}
-          </div>
-        )}
-        <Images images={message.image_attachments} />
-        <Images images={message.images} />
-        {message.canvases?.map((canvas) => (
-          <InlineCanvasCard key={canvas.artifact_id} canvas={canvas} onExpand={onExpandCanvas ?? noop} />
-        ))}
-        {message.consents?.map((consent) => (
-          <Fragment key={consent.consent_id}>{renderConsent?.(consent)}</Fragment>
-        ))}
-        <Attachments attachments={message.attachments} references={message.references} />
+      <div className={cn(styles.column, isUser && styles.userColumn)}>
+        <div className={cn(styles.bubble, isUser ? styles.user : styles.assistant, hasImages && styles.withImages)}>
+          {message.content && (
+            <div className={styles.content}>
+              {isUser && isSubmittedFormMessage(message) ? (
+                <SubmittedFormMessage message={message} />
+              ) : isConsentDecisionMessage(message) ? (
+                <ConsentDecisionMessage message={message} />
+              ) : isUser ? (
+                message.content
+              ) : (
+                <MarkdownRenderer content={message.content} />
+              )}
+            </div>
+          )}
+          <Images images={message.image_attachments} />
+          <Images images={message.images} />
+          {message.canvases?.map((canvas) => (
+            <InlineCanvasCard key={canvas.artifact_id} canvas={canvas} onExpand={onExpandCanvas ?? noop} />
+          ))}
+          {message.consents?.map((consent) => (
+            <Fragment key={consent.consent_id}>{renderConsent?.(consent)}</Fragment>
+          ))}
+          <Attachments attachments={message.attachments} references={message.references} />
+        </div>
+        <div className={styles.actions}>
+          {copyable && <CopyButton value={message.content} label="Copy message" />}
+          <time className={styles.time} dateTime={message.created_at}>
+            {formatMessageTime(message.created_at)}
+          </time>
+        </div>
       </div>
     </div>
   );
@@ -342,9 +356,8 @@ export function ChatStreamRenderer({
         if (item.kind === "streaming") {
           return (
             <div key={item.key} className={styles.row}>
-              <div className={cn(styles.bubble, styles.assistant)}>
+              <div className={cn(styles.bubble, styles.assistant, styles.streaming)}>
                 <MarkdownRenderer content={item.content} isStreaming />
-                <span className={styles.cursor} aria-hidden="true" />
               </div>
             </div>
           );

@@ -1,0 +1,34 @@
+.block {
+  margin: 0.75rem 0;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.625rem;
+  /* oneDark's own background, so the header reads as part of the block in both themes */
+  background: #282c34;
+  white-space: normal;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px 2px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.language {
+  color: #9da5b4;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+}
+
+.block .copy {
+  color: #9da5b4;
+}
+
+.block .copy:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
