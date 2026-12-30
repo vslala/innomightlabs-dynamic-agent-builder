@@ -44,4 +44,14 @@ struct AuraTool {
         ]
         self.run = run
     }
+
+    /// Runs the tool, first refusing arguments it does not take.
+    @MainActor
+    func call(_ arguments: JSONValue) async throws -> ToolResult {
+        if case .object(let given) = arguments, case .object(let allowed)? = inputSchema["properties"],
+           let unknown = given.keys.first(where: { allowed[$0] == nil }) {
+            return .failure("\(name) takes no argument named \(unknown). It takes: \(allowed.keys.sorted().joined(separator: ", ")).")
+        }
+        return try await run(arguments)
+    }
 }

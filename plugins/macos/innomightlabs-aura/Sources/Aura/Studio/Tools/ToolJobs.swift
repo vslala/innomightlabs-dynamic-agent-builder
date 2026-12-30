@@ -51,6 +51,16 @@ final class ToolJobs {
         return jobs[id]
     }
 
+    var running: [String] {
+        jobs.values.filter { $0.status != .done && $0.status != .failed }.map(\.job_id).sorted()
+    }
+
+    /// Waits for a job however long it takes.
+    func outcome(_ id: String) async -> Snapshot? {
+        await tasks[id]?.value
+        return jobs[id]
+    }
+
     func cancelAll() {
         tasks.values.forEach { $0.cancel() }
     }

@@ -1,0 +1,26 @@
+{
+  "tram-depot": { "description": "An old tram depot at dusk: rails, pillars, hanging lanterns and a parked tram.", "content": {
+    "sky": ["#141a3a", "#d9785f"],
+    "fog": { "color": "#6b4a62", "near": 9, "far": 34 },
+    "ground": { "color": "#4a4458", "lines": "#5d566d" },
+    "light": { "color": "#ffd9b0", "intensity": 2.3, "from": [4, 6, 3] },
+    "ambient": { "color": "#8b8fd0", "intensity": 1.25 },
+    "things": [
+      { "shape": "box", "at": [0, 0.02, -1.7], "size": [30, 0.04, 0.09], "color": "#2a2731" },
+      { "shape": "box", "at": [0, 0.02, -2.7], "size": [30, 0.04, 0.09], "color": "#2a2731" },
+      { "shape": "box", "at": [-9, 0.012, -2.2], "size": [0.22, 0.02, 1.5], "color": "#4b3529", "repeat": { "count": 31, "step": [0.6, 0, 0] } },
+      { "shape": "box", "at": [-8.4, 2.2, -3.9], "size": [0.34, 4.4, 0.34], "color": "#7d4a3f", "repeat": { "count": 6, "step": [3.4, 0, 0] } },
+      { "shape": "box", "at": [0, 4.5, -3.9], "size": [20, 0.3, 0.5], "color": "#5d3530" },
+      { "shape": "box", "at": [2.6, 1.35, -5.6], "size": [6.2, 2.1, 1.6], "color": "#2f7d72" },
+      { "shape": "box", "at": [2.6, 2.52, -5.6], "size": [6.4, 0.24, 1.7], "color": "#e6d8b8" },
+      { "shape": "box", "at": [0.3, 1.72, -4.78], "size": [0.82, 0.74, 0.04], "color": "#ffd98a", "glow": true, "repeat": { "count": 5, "step": [1.15, 0, 0] } },
+      { "shape": "cylinder", "at": [0.7, 0.26, -4.9], "size": [0.27, 0.14], "rotate": [90, 0, 0], "color": "#1d1b24", "repeat": { "count": 4, "step": [1.27, 0, 0] } },
+      { "shape": "cylinder", "at": [-7, 3.9, -3.3], "size": [0.008, 0.9], "color": "#1d1b24", "repeat": { "count": 9, "step": [1.75, 0, 0] } },
+      { "shape": "sphere", "at": [-7, 3.35, -3.3], "size": [0.19], "color": "#ffb45e", "glow": true, "repeat": { "count": 9, "step": [1.75, 0, 0] } },
+      { "shape": "box", "at": [-5.6, 0.45, -3.4], "size": [0.9, 0.9, 0.9], "color": "#8a6a45", "rotate": [0, 24, 0] },
+      { "shape": "box", "at": [-5.2, 1.2, -3.5], "size": [0.6, 0.6, 0.6], "color": "#9b7a52", "rotate": [0, -15, 0] },
+      { "shape": "box", "at": [-11, 3, -9], "size": [6, 6, 0.4], "color": "#2b2848", "repeat": { "count": 4, "step": [7.3, 0, -0.4] } }
+    ],
+    "particles": { "kind": "embers", "count": 260, "color": "#ffc27a" }
+  } }
+}

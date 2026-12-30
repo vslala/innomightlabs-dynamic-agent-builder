@@ -14,6 +14,11 @@ final class ProjectSession: ObservableObject {
     /// The scene last jumped to, highlighted in the panels.
     @Published var selectedScene: String?
     @Published var tab = InspectorTab.chat
+    /// Words to add to what is being written, such as a library asset picked to use.
+    @Published var mentioned: String?
+    /// Counts changes to the library, so the panel showing it reads it again.
+    @Published private(set) var libraryRevision = 0
+    var assets: AssetLibrary { takes.assets }
     /// Choices made on a question card and not yet sent.
     @Published var drafts: [UUID: [String: QuestionSet.Answer]] = [:]
     /// Files chosen and not yet sent.
@@ -66,6 +71,7 @@ final class ProjectSession: ObservableObject {
         toolbox.onProjectChange = { [weak self] change in self?.update(change) }
         toolbox.onScenesChanged = { [weak self] scene in self?.refreshScenes(show: scene) }
         toolbox.onExport = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+        toolbox.onLibraryChanged = { [weak self] in self?.libraryRevision += 1 }
         toolbox.onQuestions = { [weak self] questions in
             self?.append(.questions(questions))
             // What the agent says after asking belongs below the card.
@@ -196,6 +202,11 @@ final class ProjectSession: ObservableObject {
     }
 
     /// Copies files into the project; they go with the next message.
+    func mention(_ words: String) {
+        mentioned = words
+        tab = .chat
+    }
+
     func attach(_ files: [URL]) {
         attachProblem = nil
         for file in files {
@@ -205,6 +216,7 @@ final class ProjectSession: ObservableObject {
                 attaching.append(try store.attach(file, to: project.id))
                 // A sound they give a project is theirs to use in any of them.
                 if SoundLibrary.extensions.contains(file.pathExtension.lowercased()) { try takes.sounds.add(file) }
+                if file.pathExtension.lowercased() == "vrm" { try takes.assets.addModel(file) }
             } catch {
                 attachProblem = error.localizedDescription
             }
@@ -266,12 +278,31 @@ final class ProjectSession: ObservableObject {
             // What the person changed by hand is picked up first, as theirs.
             await syncTimeline()
             await run(prompt(for: text, attached: attached))
+            await followUpJobs()
             await toolbox.turnEnded()
             await syncTimeline()
             isWorking = false
             permission = nil
             save()
         }
+    }
+
+    /// An agent may end its turn while a render or export is still going. It is told when that
+    /// ends, so it can finish the work rather than leave it to the person to ask.
+    private func followUpJobs() async {
+        for _ in 0..<8 {
+            let running = toolbox.runningJobs
+            guard !running.isEmpty, !Task.isCancelled, !hasOpenQuestions else { return }
+            let outcomes = await toolbox.outcomes(of: running)
+            guard !Task.isCancelled, !outcomes.isEmpty else { return }
+            startsNewMessage = true
+            await run("[Aura: what you left running has ended.\n\(outcomes)\nCarry on if anything is left to do; "
+                      + "otherwise tell them briefly.]")
+        }
+    }
+
+    private var hasOpenQuestions: Bool {
+        items.contains { if case .questions(let asked) = $0.content { !asked.isClosed } else { false } }
     }
 
     /// What the agent is told: the message, files sent with it, and where the person is on the video,
@@ -396,7 +427,7 @@ final class ProjectSession: ObservableObject {
             startsNewMessage = false
         case .permission(let request):
             // Aura's own tools are what the person asked for; anything else is theirs to decide.
-            if let tool = request.tool, tool.server == "aura", toolbox.tools.contains(where: { $0.name == tool.name }),
+            if let tool = request.tool, tool.server == "aura", toolbox.tool(named: tool.name) != nil,
                let allow = request.options.first(where: { $0.kind == "allow_once" }) {
                 await request.respond(allow.id)
             } else {

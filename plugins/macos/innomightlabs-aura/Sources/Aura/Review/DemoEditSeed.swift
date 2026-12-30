@@ -137,28 +137,35 @@ enum DemoEditSeed {
 }
 
 extension EditDocumentStore {
-    /// Called when a browser take is first opened. The marker is bookkeeping, not an
+    /// Called when a take Aura made is first opened. The marker is bookkeeping, not an
     /// effect, so it precedes the undo snapshot: undoing the seed removes the zooms and narration
     /// as one step without making the next open seed them again.
     @MainActor
     func seedDemoEffects(from folder: SessionFolder) {
-        guard !document.hasSeededDemoEffects,
-              let spec = try? JSONDecoder().decode(DemoSpec.self, from: Data(contentsOf: folder.demoSpecURL)),
-              let viewport = try? JSONDecoder().decode(BrowserViewportMetadata.self, from: Data(contentsOf: folder.viewportURL)),
-              let log = try? JSONDecoder().decode(ActionLog.self, from: Data(contentsOf: folder.actionLogURL)) else { return }
+        guard !document.hasSeededDemoEffects else { return }
         let narration = (try? JSONDecoder().decode([NarrationLine].self, from: Data(contentsOf: folder.narrationLinesURL))) ?? []
         // Placed by the clock, so moved to where the picture they belong to shows.
         let delay = RecordingManifest.load(from: folder.manifestURL)?.pictureDelay ?? 0
         let effects = ((try? JSONDecoder().decode([SoundEffect].self, from: Data(contentsOf: folder.effectListURL))) ?? [])
             .map { var effect = $0; effect.at += delay; return effect }
+        let spec = try? JSONDecoder().decode(DemoSpec.self, from: Data(contentsOf: folder.demoSpecURL))
+        let viewport = try? JSONDecoder().decode(BrowserViewportMetadata.self, from: Data(contentsOf: folder.viewportURL))
+        let log = try? JSONDecoder().decode(ActionLog.self, from: Data(contentsOf: folder.actionLogURL))
+        // A browser take needs all three; an animated scene has only what was said and heard.
+        let operations: [EditOperation]
+        if let spec, let viewport, let log {
+            operations = DemoEditSeed.operations(
+                spec: spec, log: log, viewport: viewport, narration: narration,
+                recordingDuration: document.recordingDuration, effects: effects)
+        } else if spec == nil, !narration.isEmpty || !effects.isEmpty {
+            operations = narration.map(EditOperation.setNarration) + effects.map(EditOperation.setEffect)
+        } else {
+            return
+        }
         repair {
             $0.hasSeededDemoEffects = true
             return true
         }
-        let operations = DemoEditSeed.operations(
-            spec: spec, log: log, viewport: viewport, narration: narration,
-            recordingDuration: document.recordingDuration, effects: effects
-        )
         // One undo step, so a user who dislikes the polish removes all of it with one Cmd+Z.
         apply(operations)
     }

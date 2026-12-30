@@ -99,6 +99,8 @@ final class SharedTimeline {
     func export(status: (String) -> Void) async throws -> URL {
         status("Putting the scenes together")
         guard let recording = try await sync() else { throw TakeError.export("no scene has been recorded yet") }
+        let length = store.scenes(project().id).compactMap { $0.take?.duration }.reduce(0, +)
+        try DiskSpace.require(seconds: length, at: DiskSpace.bytesPerExportedSecond, on: store.root)
         status("Rendering the video")
         let exported = store.exportedVideos(project().id).count
         let output = store.exports(project().id).appendingPathComponent("video-\(exported + 1).mp4")

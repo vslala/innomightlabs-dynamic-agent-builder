@@ -57,7 +57,7 @@ final class StudioModel: ObservableObject {
         if let session = sessions[project.id] { return session }
         let session = ProjectSession(
             project: project, store: store, takes: takes, backend: { [agents] in agents.backend },
-            makeToolbox: { [store, engine, takeRecorder, vault] current, timeline in
+            makeToolbox: { [store, takes, engine, takeRecorder, vault] current, timeline in
                 let profile = store.browserProfile(project.id)
                 return StudioToolbox(
                     project: current, store: store,
@@ -65,7 +65,10 @@ final class StudioModel: ObservableObject {
                     explorer: BrowserExplorer(
                         profile: profile, pages: store.pagesFolder(project.id), preview: store.liveView(project.id)
                     ) { try engine.browser() },
-                    timeline: timeline
+                    timeline: timeline,
+                    animator: AnimationProducer(
+                        browser: { try engine.browser() }, library: takes.assets, sounds: takes.sounds,
+                        recordings: takes.directory)
                 )
             },
             changed: { [weak self] changed in

@@ -43,13 +43,8 @@ struct MCPProtocol {
         guard let tool = tools.first(where: { $0.name == name }) else {
             return .failure("There is no tool named \(name).")
         }
-        let arguments = params?["arguments"] ?? [:]
-        if case .object(let given) = arguments, case .object(let allowed)? = tool.inputSchema["properties"],
-           let unknown = given.keys.first(where: { allowed[$0] == nil }) {
-            return .failure("\(name) takes no argument named \(unknown).")
-        }
         do {
-            return try await tool.run(arguments)
+            return try await tool.call(params?["arguments"] ?? [:])
         } catch {
             return .failure(error.localizedDescription)
         }

@@ -29,7 +29,12 @@ targets:
       - path: Sources/Aura
         excludes:
           - Resources/aura-browser-host.mjs
+          - Resources/stage
       - path: Sources/Aura/Resources/aura-browser-host.mjs
+        buildPhase: resources
+      # A folder reference, so the renderer's modules keep the paths they import each other by.
+      - path: Sources/Aura/Resources/stage
+        type: folder
         buildPhase: resources
     dependencies:
       - package: AuraCore

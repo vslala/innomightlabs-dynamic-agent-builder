@@ -121,12 +121,15 @@ final class TakeLibrary {
     private let wordTimer: (any WordTimer)?
     /// The person's sounds and Aura's, shared by every recording.
     let sounds: SoundLibrary
+    /// The characters, motions and sets of animated scenes, shared the same way.
+    let assets: AssetLibrary
     private var open: [String: Open] = [:]
     private var watching: [String: AnyCancellable] = [:]
     private var claims: [ObjectIdentifier: () -> Set<String>] = [:]
 
     init(speech: SpeechEngineHub, directory: URL = SessionFolder.defaultBaseDirectory, wordTimer: (any WordTimer)? = nil) {
         sounds = SoundLibrary(folder: directory.appendingPathComponent("Sounds", isDirectory: true))
+        assets = AssetLibrary(folder: directory.appendingPathComponent("Library", isDirectory: true))
         self.wordTimer = wordTimer
         self.speech = speech
         self.directory = directory

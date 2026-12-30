@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -12,7 +12,10 @@ export const MAX_LINE = 2 * 1024 * 1024;
 export const PAGES_ORIGIN = 'https://pages.aura.invalid';
 const PAGE_TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8',
   json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-  gif: 'image/gif', webp: 'image/webp', woff2: 'font/woff2', mp4: 'video/mp4' };
+  gif: 'image/gif', webp: 'image/webp', woff2: 'font/woff2', mp4: 'video/mp4', vrm: 'model/gltf-binary' };
+// The renderer of animated scenes, a folder beside this script.
+const RENDERER = 'aura/stage/';
+const RENDERER_FILE = /^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/){0,4}[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
 const STAGE_FILES = { 'aura/stage.js': 'aura-stage.js', 'aura/mermaid.min.js': 'mermaid.min.js', 'aura/rough.js': 'rough.js' };
 const partNames = names => Array.isArray(names) && names.length <= 200 && names.every(n => typeof n === 'string' && n.length <= 200);
 const isPage = url => { try { return new URL(url).origin === PAGES_ORIGIN; } catch { return false; } };
@@ -401,10 +404,13 @@ export class BrowserHost {
   // Only files directly in the folder: the name can hold no separator.
   async servePage(route) {
     let name = new URL(route.request().url()).pathname.slice(1), folder = this.pagesDir;
-    // Aura's drawing stage and its libraries ship beside this script.
-    if (Object.hasOwn(STAGE_FILES, name)) { folder = dirname(fileURLToPath(import.meta.url)); name = STAGE_FILES[name]; }
+    const beside = dirname(fileURLToPath(import.meta.url));
+    let allowed = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
+    // Aura's drawing stage and its libraries ship beside this script, and so does the renderer.
+    if (name.startsWith(RENDERER)) { folder = join(beside, 'stage'); name = name.slice(RENDERER.length); allowed = RENDERER_FILE; }
+    else if (Object.hasOwn(STAGE_FILES, name)) { folder = beside; name = STAGE_FILES[name]; }
     const type = PAGE_TYPES[name.split('.').pop()?.toLowerCase()];
-    if (!/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(name) || !type) return route.fulfill({ status: 404, body: 'Not found' });
+    if (!allowed.test(name) || !type) return route.fulfill({ status: 404, body: 'Not found' });
     try { return await route.fulfill({ status: 200, contentType: type, body: await readFile(join(folder, name)) }); }
     catch { return route.fulfill({ status: 404, body: 'Not found' }); }
   }
@@ -733,8 +739,30 @@ export class BrowserHost {
     const image = await whenSettled(() => this.page.screenshot({ type: 'jpeg', quality: 55 }));
     return { jpeg: image.toString('base64') };
   }
+  // Animated scenes: the renderer's page loads the scene written beside it, then is asked for
+  // pictures. Large results go to files, so the answers stay small.
+  async scene({ call, options, output }) {
+    await this.guard({ allowBlank: true, allowNavigation: true });
+    if (!this.pagesDir) fail('invalidRequest');
+    if (call === 'open') {
+      await this.page.goto(`${PAGES_ORIGIN}/${RENDERER}index.html`);
+      await this.page.waitForFunction(() => !!window.auraStage, null, { timeout: 30000 });
+    } else if (call !== 'sheet' && call !== 'encode') fail('unknownCommand');
+    const result = await this.page.evaluate(([call, options]) => window.auraStage[call](options), [call, options ?? {}]);
+    if (result.problem) return { problem: result.problem };
+    if (call === 'open') return { answer: JSON.stringify(result) };
+    if (!text(output, 8192) || !output.startsWith('/')) fail('invalidRequest');
+    if (call === 'sheet') await writeFile(output, Buffer.from(result.jpeg, 'base64'));
+    else {
+      await appendFile(output, Buffer.from(result.data, 'base64'));
+      if (result.description) await writeFile(`${output}.avcc`, Buffer.from(result.description, 'base64'));
+      this.writePreview(Buffer.from(result.preview, 'base64'));
+    }
+    return {};
+  }
   async command(c) {
     switch (c.cmd) {
+      case 'scene': return this.scene(c);
       case 'launch': return this.launch(c);
       case 'perform': return this.perform(c.action, c.pacing);
       case 'check': return this.check(c.expectation, c.timeout);
@@ -799,7 +827,7 @@ export function runStdio() {
     if (c.cmd === 'close' && busy) { shutdown(); return; }
     if (busy) { write({ id: c.id, ok: false, error: 'busy' }); return; }
     busy = true;
-    const budget = c.cmd === 'perform' ? 135000 : c.cmd === 'check' && bounded(c.timeout, 0, 120) ? c.timeout * 1000 + 5000 : 35000;
+    const budget = c.cmd === 'perform' || c.cmd === 'scene' ? 135000 : c.cmd === 'check' && bounded(c.timeout, 0, 120) ? c.timeout * 1000 + 5000 : 35000;
     const timer = setTimeout(() => { write({ id: c.id, ok: false, error: 'timedOut' }); shutdown(); }, budget);
     void host.command(c).then(result => write({ id: c.id, ok: true, ...result }), error => {
       // Playwright errors include values, DOM snippets and URLs. Never send or log their messages.

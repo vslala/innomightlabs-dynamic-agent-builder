@@ -10,6 +10,13 @@ struct ProjectChatView: View {
     @State private var choosingFiles = false
     @FocusState private var composing: Bool
 
+    private func takeMention() {
+        guard let words = session.mentioned else { return }
+        session.mentioned = nil
+        draft = draft.isEmpty ? "Use \(words). " : "\(draft.trimmingCharacters(in: .whitespaces)) Use \(words). "
+        composing = true
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             SetupBanner(studio: studio, engine: studio.engine)
@@ -25,6 +32,8 @@ struct ProjectChatView: View {
             if case .success(let files) = result { session.attach(files) }
         }
         .onAppear { composing = true }
+        .onAppear(perform: takeMention)
+        .onChange(of: session.mentioned) { takeMention() }
     }
 
     private var transcript: some View {

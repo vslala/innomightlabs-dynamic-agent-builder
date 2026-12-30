@@ -29,7 +29,7 @@ final class MCPServerTests: XCTestCase {
         let argument = await call("echo", ["txt": "hi"])
 
         XCTAssertEqual(tool?["result"]?["isError"]?.bool, true)
-        XCTAssertEqual(argument?["result"]?["content"]?.array?.first?["text"]?.string, "echo takes no argument named txt.")
+        XCTAssertEqual(argument?["result"]?["content"]?.array?.first?["text"]?.string, "echo takes no argument named txt. It takes: text.")
     }
 
     func testNotificationsGetNoReply() async {

@@ -12,6 +12,7 @@ final class StudioToolbox: ObservableObject {
     /// A scene was recorded, edited, moved or removed, or a page written. The id is the scene to show.
     var onScenesChanged: (String?) -> Void = { _ in }
     var onExport: (URL) -> Void = { _ in }
+    var onLibraryChanged: () -> Void = {}
     /// Puts questions to the person, in the conversation.
     var onQuestions: (QuestionSet) -> Void = { _ in }
     var hasAsked: () -> Bool = { false }
@@ -24,6 +25,7 @@ final class StudioToolbox: ObservableObject {
     private let project: () -> StudioProject
     private let store: ProjectStore
     private let producer: VideoProducer
+    private let animator: AnimationProducer
     private let vault: any CredentialStoring
     private let explorer: BrowserExplorer
     private let timeline: SharedTimeline
@@ -34,11 +36,12 @@ final class StudioToolbox: ObservableObject {
     init(
         project: @escaping () -> StudioProject, store: ProjectStore, producer: VideoProducer,
         vault: any CredentialStoring, explorer: BrowserExplorer, timeline: SharedTimeline,
-        pronunciations: PronunciationStore = PronunciationStore()
+        animator: AnimationProducer, pronunciations: PronunciationStore = PronunciationStore()
     ) {
         self.project = project
         self.store = store
         self.producer = producer
+        self.animator = animator
         self.vault = vault
         self.explorer = explorer
         self.timeline = timeline
@@ -62,8 +65,47 @@ final class StudioToolbox: ObservableObject {
         await explorer.close()
     }
 
-    var tools: [AuraTool] { [askUser] + attachmentTools + browserTools + pageTools + sceneTools + voiceTools + [jobStatus] }
+    /// What an agent always sees: asking, waiting, the scene list and the way to everything else.
+    var tools: [AuraTool] { [askUser, sceneList] + catalogue.tools + [jobStatus] }
+
+    var catalogue: ToolCatalogue {
+        let animation = AnimationTools(toolbox: self, producer: animator)
+        return ToolCatalogue(groups: [
+            ToolGroup(name: "animation", summary: "Film anime or cartoon scenes: characters, crowds, fights, camera.",
+                      tools: animation.filming),
+            ToolGroup(name: "library", summary: "Characters, models, sprites, sets, moves to reuse and design.",
+                      tools: animation.librarian),
+            ToolGroup(name: "audio", summary: "Sound effects, composing music, how words are said.",
+                      tools: [soundList] + MusicTools(sounds: takes.sounds).tools + voiceTools),
+            ToolGroup(name: "editing", summary: "Read and edit the timeline; export the finished video.", tools: editingTools),
+            ToolGroup(name: "scenes", summary: "Film website scenes; read scripts; reorder and delete scenes.", tools: sceneTools),
+            ToolGroup(name: "web", summary: "Explore websites in Aura's browser, sign in.", tools: browserTools),
+            ToolGroup(name: "pages", summary: "Slides, diagrams and pages of your own; their attached files.",
+                      tools: pageTools + attachmentTools),
+        ])
+    }
+
+    var projectTitle: String { project().title }
+
+    /// Something was added to the library.
+    func libraryChanged() { onLibraryChanged() }
+
+    /// Any tool by name, listed or in the catalogue.
+    func tool(named name: String) -> AuraTool? {
+        tools.first { $0.name == name } ?? catalogue.tool(named: name)
+    }
     var isBusy: Bool { jobs.isBusy }
+    var runningJobs: [String] { jobs.running }
+
+    /// Waits for these jobs and says how each ended, for an agent that stopped waiting.
+    func outcomes(of ids: [String]) async -> String {
+        var lines: [String] = []
+        for id in ids {
+            guard let job = await jobs.outcome(id) else { continue }
+            lines.append("\(id) \(job.status.rawValue): \(job.result ?? job.progress)")
+        }
+        return lines.joined(separator: "\n")
+    }
 
     /// The agent has finished answering.
     func turnEnded() async {
@@ -80,7 +122,11 @@ final class StudioToolbox: ObservableObject {
     /// Logs a call for the action panel, and returns what to do with its result. Waiting on a job
     /// is not logged: the job's own entry shows its progress.
     func observe(_ tool: String, _ arguments: JSONValue) -> (ToolResult) -> Void {
-        guard tool != "job_status" else { return { _ in } }
+        // What is logged is the tool that was used, not the way to it.
+        if tool == "use_tool" {
+            return observe(arguments["name"]?.string ?? "", ToolCatalogue.arguments(of: arguments))
+        }
+        guard tool != "job_status", tool != "find_tools" else { return { _ in } }
         let title = Self.titles[tool] ?? tool
         let detail = Self.summary(arguments)
         let entry = Self.jobTools.contains(tool) ? nil : log.start(title, detail: detail)
@@ -92,7 +138,9 @@ final class StudioToolbox: ObservableObject {
         }
     }
 
-    private static let jobTools: Set<String> = ["browser_sign_in", "browser_hand_over", "record_scene", "video_edit", "export_video"]
+    private static let jobTools: Set<String> = [
+        "browser_sign_in", "browser_hand_over", "record_scene", "record_animation", "video_edit", "export_video",
+    ]
     private static let titles = [
         "browser_open": "Open page", "browser_look": "Look at the page", "browser_click": "Click",
         "browser_type": "Type", "browser_press": "Press key", "browser_scroll": "Scroll",
@@ -103,6 +151,9 @@ final class StudioToolbox: ObservableObject {
         "draw_diagram": "Draw a diagram", "draw_board": "Draw a whiteboard",
         "set_pronunciation": "Set a pronunciation", "list_pronunciations": "Read pronunciations",
         "ask_user": "Ask you", "show_attachment": "Put your file in a slide", "list_sounds": "Read the sound library",
+        "stage_guide": "Read the animation guide", "list_library": "Read the character library", "get_asset": "Read an asset",
+        "save_asset": "Save to the library", "preview_animation": "Preview the animation", "record_animation": "Film scene",
+        "compose_music": "Compose music",
     ]
 
     /// What the call was about, in a few words.
@@ -110,7 +161,7 @@ final class StudioToolbox: ObservableObject {
         if let target = arguments["target"] {
             return ["name", "text", "testId", "css", "role"].lazy.compactMap { target[$0]?.string }.first ?? ""
         }
-        if let scene = arguments["scene"]?["name"]?.string { return scene }
+        if let scene = arguments["scene"]?["name"]?.string ?? arguments["scene"]?["scene"]?.string { return scene }
         if let first = arguments["questions"]?.array?.first?["question"]?.string { return first }
         return ["name", "written", "url", "scene", "text", "key"].lazy.compactMap { arguments[$0]?.string }.first ?? ""
     }
@@ -158,7 +209,7 @@ final class StudioToolbox: ObservableObject {
             },
             AuraTool("browser_scroll", "Scroll the page to a height in pixels (0 to maxScrollY).",
                      properties: ["y": ["type": "number"]], required: ["y"]) { [unowned self] arguments in
-                let y = number(arguments["y"]) ?? 0
+                let y = arguments["y"]?.number ?? 0
                 return .json(try await explorer.perform(.scroll(to: ScrollPosition(x: 0, y: y))))
             },
             AuraTool("browser_sign_in", "Sign in on the login form now showing, with the person's saved sign-in "
@@ -185,14 +236,6 @@ final class StudioToolbox: ObservableObject {
               let candidate = try? JSONDecoder().decode(LocatorCandidate.self, from: JSONEncoder().encode(target))
         else { throw StoryboardError.invalid("target must be one of {testId}, {role, name}, {text} or {css}.") }
         return ElementTarget(candidates: [candidate])
-    }
-
-    private func number(_ value: JSONValue?) -> Double? {
-        switch value {
-        case .int(let number): Double(number)
-        case .double(let number): number
-        default: nil
-        }
     }
 
     private func signIn() -> ToolJobs.Snapshot {
@@ -397,7 +440,7 @@ final class StudioToolbox: ObservableObject {
                         "name": ["type": "string", "description": "The attached file's name, such as spec.pdf."],
                         "page": ["type": "integer"],
                      ], required: ["name"]) { [unowned self] arguments in
-                let page = arguments["page"].flatMap(number).map(Int.init) ?? 1
+                let page = arguments["page"]?.number.map(Int.init) ?? 1
                 let url = try store.showAttachment(arguments["name"]?.string ?? "", page: page, in: id)
                 onScenesChanged(nil)
                 return .text(url)
@@ -427,10 +470,11 @@ final class StudioToolbox: ObservableObject {
     // MARK: - Jobs
 
     private var jobStatus: AuraTool {
-        AuraTool("job_status", "Wait for a job: returns when it ends, or after wait_seconds (at most 40).",
+        AuraTool("job_status", "Wait for a job: returns when it ends, or after wait_seconds (at most 40). For a long "
+                 + "one you may end your turn instead: Aura tells you when it ends.",
                  properties: ["job_id": ["type": "string"], "wait_seconds": ["type": "number"]], required: ["job_id"]) { [unowned self] arguments in
             let id = arguments["job_id"]?.string ?? ""
-            guard let job = await jobs.wait(id, seconds: number(arguments["wait_seconds"]) ?? ToolJobs.longestWait) else {
+            guard let job = await jobs.wait(id, seconds: arguments["wait_seconds"]?.number ?? ToolJobs.longestWait) else {
                 return .failure("There is no job \(id).")
             }
             return .json(job)
@@ -439,7 +483,7 @@ final class StudioToolbox: ObservableObject {
 
     /// Starts a job with its own line in the action panel, updated as it goes. Jobs capture the
     /// toolbox strongly, so it outlives a project closed while one is still ending.
-    private func job(
+    func job(
         _ title: String,
         _ work: @escaping @MainActor (_ progress: @escaping (ToolJobs.Status, String) -> Void) async throws -> String
     ) -> ToolJobs.Snapshot {
@@ -462,19 +506,22 @@ final class StudioToolbox: ObservableObject {
         }
     }
 
-    private func refuseIfBusy() throws {
+    func refuseIfBusy() throws {
         if jobs.isBusy { throw StoryboardError.invalid("Something is still running; wait for it with job_status.") }
     }
 
     // MARK: - Scenes
 
+    private var sceneList: AuraTool {
+        AuraTool("list_scenes", "The project's scenes in order, with length, place on the video and what is said.") { [unowned self] _ in
+            try await timeline.sync()
+            return .json(store.scenes(id).map(summary))
+        }
+    }
+
     private var sceneTools: [AuraTool] {
         let sceneID: JSONValue = ["type": "string", "description": "A scene id from list_scenes."]
         return [
-            AuraTool("list_scenes", "The project's scenes in order, with length, place on the video and what is said.") { [unowned self] _ in
-                try await timeline.sync()
-                return .json(store.scenes(id).map(summary))
-            },
             AuraTool("record_scene", "Rehearse and record one scene from its script, narrated and rendered. A scene "
                      + "with an existing id is re-recorded in its place. Returns a job.",
                      properties: ["scene": Self.sceneSchema,
@@ -483,23 +530,15 @@ final class StudioToolbox: ObservableObject {
                                     "Set only after they agreed to lose their own edits to this scene."]],
                      required: ["scene"]) { [unowned self] arguments in
                 try refuseIfBusy()
-                if !remindedToAsk, !hasAsked(), store.scenes(id).isEmpty {
-                    remindedToAsk = true
-                    return .failure("Before the first recording, check what they mean with ask_user. If they told you "
-                                    + "not to ask, or you truly have nothing to ask, call record_scene again.")
-                }
+                if let reminder = askFirst("record_scene") { return reminder }
                 let script = try SceneScript.parse(arguments["scene"] ?? .null)
-                // Picks up what they changed just now.
-                try await timeline.sync()
-                if arguments["replace_hand_edits"]?.bool != true,
-                   store.scenes(id).first(where: { $0.id == script.scene })?.take?.handEdited == true {
-                    return .failure("They edited this scene by hand, and recording it again loses those edits. Ask them "
-                                    + "with ask_user; if they agree, call record_scene again with replace_hand_edits true.")
-                }
-                return .json(try record(script, at: arguments["position"].flatMap(number).map(Int.init)))
+                if let refusal = try await refuseToReplaceHandEdits(script.scene, arguments) { return refusal }
+                return .json(try record(script, at: arguments["position"]?.number.map(Int.init)))
             },
             AuraTool("get_script", "A scene's script.", properties: ["scene": sceneID], required: ["scene"]) { [unowned self] arguments in
-                guard let script = store.script(of: try find(arguments), in: id) else { return .failure("It has no script.") }
+                let scene = try find(arguments)
+                if let animation = store.animation(of: scene, in: id) { return .json(animation.json) }
+                guard let script = store.script(of: scene, in: id) else { return .failure("It has no script.") }
                 return .json(script)
             },
             AuraTool("reorder_scenes", "Put the scenes in this order.",
@@ -515,8 +554,31 @@ final class StudioToolbox: ObservableObject {
                 onScenesChanged(nil)
                 return .text("Deleted.")
             },
-            AuraTool("list_sounds", "The sound effects that can be put on the video: Aura's, and files they added.") { [unowned self] _ in
-                .json(takes.sounds.sounds.map { SoundSummary(name: $0.name, theirs: $0.file != nil) })
+        ]
+    }
+
+    private var soundList: AuraTool {
+        AuraTool("list_sounds", "The sounds and music that can be put on the video: Aura's, and files in the library.") { [unowned self] _ in
+            .json(takes.sounds.sounds.map { SoundSummary(name: $0.name, theirs: $0.file != nil) })
+        }
+    }
+
+    private var editingTools: [AuraTool] {
+        [
+            AuraTool("look_at_video", "Still pictures from the filmed video at these moments, to check your work.",
+                     properties: ["times": ["type": "array", "items": ["type": "number"], "description": "Seconds on the whole video; up to 12."]],
+                     required: ["times"]) { [unowned self] arguments in
+                try await timeline.sync()
+                let scenes = store.scenes(id)
+                let moments = (arguments["times"]?.array ?? []).compactMap(\.number).prefix(12).compactMap { time -> ContactSheet.Moment? in
+                    guard let place = timeline.places.last(where: { $0.span.start <= time }),
+                          let scene = scenes.first(where: { $0.id == place.scene }), let take = scene.take,
+                          let video = store.video(of: take, scene: scene, in: id) else { return nil }
+                    let inScene = min(max(0, time - place.span.start), max(0, take.duration - 0.1))
+                    return ContactSheet.Moment(video: video, time: inScene, label: String(format: "%.1f s %@", time, scene.id))
+                }
+                guard !moments.isEmpty else { return .failure("There is no filmed scene at those times.") }
+                return ToolResult(content: [.image(try await ContactSheet.jpeg(moments), mimeType: "image/jpeg")])
             },
             AuraTool("video_timeline", "The whole video as they see it: narration lines, captions, zooms and cuts, "
                      + "with ids, and times in seconds on their timeline.") { [unowned self] _ in
@@ -574,10 +636,10 @@ final class StudioToolbox: ObservableObject {
     }
 
     private func summary(_ scene: VideoScene) -> SceneSummary {
-        let script = store.script(of: scene, in: id)
+        let narration = store.animation(of: scene, in: id)?.lines.map(\.text) ?? store.script(of: scene, in: id)?.narration
         let span = timeline.places.first { $0.scene == scene.id }?.span
         guard let take = scene.take, take.source != nil else {
-            return SceneSummary(scene, span: span, narration: script?.narration ?? [], theirRecording: false)
+            return SceneSummary(scene, span: span, narration: narration ?? [], theirRecording: false)
         }
         let said = (try? SessionFolder.recorded(take.session, in: takes.directory))
             .flatMap { Transcript.load(from: $0.transcriptURL) }?.plainText
@@ -598,42 +660,87 @@ final class StudioToolbox: ObservableObject {
 
     private func record(_ script: SceneScript, at position: Int?) throws -> ToolJobs.Snapshot {
         let spec = try script.spec(id: id, origins: project().visitedOrigins)
-        let existing = store.scenes(id)
-        let isNew = !existing.contains { $0.id == script.scene }
-        var scene = existing.first { $0.id == script.scene }
-            ?? VideoScene(id: script.scene, name: script.name, order: existing.count + 1)
-        scene.name = script.name
-        try store.save(scene, in: id)
-        if isNew, let position, position >= 1, position <= existing.count {
-            var ids = existing.map(\.id)
-            ids.insert(scene.id, at: position - 1)
-            try store.reorder(ids, in: id)
-            scene = try find(script.scene)
-        }
-        try store.saveScript(script, of: scene, in: id)
+        try prepareScene(id: script.scene, name: script.name, position: position)
+        try store.saveScript(script, of: try find(script.scene), in: id)
         onScenesChanged(script.scene)
 
         return job("Recording scene: \(script.name)") { [self] progress in
             // The take opens the same browser profile, which only one browser can hold.
             await explorer.close()
-            var scene = try find(script.scene)
-            let file = scene.nextTakeFile
-            let output = store.folder(of: scene, in: id).appendingPathComponent(file)
-            let video = try await producer.record(
-                spec, profile: store.browserProfile(id), pages: store.pagesFolder(id), preview: store.liveView(id),
-                narrationCache: store.narrationCache(id), output: output,
-                ask: { [weak self] in self?.request = $0 },
-                status: { [weak self] text in
-                    progress(self?.request == nil ? .running : .waiting_for_person, text)
-                }
-            )
-            scene = try find(script.scene)
-            let duration = try await AVURLAsset(url: output).load(.duration).seconds
-            scene.add(SceneTake(session: video.take, file: file, duration: duration, script: script))
-            try store.save(scene, in: id)
-            onScenesChanged(scene.id)
-            return "Recorded scene \(scene.order) (\(scene.name)), \(Int(duration.rounded())) seconds."
+            return try await keepTake(of: script.scene) { output, preview, narrationCache in
+                let video = try await producer.record(
+                    spec, profile: store.browserProfile(id), pages: store.pagesFolder(id), preview: preview,
+                    narrationCache: narrationCache, output: output,
+                    ask: { [weak self] in self?.request = $0 },
+                    status: { [weak self] text in
+                        progress(self?.request == nil ? .running : .waiting_for_person, text)
+                    }
+                )
+                return SceneTake(session: video.take, duration: 0, script: script)
+            }
         }
+    }
+
+    // MARK: - Making a scene, however it is filmed
+
+    /// A reminder to ask before the first recording, given once.
+    func askFirst(_ tool: String) -> ToolResult? {
+        guard !remindedToAsk, !hasAsked(), store.scenes(id).isEmpty else { return nil }
+        remindedToAsk = true
+        return .failure("Before the first recording, check what they mean with ask_user. If they told you "
+                        + "not to ask, or you truly have nothing to ask, call \(tool) again.")
+    }
+
+    /// Why this scene may not be recorded again, if they have edited it by hand.
+    func refuseToReplaceHandEdits(_ scene: String, _ arguments: JSONValue) async throws -> ToolResult? {
+        // Picks up what they changed just now.
+        try await timeline.sync()
+        guard arguments["replace_hand_edits"]?.bool != true,
+              store.scenes(id).first(where: { $0.id == scene })?.take?.handEdited == true else { return nil }
+        return .failure("They edited this scene by hand, and recording it again loses those edits. Ask them "
+                        + "with ask_user; if they agree, record it again with replace_hand_edits true.")
+    }
+
+    /// Makes the scene, at `position` if it is new, so its script has a place before it is filmed.
+    func prepareScene(id sceneID: String, name: String, position: Int?) throws {
+        let existing = store.scenes(id)
+        let isNew = !existing.contains { $0.id == sceneID }
+        var scene = existing.first { $0.id == sceneID } ?? VideoScene(id: sceneID, name: name, order: existing.count + 1)
+        scene.name = name
+        try store.save(scene, in: id)
+        if isNew, let position, position >= 1, position <= existing.count {
+            var ids = existing.map(\.id)
+            ids.insert(scene.id, at: position - 1)
+            try store.reorder(ids, in: id)
+        }
+    }
+
+    func saveScript(animation script: StageScript) throws {
+        try store.saveScript(animation: script, of: try find(script.scene), in: id)
+        onScenesChanged(script.scene)
+    }
+
+    /// Films into the scene's next video and makes that its take.
+    /// - Parameter film: given where to write the video, the live picture and the narration cache.
+    func keepTake(
+        of sceneID: String, preview: Bool = true,
+        film: (URL, URL?, URL) async throws -> SceneTake
+    ) async throws -> String {
+        let scene = try find(sceneID)
+        let previous = scene.take
+        let file = scene.nextTakeFile
+        let output = store.folder(of: scene, in: id).appendingPathComponent(file)
+        var take = try await film(output, preview ? store.liveView(id) : nil, store.narrationCache(id))
+        if let previous {
+            try MusicBeds.carry(from: previous, to: take.session, recordings: takes.directory)
+        }
+        var finished = try find(sceneID)
+        take.file = file
+        take.duration = try await AVURLAsset(url: output).load(.duration).seconds
+        finished.add(take)
+        try store.save(finished, in: id)
+        onScenesChanged(finished.id)
+        return "Recorded scene \(finished.order) (\(finished.name)), \(Int(take.duration.rounded())) seconds."
     }
 
     private func edit(_ operations: String, count: Int) -> ToolJobs.Snapshot {

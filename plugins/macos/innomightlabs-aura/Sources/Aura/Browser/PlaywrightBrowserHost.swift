@@ -1,9 +1,10 @@
+import AgentKit
 import Foundation
 import Darwin
 
 /// One in-flight command. Cancellation or transport timeout tears down the whole session: a
 /// partially executed click/type must never continue invisibly after ReplayEngine has stopped.
-actor PlaywrightBrowserHost: BrowserExploring {
+actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
     nonisolated let events: AsyncStream<BrowserEvent>
     private let eventContinuation: AsyncStream<BrowserEvent>.Continuation
     private let nodeURL: URL
@@ -116,6 +117,14 @@ actor PlaywrightBrowserHost: BrowserExploring {
         let response: ScreenshotResponse = try await send(Request(cmd: "screenshot"), timeout: 30)
         guard let data = Data(base64Encoded: response.jpeg) else { throw BrowserHostError.invalidResponse }
         return data
+    }
+
+    func scene(_ call: String, options: JSONValue, output: URL?) async throws -> StageAnswer {
+        var request = Request(cmd: "scene")
+        request.call = call
+        request.options = options
+        request.output = output?.path
+        return try await send(request, timeout: 140)
     }
 
     func close() async { stop(error: BrowserHostError.terminated) }
@@ -307,6 +316,9 @@ actor PlaywrightBrowserHost: BrowserExploring {
         var pacing: ActionPacing? = nil
         var expectation: Expectation? = nil
         var timeout: Double? = nil
+        var call: String? = nil
+        var options: JSONValue? = nil
+        var output: String? = nil
     }
     private struct Message: Decodable {
         var id: Int?; var ok: Bool?; var error: String?; var event: String?

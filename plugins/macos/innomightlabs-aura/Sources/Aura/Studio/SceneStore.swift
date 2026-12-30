@@ -1,3 +1,4 @@
+import AgentKit
 import Foundation
 
 /// One recording of a scene, rendered.
@@ -15,6 +16,8 @@ struct SceneTake: Codable, Equatable, Sendable {
     var createdAt = Date()
     /// What this take was recorded from, with any speech rewritten since.
     var script: SceneScript?
+    /// The same for an animated scene, naming the asset versions it was drawn with.
+    var animation: JSONValue?
 }
 
 /// One part of the video, recorded on its own so it can be redone without the rest.
@@ -116,6 +119,23 @@ extension ProjectStore {
         return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(SceneScript.self, from: $0) }
     }
 
+    func saveScript(animation script: StageScript, of scene: VideoScene, in project: UUID) throws {
+        let folder = folder(of: scene, in: project).appendingPathComponent("scripts", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(script.json).write(to: folder.appendingPathComponent("animation.json"), options: .atomic)
+        try Data(script.markdown(number: scene.order).utf8)
+            .write(to: folder.appendingPathComponent("script.md"), options: .atomic)
+    }
+
+    func animation(of scene: VideoScene, in project: UUID) -> StageScript? {
+        let url = folder(of: scene, in: project).appendingPathComponent("scripts/animation.json")
+        guard let data = try? Data(contentsOf: url),
+              let value = try? JSONDecoder().decode(JSONValue.self, from: data) else { return nil }
+        return try? StageScript(value)
+    }
+
     private func renumber(_ ordered: [VideoScene], in project: UUID) throws {
         // Moved aside first, so two scenes swapping places never want the same folder.
         var moving: [(VideoScene, URL)] = []
@@ -130,6 +150,9 @@ extension ProjectStore {
             try FileManager.default.moveItem(at: aside, to: folder(of: scene, in: project))
             try write(scene, in: project)
             if let script = script(of: scene, in: project) { try saveScript(script, of: scene, in: project) }
+            if let animation = animation(of: scene, in: project) {
+                try saveScript(animation: animation, of: scene, in: project)
+            }
         }
     }
 }

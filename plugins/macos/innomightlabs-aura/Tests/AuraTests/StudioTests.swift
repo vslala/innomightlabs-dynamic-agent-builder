@@ -505,11 +505,33 @@ final class ProjectSessionTests: XCTestCase {
                     explorer: BrowserExplorer(profile: store.browserProfile(project.id), pages: store.pagesFolder(project.id)) {
                         throw BrowserHostError.unavailable
                     },
-                    timeline: timeline
+                    timeline: timeline,
+                    animator: AnimationProducer(
+                        browser: { throw BrowserHostError.unavailable },
+                        library: AssetLibrary(folder: store.root.appendingPathComponent("Library")), recordings: store.root)
                 )
             },
             changed: { _ in }
         )
+    }
+
+    func testAnAgentSeesFewToolsAndReachesTheRestThroughTheCatalogue() async throws {
+        let session = try session(FakeAgent())
+        XCTAssertEqual(session.toolbox.tools.map(\.name), ["ask_user", "list_scenes", "find_tools", "use_tool", "job_status"])
+
+        let find = try XCTUnwrap(session.toolbox.tool(named: "find_tools"))
+        let found = try await find.call(["groups": ["audio"]])
+        guard case .text(let described)? = found.content.first else { return XCTFail("no text") }
+        XCTAssertTrue(described.contains("compose_music"), described)
+        XCTAssertFalse(described.contains("browser_open"), "only what was asked for")
+
+        let use = try XCTUnwrap(session.toolbox.tool(named: "use_tool"))
+        let listed = try await use.call(["name": "list_sounds", "arguments": "{}"])
+        XCTAssertFalse(listed.isError)
+        let refused = try await use.call(["name": "list_sounds", "arguments": ["loud": true]])
+        XCTAssertTrue(refused.isError)
+        let unknown = try await use.call(["name": "rm"])
+        XCTAssertTrue(unknown.isError)
     }
 
     func testAllowsAurasToolsAndAsksThePersonAboutAnythingElse() async throws {
@@ -558,7 +580,7 @@ final class ProjectSessionTests: XCTestCase {
     func testQuestionsWaitInTheConversationAndTheirAnswersGoBackToTheAgent() async throws {
         let agent = FakeAgent()
         let session = try session(agent)
-        let ask = try XCTUnwrap(session.toolbox.tools.first { $0.name == "ask_user" })
+        let ask = try XCTUnwrap(session.toolbox.tool(named: "ask_user"))
         _ = try await ask.run(["questions": [["id": "who", "question": "Who is it for?",
                                               "options": [["label": "Developers"], ["label": "Buyers"]]]]])
         let card = try XCTUnwrap(session.items.last)
@@ -579,7 +601,7 @@ final class ProjectSessionTests: XCTestCase {
 
     func testTheFirstRecordingIsHeldOnceUntilTheAgentHasAsked() async throws {
         let session = try session(FakeAgent())
-        let record = try XCTUnwrap(session.toolbox.tools.first { $0.name == "record_scene" })
+        let record = try XCTUnwrap(session.toolbox.tool(named: "record_scene"))
         let scene: JSONValue = ["scene": [
             "scene": "a", "name": "A", "start_url": "https://example.com/",
             "steps": [["action": "wait", "seconds": 1, "say": "Hi."]],
@@ -650,7 +672,7 @@ final class ProjectSessionTests: XCTestCase {
     func testRecordingOverASceneTheyEditedNeedsTheirAgreement() async throws {
         let session = try session(FakeAgent())
         try await addRecordedScene(to: session, handEdited: true)
-        let record = try XCTUnwrap(session.toolbox.tools.first { $0.name == "record_scene" })
+        let record = try XCTUnwrap(session.toolbox.tool(named: "record_scene"))
         session.toolbox.hasAsked = { true }
         var arguments: [String: JSONValue] = ["scene": [
             "scene": "agents", "name": "Agents", "start_url": "https://example.com/",
@@ -670,7 +692,7 @@ final class ProjectSessionTests: XCTestCase {
 
     func testARecordingThatFailsStillLeavesTheScenesScriptToFix() async throws {
         let session = try session(FakeAgent())
-        let tool = try XCTUnwrap(session.toolbox.tools.first { $0.name == "record_scene" })
+        let tool = try XCTUnwrap(session.toolbox.tool(named: "record_scene"))
         session.toolbox.hasAsked = { true }
 
         _ = try await tool.run(["scene": [
