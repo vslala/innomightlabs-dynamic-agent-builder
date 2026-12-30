@@ -152,25 +152,6 @@ final class SharedTimelineTests: XCTestCase {
         XCTAssertEqual(store.scenes(project.id).map(\.take?.handEdited), [nil, true])
     }
 
-    func testInnomightLabsEditsTheVideoStraightAwayAsOneUndoStep() async throws {
-        try await addScene("intro")
-        let review = try await whole()
-        let agent = InnomightLabsAgent(suggester: FixedSuggester(operations: [
-            .removeRange(TimeSpan(start: 0.2, end: 0.4)), .removeRange(TimeSpan(start: 1, end: 1.5)),
-        ]))
-        var said = ""
-
-        for try await event in agent.openSession(editing: shared).send(AgentPrompt("Tighten it")) {
-            if case .text(let chunk) = event { said += chunk }
-        }
-
-        XCTAssertEqual(review.document?.cuts.count, 2)
-        XCTAssertTrue(said.hasPrefix("Done."), said)
-        XCTAssertTrue(said.contains("⌘Z"), said)
-        review.store?.undo()
-        XCTAssertEqual(review.document?.cuts.count, 0)
-    }
-
     func testARecordingOpensAsAProjectAndItsOriginalSurvivesDeletingIt() async throws {
         let theirs = SessionFolder.make(date: Date(), suffix: "mine", baseDirectory: root)
         try FileManager.default.createDirectory(at: theirs.rootURL, withIntermediateDirectories: true)
@@ -198,12 +179,6 @@ final class SharedTimelineTests: XCTestCase {
         XCTAssertTrue(condition())
     }
 
-    private struct FixedSuggester: EditSuggesting {
-        let operations: [EditOperation]
-        func suggest(instruction: String, context: EditSuggestionContext) async throws -> EditSuggestionResult {
-            EditSuggestionResult(reply: "Done.", suggestions: operations.map { EditSuggestion(operation: $0) })
-        }
-    }
 
     func testExportRendersTheWholeVideoAsEdited() async throws {
         try await addScene("intro")

@@ -1,13 +1,17 @@
 # Aura beta: getting started
 
 Aura records your screen, camera and microphone, edits the result on a timeline, and has an AI agent that can make
-narrated videos for you.
+narrated videos for you: website walkthroughs, slides, and animated scenes with characters, fights and music.
 
 ## What you need
 
 - A Mac with Apple Silicon (M1 or later) and macOS 15 or later.
-- For the agent to make videos: the [Cursor CLI](https://cursor.com/cli), signed in with your own Cursor account.
-  Recording and editing by hand work without it.
+- For the agent to make videos, one of:
+  - an [InnomightLabs](https://innomightlabs.com) agent of your own, or
+  - the [Cursor CLI](https://cursor.com/cli), signed in with your own Cursor account.
+
+  Recording and editing by hand work without either.
+- Free disk space. 4K video is large: allow about 1 GB for each minute you make.
 
 ## Install
 
@@ -33,19 +37,29 @@ records only its own hidden browser.
 
 ## The agent
 
-1. Install the Cursor CLI and sign in:
+Open **Settings ▸ Agent** and choose one.
 
-   ```sh
-   curl https://cursor.com/install -fsS | bash
-   agent login
-   ```
+**InnomightLabs.** On innomightlabs.com, create an agent, turn on Agent2Agent for it and make a key. In Aura, paste the
+**Agent API key** (`pk_live_…`) and the **A2A client secret** (`a2a_live_…`), press **Save**, then **Test
+Connection**. Keep the secret to yourself.
 
-2. Quit and reopen Aura. In **Settings ▸ Agent**, Cursor should show **Ready**.
-3. In the chat, press **Set Up…** to download the agent's own browser (about 260 MB).
+**Cursor.** Install the Cursor CLI and sign in, then quit and reopen Aura; Cursor should show **Ready**:
 
-**What leaves your Mac.** Whatever the agent reads, including pages and files you attach, goes to Cursor under your
-account. The agent cannot open files in your home folder or on other drives beyond the project it is working on, but
-it can use the internet. Do not give it documents you would not send to Cursor. When a site needs signing in, Aura
+```sh
+curl https://cursor.com/install -fsS | bash
+agent login
+```
+
+Then, in the chat, press **Set Up…** to download the agent's own browser (about 260 MB). Animated scenes are drawn
+with it too.
+
+Try: *“Make a 30-second anime-style video with two characters you invent, a few lines of dialogue and music.”*
+Characters, sets and moves it designs are kept in the **Library** tab for your next video. Cursor can see the pictures
+it makes and checks its own work; InnomightLabs goes by Aura's text reports, so look its videos over.
+
+**What leaves your Mac.** Whatever the agent reads, including pages and files you attach, goes to the agent you chose,
+under your account. It works through Aura's own tools and cannot open your other files, but it can use the internet.
+Do not give it documents you would not send to that service. When a site needs signing in, Aura
 keeps the sign-in in your Keychain and the agent never sees it.
 
 ## Downloads you may see

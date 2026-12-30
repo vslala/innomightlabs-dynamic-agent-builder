@@ -12,9 +12,11 @@ import Foundation
 ///
 /// Verified against the live agent: same `contextId` continues a conversation, and the reply
 /// arrives at `result.task.status.message.parts[].text`.
-struct InnomightLabsEditSuggester: EditSuggesting {
+struct InnomightLabsChat: TextChat {
     /// The server rejects a message whose parts exceed this in total.
     static let maximumMessageCharacters = 32_000
+    /// Writing a long scene takes the agent a while.
+    static let replyTimeout: TimeInterval = 600
 
     private let session: URLSession
 
@@ -22,21 +24,13 @@ struct InnomightLabsEditSuggester: EditSuggesting {
         self.session = session
     }
 
-    func suggest(instruction: String, context: EditSuggestionContext) async throws -> EditSuggestionResult {
-        let trimmed = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw EditSuggestionError.emptyInstruction }
-
+    func reply(to message: String, in conversation: String) async throws -> String {
         let configuration = try AgentSettings.resolved()
-        let prompt = EditSuggestionPrompt.build(
-            instruction: trimmed,
-            context: context,
-            characterBudget: Self.maximumMessageCharacters
-        )
-
         let request = try Self.request(
             to: configuration.messageEndpoint,
             secret: configuration.a2aSecret,
-            body: Self.rpcBody(prompt: prompt, contextID: context.conversationKey)
+            body: Self.rpcBody(prompt: message, contextID: conversation),
+            timeout: Self.replyTimeout
         )
 
         let data: Data
@@ -50,8 +44,7 @@ struct InnomightLabsEditSuggester: EditSuggesting {
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw EditSuggestionError.server(status: http.statusCode, detail: Self.detail(in: data))
         }
-
-        return EditSuggestionParser.parse(try Self.reply(in: data))
+        return try Self.reply(in: data)
     }
 
     /// A JSON-RPC POST to an agent's A2A endpoint, authenticated with the A2A client secret.

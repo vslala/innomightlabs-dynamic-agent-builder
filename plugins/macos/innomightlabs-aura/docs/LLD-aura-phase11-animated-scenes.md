@@ -188,7 +188,10 @@ change to the tool list while it runs.
 - `preview_animation` and `look_at_video` answer with pictures, so the agent can check its work.
 - When an agent ends its turn with a job still running, Aura waits and tells it the outcome.
 
-InnomightLabs only edits today, so it does not get these tools until it can run them.
+InnomightLabs exchanges only text over Agent2Agent, so it gets the same tools through
+`Agent/TextToolSession`: it asks for a tool in a fenced block, Aura runs it and sends the result as the
+next message. It cannot see pictures, so it goes by the reports, and Aura waits for its jobs. This needs
+no backend change and works for any text-only agent.
 
 ## Library for the person
 
@@ -224,7 +227,9 @@ in about 20 minutes. A second brief had it redesign the rival, add `appear` and 
 video and export it. The gaps those runs showed are what the job follow-up, music carry-over, disk
 check, `look_at_video`, `appear` and `vanish` fix.
 
-Not verified: the sound mix by ear, a `.vrm` model in the app, and another agent than Cursor.
+InnomightLabs, given the tools as text, made a 30-second animated video from one brief.
+
+Not verified: the sound mix by ear, and a `.vrm` model in the app.
 
 ## Next
 

@@ -280,10 +280,10 @@ final class SessionDigestTests: XCTestCase {
         let prompt = EditSuggestionPrompt.build(
             instruction: "cut the boring bits",
             context: context,
-            characterBudget: InnomightLabsEditSuggester.maximumMessageCharacters
+            characterBudget: InnomightLabsChat.maximumMessageCharacters
         )
 
-        XCTAssertLessThanOrEqual(prompt.count, InnomightLabsEditSuggester.maximumMessageCharacters)
+        XCTAssertLessThanOrEqual(prompt.count, InnomightLabsChat.maximumMessageCharacters)
         XCTAssertTrue(prompt.contains("SESSION DIGEST (JSON):"))
         XCTAssertTrue(prompt.contains("cut the boring bits"))
         XCTAssertTrue(prompt.contains("\"sessionId\":\"20260909-215437-6d81\""))

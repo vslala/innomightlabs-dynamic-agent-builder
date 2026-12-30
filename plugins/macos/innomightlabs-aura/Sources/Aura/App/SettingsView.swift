@@ -98,8 +98,8 @@ struct AgentSettingsPage: View {
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(AuraTheme.textPrimary)
                 Text("""
-                Who answers the chat in the studio. Cursor records, narrates and edits. InnomightLabs \
-                edits the video you have; making videos with it is not available yet.
+                Who answers the chat in the studio. Cursor and InnomightLabs both make and edit videos. \
+                Cursor can also see the pictures it makes; InnomightLabs goes by Aura's reports.
                 """)
                 .font(.system(size: 12))
                 .foregroundStyle(AuraTheme.textSecondary)

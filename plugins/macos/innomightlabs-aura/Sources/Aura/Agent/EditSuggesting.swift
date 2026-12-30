@@ -31,11 +31,6 @@ struct EditSuggestionResult: Equatable, Sendable {
     }
 }
 
-/// The seam `InnomightLabsAgent` talks through. `InnomightLabsEditSuggester` is the real
-/// implementation; tests substitute their own.
-protocol EditSuggesting: Sendable {
-    func suggest(instruction: String, context: EditSuggestionContext) async throws -> EditSuggestionResult
-}
 
 /// Everything the agent needs to reason about the recording, gathered by the caller so the
 /// suggester stays a pure transport. `markers` and `transcript` are retained alongside the

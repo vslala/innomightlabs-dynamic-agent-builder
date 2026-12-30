@@ -115,7 +115,7 @@ enum AgentConnectionCheck {
     private static func secretIsAccepted(base: URL, agentID: String, secret: String, session: URLSession) async -> Bool {
         let payload: [String: Any] = ["jsonrpc": "2.0", "id": UUID().uuidString, "method": "ListTasks", "params": [:]]
         guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return false }
-        let request = InnomightLabsEditSuggester.request(
+        let request = InnomightLabsChat.request(
             to: base.appendingPathComponent("a2a/agents/\(agentID)"),
             secret: secret,
             body: body,

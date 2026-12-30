@@ -376,8 +376,8 @@ final class ProjectSession: ObservableObject {
         await agent?.close()
         agent = nil
         let opened: any AgentSession
-        if let editing = backend as? any EditingAgent {
-            opened = editing.openSession(editing: timeline)
+        if let textual = backend as? any TextAgent {
+            opened = openTextAgent(textual)
         } else {
             opened = try await openToolAgent(backend)
         }
@@ -387,12 +387,27 @@ final class ProjectSession: ObservableObject {
         return opened
     }
 
+    private func toolProtocol() -> MCPProtocol {
+        MCPProtocol(tools: toolbox.tools, instructions: Self.instructions) { [toolbox] in
+            toolbox.observe($0, $1)
+        }
+    }
+
+    /// An agent that only exchanges text, given Aura's tools that way.
+    private func openTextAgent(_ backend: any TextAgent) -> any AgentSession {
+        TextToolSession(
+            chat: backend.chat, tools: toolProtocol(), instructions: Self.instructions,
+            conversation: project.agentSession
+        ) { [toolbox] in
+            let running = toolbox.runningJobs
+            return running.isEmpty ? nil : await toolbox.outcomes(of: running)
+        }
+    }
+
     /// An agent that works with Aura's tools, served to it over MCP.
     private func openToolAgent(_ backend: any AgentBackend) async throws -> any AgentSession {
         if server == nil {
-            let mcp = MCPProtocol(tools: toolbox.tools, instructions: Self.instructions) { [toolbox] in
-                toolbox.observe($0, $1)
-            }
+            let mcp = toolProtocol()
             server = try MCPServer { await mcp.reply(to: $0) }
         }
         var request = SessionRequest(

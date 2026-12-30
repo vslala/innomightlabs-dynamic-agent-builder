@@ -198,7 +198,7 @@ final class EditSuggestionTests: XCTestCase {
         let data = Data(#"{"detail":"Agent2Agent sharing is not enabled"}"#.utf8)
 
         XCTAssertEqual(
-            InnomightLabsEditSuggester.detail(in: data),
+            InnomightLabsChat.detail(in: data),
             "Agent2Agent sharing is not enabled"
         )
     }
@@ -206,7 +206,7 @@ final class EditSuggestionTests: XCTestCase {
     func testFastAPIValidationDetailIsSurfaced() {
         let data = Data(#"{"detail":[{"msg":"field required"},{"msg":"bad id"}]}"#.utf8)
 
-        XCTAssertEqual(InnomightLabsEditSuggester.detail(in: data), "field required; bad id")
+        XCTAssertEqual(InnomightLabsChat.detail(in: data), "field required; bad id")
     }
 
     // MARK: - The A2A envelope
@@ -223,13 +223,13 @@ final class EditSuggestionTests: XCTestCase {
 
         // The prompt appears in `history` and is longer, so a naive scavenge would pick it up
         // instead of the answer — the decoder has to read the status message specifically.
-        XCTAssertEqual(try InnomightLabsEditSuggester.reply(in: data), "Here are the proposed edits.")
+        XCTAssertEqual(try InnomightLabsChat.reply(in: data), "Here are the proposed edits.")
     }
 
     func testJSONRPCErrorIsSurfacedEvenThoughItArrivesWithHTTP200() {
         let data = Data(#"{"jsonrpc":"2.0","id":"1","error":{"code":-32601,"message":"Unsupported A2A method: message/send"}}"#.utf8)
 
-        XCTAssertThrowsError(try InnomightLabsEditSuggester.reply(in: data)) { error in
+        XCTAssertThrowsError(try InnomightLabsChat.reply(in: data)) { error in
             XCTAssertEqual(
                 error as? EditSuggestionError,
                 .server(status: -32601, detail: "Unsupported A2A method: message/send")
@@ -240,7 +240,7 @@ final class EditSuggestionTests: XCTestCase {
     func testValidationErrorIsSurfaced() {
         let data = Data(#"{"jsonrpc":"2.0","id":"1","error":{"code":-32602,"message":"1 validation error for A2AMessageSendRequest"}}"#.utf8)
 
-        XCTAssertThrowsError(try InnomightLabsEditSuggester.reply(in: data)) { error in
+        XCTAssertThrowsError(try InnomightLabsChat.reply(in: data)) { error in
             guard case .server(let status, _)? = error as? EditSuggestionError else {
                 return XCTFail("expected a server error")
             }
@@ -251,7 +251,7 @@ final class EditSuggestionTests: XCTestCase {
     func testFailedTaskWithoutAReplyIsAnError() {
         let data = Data(#"{"jsonrpc":"2.0","result":{"task":{"status":{"state":"TASK_STATE_FAILED"}}}}"#.utf8)
 
-        XCTAssertThrowsError(try InnomightLabsEditSuggester.reply(in: data)) { error in
+        XCTAssertThrowsError(try InnomightLabsChat.reply(in: data)) { error in
             guard case .server(_, let detail)? = error as? EditSuggestionError else {
                 return XCTFail("expected a server error")
             }
@@ -263,11 +263,11 @@ final class EditSuggestionTests: XCTestCase {
         // Defensive: if the task shape ever changes, a reply is better than an error.
         let data = Data(#"{"result":{"something":{"parts":[{"text":"a reply in an unexpected place"}]}}}"#.utf8)
 
-        XCTAssertEqual(try InnomightLabsEditSuggester.reply(in: data), "a reply in an unexpected place")
+        XCTAssertEqual(try InnomightLabsChat.reply(in: data), "a reply in an unexpected place")
     }
 
     func testGarbageResponseThrows() {
-        XCTAssertThrowsError(try InnomightLabsEditSuggester.reply(in: Data("not json".utf8))) { error in
+        XCTAssertThrowsError(try InnomightLabsChat.reply(in: Data("not json".utf8))) { error in
             XCTAssertEqual(error as? EditSuggestionError, .unreadableReply)
         }
     }
@@ -277,7 +277,7 @@ final class EditSuggestionTests: XCTestCase {
     func testRequestBodyMatchesWhatTheServerAccepts() throws {
         // Pinned because the server rejects anything else: PascalCase method names rather than
         // the A2A spec's `message/send`, and `ROLE_USER` rather than `user`.
-        let data = try InnomightLabsEditSuggester.rpcBody(prompt: "do the thing", contextID: "aura-session-x")
+        let data = try InnomightLabsChat.rpcBody(prompt: "do the thing", contextID: "aura-session-x")
         let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 
         XCTAssertEqual(body["jsonrpc"] as? String, "2.0")
@@ -297,7 +297,7 @@ final class EditSuggestionTests: XCTestCase {
     func testRequestAuthenticatesWithTheA2ASecret() throws {
         // The server only accepts the A2A client secret here; the public key gets a 401.
         let endpoint = try XCTUnwrap(URL(string: "https://api.example.com/a2a/agents/agent-1"))
-        let request = InnomightLabsEditSuggester.request(to: endpoint, secret: "a2a_live_abc", body: Data("{}".utf8))
+        let request = InnomightLabsChat.request(to: endpoint, secret: "a2a_live_abc", body: Data("{}".utf8))
 
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.url, endpoint)
