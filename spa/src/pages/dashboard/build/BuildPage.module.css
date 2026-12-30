@@ -143,3 +143,30 @@
   font-size: 13px;
   color: var(--text-secondary);
 }
+
+.goal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.goalLabel {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.examples .example {
+  border-radius: 999px;
+}
+
+.examples .example[aria-pressed="true"] {
+  border-color: var(--gradient-start);
+  background: var(--bg-tertiary);
+}

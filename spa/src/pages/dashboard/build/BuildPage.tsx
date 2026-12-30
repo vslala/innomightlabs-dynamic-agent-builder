@@ -5,6 +5,7 @@ import { SchemaForm } from "../../../components/forms";
 import {
   Alert,
   AlertDescription,
+  Button,
   Panel,
   PanelBody,
   PanelHeader,
@@ -17,10 +18,12 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  Textarea,
 } from "../../../components/ui";
 import { builderApiService, type BuilderSession } from "../../../services/builder/BuilderApiService";
 import { kitApiService, type KitAccess, type KitSummary } from "../../../services/kits/KitApiService";
 import type { FormSchema, FormValue } from "../../../types/form";
+import { EXAMPLE_GOALS, startingModel } from "./buildStart";
 import { kitContents, kitStatus, visibleKits } from "./kitView";
 import styles from "./BuildPage.module.css";
 
@@ -29,7 +32,8 @@ const ACCESS_BADGES: Partial<Record<KitAccess, string>> = { shared: "Shared with
 export function BuildPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState<FormSchema | null>(null);
-  const [sessions, setSessions] = useState<BuilderSession[]>([]);
+  const [sessions, setSessions] = useState<BuilderSession[] | null>(null);
+  const [goal, setGoal] = useState("");
   const [kits, setKits] = useState<KitSummary[] | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -40,7 +44,10 @@ export function BuildPage() {
       console.error("Error loading the build form:", err);
       setError("Couldn't load the build form. Please try again.");
     });
-    builderApiService.listSessions().then(setSessions).catch((err) => console.error("Error loading builds:", err));
+    builderApiService.listSessions().then(setSessions).catch((err) => {
+      console.error("Error loading builds:", err);
+      setSessions([]);
+    });
     kitApiService.listKits().then(setKits).catch((err) => {
       console.error("Error loading kits:", err);
       setKits([]);
@@ -54,7 +61,10 @@ export function BuildPage() {
     setError(null);
     try {
       const session = await builderApiService.createSession(provider, model);
-      navigate(`/dashboard/conversations/${session.conversation_id}`);
+      // The goal is sent as the first message, so Ila starts on it straight away
+      navigate(`/dashboard/conversations/${session.conversation_id}`, {
+        state: goal.trim() ? { initialMessage: goal.trim() } : undefined,
+      });
     } catch (err) {
       console.error("Error starting a build:", err);
       setError(err instanceof Error ? err.message : "Couldn't start building. Please try again.");
@@ -89,12 +99,39 @@ export function BuildPage() {
             <PanelTitle>Start a new build</PanelTitle>
           </PanelHeader>
           <PanelBody className={styles.stack}>
+            <div className={styles.goal}>
+              <label htmlFor="build-goal" className={styles.goalLabel}>What do you want to build?</label>
+              <Textarea
+                id="build-goal"
+                rows={3}
+                value={goal}
+                onChange={(event) => setGoal(event.target.value)}
+                placeholder="Describe it in your own words, or pick a starting point below"
+              />
+              <div className={styles.examples}>
+                {EXAMPLE_GOALS.map((example) => (
+                  <Button
+                    key={example.label}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-pressed={goal === example.goal}
+                    className={styles.example}
+                    onClick={() => setGoal(example.goal)}
+                  >
+                    {example.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
             <p className={styles.note}>
               Ila runs on one of your providers, like your own agents do. Choose the model she should think with.
             </p>
-            {form && (
+            {/* The form reads its starting values once, so it waits for the last build's */}
+            {form && sessions && (
               <SchemaForm
                 schema={form}
+                initialValues={startingModel(form, sessions[0])}
                 onSubmit={handleStart}
                 submitLabel={starting ? "Starting…" : "Start building"}
                 isLoading={starting}
@@ -157,7 +194,7 @@ export function BuildPage() {
                 )}
               </TabsContent>
               <TabsContent value="conversations">
-                {sessions.length === 0 ? (
+                {!sessions?.length ? (
                   <p className={styles.note}>Nothing yet. Your conversations with Ila will appear here.</p>
                 ) : (
                   <ul className={styles.sessions}>
