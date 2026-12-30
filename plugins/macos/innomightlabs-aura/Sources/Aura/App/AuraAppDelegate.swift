@@ -23,13 +23,28 @@ final class AuraAppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    /// How long agents and browsers get to close before Aura quits anyway.
+    private static let quitDeadline = Duration.seconds(6)
+    private var isQuitting = false
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Task {
             await studio.shutdown()
-            takes.flush()
-            sender.reply(toApplicationShouldTerminate: true)
+            finishQuitting(sender)
+        }
+        // Their processes end with Aura's pipes, so not waiting for one loses nothing.
+        Task {
+            try? await Task.sleep(for: Self.quitDeadline)
+            finishQuitting(sender)
         }
         return .terminateLater
+    }
+
+    private func finishQuitting(_ sender: NSApplication) {
+        guard !isQuitting else { return }
+        isQuitting = true
+        takes.flush()
+        sender.reply(toApplicationShouldTerminate: true)
     }
 
     /// `AURA_OPEN_SESSION` names a recording to show at launch, for development.
