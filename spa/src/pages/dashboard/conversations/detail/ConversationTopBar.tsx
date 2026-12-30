@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Bug, ChevronLeft, Cpu, Maximize2, Minimize2, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { Bug, ChevronLeft, Cpu, Maximize2, Minimize2, MoreVertical, PanelLeft, Pencil, Trash2 } from "lucide-react";
 import { Button } from "../../../../components/ui/button";
 import {
   DropdownMenu,
@@ -22,6 +22,8 @@ interface ConversationTopBarProps {
   /** Undefined where full screen means nothing, as on a phone, where the conversation already fills it. */
   expanded?: boolean;
   onBack: () => void;
+  /** Shows or hides the chat history panel; absent where there's no room for it. */
+  onToggleHistory?: () => void;
   onEdit: () => void;
   /** Given only where the conversation's model can be changed, as in a conversation with Ila. */
   onChangeModel?: () => void;
@@ -40,6 +42,7 @@ export function ConversationTopBar({
   debugEnabled,
   expanded,
   onBack,
+  onToggleHistory,
   onEdit,
   onChangeModel,
   onDelete,
@@ -51,6 +54,12 @@ export function ConversationTopBar({
       <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back to conversations" className={styles.iconButton}>
         <ChevronLeft className={styles.backIcon} />
       </Button>
+
+      {onToggleHistory && (
+        <Button variant="ghost" size="icon" onClick={onToggleHistory} aria-label="Toggle chat history" title="Chat history" className={styles.iconButton}>
+          <PanelLeft className={styles.icon} />
+        </Button>
+      )}
 
       <div className={styles.text} title={description || undefined}>
         <h1 className={styles.title}>{title}</h1>

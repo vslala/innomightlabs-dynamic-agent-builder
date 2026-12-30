@@ -22,3 +22,7 @@ Each entry is one commit: what was wrong or missing, and what a person sees now.
    - A dropped connection showed "Failed to fetch" although the reply was still running; the page now picks the
      stream up where it broke, and reconnects no longer duplicate text.
    - A file dropped outside the composer opened in the browser and left the app. The whole chat pane takes it.
+
+3. **Chat history beside the conversation.** Switching chats meant going back to the list. A panel now lists
+   chats under Today, Yesterday and so on, with "New chat", search, older pages and delete (confirmed). It can be
+   hidden, and remembers that. Also: the classic list view deleted on one click with no confirmation; it asks now.

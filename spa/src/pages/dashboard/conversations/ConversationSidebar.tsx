@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { ConfirmationDialog } from "../../../components/ui/confirmation-dialog";
 import { Link } from "react-router-dom";
 import { Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "../../../components/ui/button";
@@ -55,6 +56,8 @@ export function ConversationSidebar({
   onNewConversation,
   onDeleteConversation,
 }: ConversationSidebarProps) {
+  const [doomed, setDoomed] = useState<ConversationResponse | null>(null);
+
   return (
     <aside className={styles.sidebar}>
       <div className={styles.header}>
@@ -128,7 +131,7 @@ export function ConversationSidebar({
                         onClick={(event) => {
                           event.preventDefault();
                           event.stopPropagation();
-                          onDeleteConversation(conversation);
+                          setDoomed(conversation);
                         }}
                         title="Delete conversation"
                       >
@@ -154,6 +157,19 @@ export function ConversationSidebar({
           )}
         </div>
       </div>
+
+      <ConfirmationDialog
+        open={Boolean(doomed)}
+        onOpenChange={(open) => !open && setDoomed(null)}
+        title="Delete Conversation"
+        description={`Delete "${doomed?.title}"? All its messages will be lost. This cannot be undone.`}
+        confirmText="Delete Conversation"
+        variant="destructive"
+        onConfirm={() => {
+          if (doomed) onDeleteConversation(doomed);
+          setDoomed(null);
+        }}
+      />
     </aside>
   );
 }

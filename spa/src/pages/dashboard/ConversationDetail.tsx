@@ -51,6 +51,8 @@ import {
   type ToolActivity,
 } from "../../types/message";
 import { ConversationTopBar } from "./conversations/detail/ConversationTopBar";
+import { ConversationHistory } from "./conversations/detail/ConversationHistory";
+import { platform } from "../../platform";
 import { ComposerAttachments } from "./conversations/detail/ComposerAttachments";
 import { ChangeIlaModelDialog } from "./conversations/detail/ChangeIlaModelDialog";
 import { EditConversationDialog, type ConversationEdits } from "./conversations/detail/EditConversationDialog";
@@ -80,6 +82,8 @@ interface ConversationNavigationState {
 }
 
 const MESSAGES_PAGE_SIZE = 20;
+/** The history panel needs this much width beside the dashboard sidebar and a readable transcript. */
+const HISTORY_QUERY = "(min-width: 1100px)";
 /** Scrolled this close to the top, the next page of older messages loads. */
 const LOAD_OLDER_THRESHOLD_PX = 50;
 const CONVERSATIONS_PATH = "/dashboard/conversations";
@@ -124,6 +128,10 @@ export function ConversationDetail() {
   const [liveTokenUsage, setLiveTokenUsage] = useState<LiveTokenUsageUpdate | null>(null);
   const [incompleteResponse, setIncompleteResponse] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(() => platform().storage.get("chat:history") !== "closed");
+  const roomForHistory = useMediaQuery(HISTORY_QUERY);
+  /** Counts finished replies, each of which can reorder the history. */
+  const [repliesFinished, setRepliesFinished] = useState(0);
   const [isImageDialogOpen, setIsImageDialogOpen] = useState(false);
   const [expandedCanvas, setExpandedCanvas] = useState<MessageCanvasArtifact | null>(null);
   const [debugEnabled, setDebugEnabled] = useState(
@@ -411,7 +419,13 @@ export function ConversationDetail() {
     pendingConsentsRef.current = [];
   };
 
+  const toggleHistory = () => {
+    platform().storage.set("chat:history", historyOpen ? "closed" : "open");
+    setHistoryOpen(!historyOpen);
+  };
+
   const finishTurn = () => {
+    setRepliesFinished((count) => count + 1);
     setIsSending(false);
     setStatusMessage(null);
     setActiveTurnId(null);
@@ -1067,6 +1081,7 @@ export function ConversationDetail() {
         debugEnabled={debugEnabled}
         expanded={compact ? undefined : isExpanded}
         onBack={backToConversations}
+        onToggleHistory={roomForHistory && !isIlaConversation ? toggleHistory : undefined}
         onEdit={() => setIsEditing(true)}
         onChangeModel={isIlaConversation ? () => setIsChangingModel(true) : undefined}
         onDelete={() => setIsDeleteDialogOpen(true)}
@@ -1075,6 +1090,9 @@ export function ConversationDetail() {
       />
 
       <div className={styles.body}>
+        {historyOpen && roomForHistory && !isIlaConversation && (
+          <ConversationHistory current={conversation} refreshKey={repliesFinished} />
+        )}
         <div
           className={styles.chat}
           // A file that misses the composer would otherwise open in the browser and leave the app

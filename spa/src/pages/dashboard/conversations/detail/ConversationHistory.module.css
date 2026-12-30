@@ -1,0 +1,113 @@
+.history {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 16rem;
+  min-height: 0;
+  border-right: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+}
+
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.newChat {
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.group {
+  padding: 12px 8px 4px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--radius-lg);
+}
+
+.item:hover,
+.active {
+  background: var(--surface-control-hover);
+}
+
+.link {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 7px 8px;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item .delete {
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-right: 2px;
+  color: var(--text-muted);
+  opacity: 0;
+}
+
+.item:hover .delete,
+.item .delete:focus-visible {
+  opacity: 1;
+}
+
+.item .delete:hover {
+  color: var(--danger);
+}
+
+.item .delete svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+@media (hover: none) {
+  .item .delete {
+    opacity: 1;
+  }
+}
+
+.empty {
+  padding: 16px 8px;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.more {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.spinner {
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 24px auto;
+  color: var(--text-muted);
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}

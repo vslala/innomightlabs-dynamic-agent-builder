@@ -1,7 +1,7 @@
 import { Preferences } from "@capacitor/preferences";
 import type { KeyValueStore, StorageKey } from "../types";
 
-const KEYS: StorageKey[] = ["active_account_id", "pkce_verifier", "conversations:view", "chat:drafts"];
+const KEYS: StorageKey[] = ["active_account_id", "pkce_verifier", "conversations:view", "chat:drafts", "chat:history"];
 
 /**
  * Preferences (UserDefaults / SharedPreferences), which iOS does not evict the way it can a web view's

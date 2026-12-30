@@ -92,7 +92,7 @@ export interface KeyValueStore {
 }
 
 /** Every key the platform stores, in one place, so nothing is written under an ad hoc name. */
-export type StorageKey = "active_account_id" | "pkce_verifier" | "conversations:view" | "chat:drafts";
+export type StorageKey = "active_account_id" | "pkce_verifier" | "conversations:view" | "chat:drafts" | "chat:history";
 
 export interface Lifecycle {
   /** The app or tab came back to the foreground. Used to resync streams and refresh tokens. */
