@@ -16,12 +16,12 @@ interface HeaderProps {
   navigationId: string;
   navigationOpen: boolean;
   onMenuClick: () => void;
-  /** Opens the jump-to-an-agent switcher (also ⌘K). */
-  onSwitcherClick: () => void;
+  /** Opens the command palette (also ⌘K). */
+  onSearchClick: () => void;
 }
 
 export const Header = forwardRef<HTMLButtonElement, HeaderProps>(function Header(
-  { title, user, navigationId, navigationOpen, onMenuClick, onSwitcherClick },
+  { title, user, navigationId, navigationOpen, onMenuClick, onSearchClick },
   menuButton,
 ) {
   const initials = user?.name
@@ -63,9 +63,10 @@ export const Header = forwardRef<HTMLButtonElement, HeaderProps>(function Header
           variant="ghost"
           size="icon"
           style={{ width: "2.75rem", height: "2.75rem" }}
-          aria-label="Jump to an agent"
+          aria-label="Search and jump to"
+          title="Search (⌘K / Ctrl+K)"
           aria-keyshortcuts="Control+K Meta+K"
-          onClick={onSwitcherClick}
+          onClick={onSearchClick}
         >
           <Search aria-hidden="true" />
         </Button>

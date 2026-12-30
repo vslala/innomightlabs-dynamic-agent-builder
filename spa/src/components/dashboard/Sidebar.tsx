@@ -1,26 +1,12 @@
 import { forwardRef } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Archive, Bot, MessageSquare, Settings, LogOut, Home, Database, Workflow, Plug, Sparkles, Hammer, ShieldCheck, UserPlus, X } from "lucide-react";
+import { LogOut, X } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { authService } from "../../services/auth";
 import logo from "../../assets/brand/innomightlabs-logo.png";
+import { navItems } from "./navItems";
 import "./Sidebar.css";
-
-const navItems = [
-  { to: "/dashboard", icon: Home, label: "Overview" },
-  { to: "/dashboard/build", icon: Hammer, label: "Build with Ila" },
-  { to: "/dashboard/agents", icon: Bot, label: "Agents" },
-  { to: "/dashboard/automations", icon: Workflow, label: "Automations" },
-  { to: "/dashboard/leads", icon: UserPlus, label: "Leads" },
-  { to: "/dashboard/conversations", icon: MessageSquare, label: "Conversations" },
-  { to: "/dashboard/artifacts", icon: Archive, label: "Artifacts" },
-  { to: "/dashboard/knowledge-bases", icon: Database, label: "Knowledge Bases" },
-  { to: "/dashboard/connectors", icon: Plug, label: "Connectors" },
-  { to: "/dashboard/iam", icon: ShieldCheck, label: "IAM" },
-  { to: "/dashboard/whats-new", icon: Sparkles, label: "What's New" },
-  { to: "/dashboard/settings", icon: Settings, label: "Settings" },
-];
 
 interface SidebarProps {
   id: string;

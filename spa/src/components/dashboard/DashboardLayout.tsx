@@ -3,7 +3,7 @@ import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { OAuthReturn } from "./OAuthReturn";
-import { AgentQuickSwitcher } from "./AgentQuickSwitcher";
+import { CommandPalette } from "./CommandPalette";
 import { cn } from "../../lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { COMPACT_QUERY, isConversationThread } from "./breakpoints";
@@ -51,7 +51,7 @@ export function DashboardLayout() {
   const drawerOpen = compact && drawerPath === location.pathname;
   // On compact screens a conversation's own top bar (with its back button) replaces the dashboard header
   const showHeader = !(compact && conversationThread);
-  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
 
@@ -74,7 +74,7 @@ export function DashboardLayout() {
     const openOnShortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setSwitcherOpen(true);
+        setPaletteOpen(true);
       }
     };
     document.addEventListener("keydown", openOnShortcut);
@@ -173,7 +173,7 @@ export function DashboardLayout() {
             navigationId={NAVIGATION_ID}
             navigationOpen={drawerOpen}
             onMenuClick={() => setDrawerPath(location.pathname)}
-            onSwitcherClick={() => setSwitcherOpen(true)}
+            onSearchClick={() => setPaletteOpen(true)}
           />
         )}
         <main
@@ -190,7 +190,7 @@ export function DashboardLayout() {
           </div>
         </main>
       </div>
-      <AgentQuickSwitcher open={switcherOpen} onOpenChange={setSwitcherOpen} />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   );
 }

@@ -23,8 +23,11 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const DialogContent = React.forwardRef<
   React.ComponentRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, style, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    /** For a dialog whose top corner is taken, and that Escape or a click outside closes well enough. */
+    hideClose?: boolean;
+  }
+>(({ className, children, style, hideClose, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
@@ -41,10 +44,12 @@ const DialogContent = React.forwardRef<
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className={styles.close}>
-        <X style={{ height: "1rem", width: "1rem", color: "var(--text-muted)" }} />
-        <span className={styles.srOnly}>Close</span>
-      </DialogPrimitive.Close>
+      {!hideClose && (
+        <DialogPrimitive.Close className={styles.close}>
+          <X style={{ height: "1rem", width: "1rem", color: "var(--text-muted)" }} />
+          <span className={styles.srOnly}>Close</span>
+        </DialogPrimitive.Close>
+      )}
     </DialogPrimitive.Content>
   </DialogPortal>
 ));

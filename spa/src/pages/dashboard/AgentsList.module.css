@@ -204,33 +204,3 @@
 .more {
   @apply w-full self-center sm:w-auto;
 }
-
-/* ---- Quick switcher (⌘K) ---- */
-
-.switcher {
-  @apply flex max-h-[85vh] flex-col gap-2 overflow-hidden p-3;
-}
-
-.switcherList {
-  @apply m-0 flex list-none flex-col gap-0.5 overflow-y-auto p-0;
-}
-
-.switcherHeading {
-  @apply px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)];
-}
-
-.switcherRow {
-  @apply flex min-h-12 items-center gap-2.5 rounded-lg px-2 py-1.5 text-[var(--text-primary)];
-}
-
-.switcherRowActive {
-  @apply bg-[var(--bg-tertiary)];
-}
-
-.switcherText {
-  @apply flex min-w-0 flex-1 flex-col;
-}
-
-.switcherSummary {
-  @apply truncate text-xs text-[var(--text-muted)];
-}

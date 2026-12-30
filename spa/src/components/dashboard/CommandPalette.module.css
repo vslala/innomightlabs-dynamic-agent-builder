@@ -1,0 +1,79 @@
+.palette {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(34rem, 85vh);
+  overflow: hidden;
+  padding: 12px;
+}
+
+.list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.heading {
+  padding: 10px 8px 4px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 2.75rem;
+  padding: 6px 8px;
+  border-radius: var(--radius-lg);
+  color: var(--text-primary);
+}
+
+.active {
+  background: var(--surface-control-hover);
+}
+
+.icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-lg);
+  color: var(--text-muted);
+}
+
+.agentIcon {
+  background: var(--button-primary-bg);
+  color: white;
+}
+
+.iconSvg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.label,
+.detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail,
+.meta {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}

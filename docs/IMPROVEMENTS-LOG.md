@@ -28,3 +28,9 @@ Each entry is one commit: what was wrong or missing, and what a person sees now.
    hidden, and remembers that. Also: the classic list view deleted on one click with no confirmation; it asks now.
    - Switching from one chat to another could briefly show the previous chat's messages, attachments or canvas
      under the new one. Each chat now opens with a clean view.
+
+## Getting around
+
+4. **⌘K is now a command palette.** It only found agents. It now searches agents, chats (by title) and pages, and
+   offers "New chat", "New agent" and automation templates before you type. Arrow keys and Enter drive it.
+
