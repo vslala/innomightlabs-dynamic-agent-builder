@@ -14,7 +14,7 @@ import type { AutomationRunsState } from "../hooks/useAutomationRuns";
 import { AutomationAnalyticsPanel } from "./AutomationAnalyticsPanel";
 import { RunStatusBadge } from "./RunStatusBadge";
 import { formatRelativeTime, formatRunTime } from "./runStatus";
-import { daysLabel } from "../runRetention";
+import { daysLabel, purgedRunsNote } from "../runRetention";
 
 export type DrawerHeight = "rail" | "half";
 
@@ -39,6 +39,9 @@ export function RunsDrawer({
   retentionDays?: number | null;
 }) {
   const expanded = height === "half";
+  const purgedNote = purgedRunsNote(runs.purged);
+  // "No runs yet" would be wrong for an automation whose runs have all been removed
+  const noRuns = purgedNote ? "No runs to show." : "No runs yet.";
 
   return (
     <aside className={`automation-drawer automation-drawer--${height}`}>
@@ -60,7 +63,7 @@ export function RunsDrawer({
             {runs.loadingRuns && runs.runs.length === 0 ? (
               <span className="automation-drawer__hint">Loading run history…</span>
             ) : runs.runs.length === 0 ? (
-              <span className="automation-drawer__hint">No runs yet. Use Test to try it.</span>
+              <span className="automation-drawer__hint">{noRuns} Use Test to try it.</span>
             ) : (
               runs.runs.slice(0, 6).map((run) => (
                 <RunChip
@@ -97,10 +100,11 @@ export function RunsDrawer({
                   Runs are purged {daysLabel(retentionDays)} after they finish.
                 </p>
               ) : null}
+              {purgedNote && <p className="automation-drawer__hint">{purgedNote}</p>}
               <div className="automation-drawer__list">
                 {runs.runs.length === 0 ? (
                   <p className="automation-drawer__hint">
-                    No runs yet. Press Test to run this automation once.
+                    {noRuns} Press Test to run this automation once.
                   </p>
                 ) : (
                   runs.runs.map((run) => (

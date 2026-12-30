@@ -22,6 +22,7 @@ import { AutomationAnalyticsPanel } from "../components/AutomationAnalyticsPanel
 import { RunStatusBadge } from "../components/RunStatusBadge";
 import { formatDuration, formatRelativeTime, formatRunTime } from "../components/runStatus";
 import type { AutomationRunsState } from "../hooks/useAutomationRuns";
+import { purgedRunsNote } from "../runRetention";
 
 export function RunsDialog({
   open,
@@ -36,6 +37,8 @@ export function RunsDialog({
   currentRunId: string;
   runHref: (runId: string) => string;
 }) {
+  const purgedNote = purgedRunsNote(runs.purged);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="run-inspector-runs">
@@ -52,6 +55,7 @@ export function RunsDialog({
 
             <TabsContent value="runs">
               {runs.runsError ? <div className="run-inspector-error">{runs.runsError}</div> : null}
+              {purgedNote && <p className="run-inspector-muted">{purgedNote}</p>}
               <ol className="run-inspector-run-list">
                 {runs.runs.map((run) => (
                   <li key={run.run_id}>

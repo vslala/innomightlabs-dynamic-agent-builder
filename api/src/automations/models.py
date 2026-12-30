@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from enum import Enum
 from typing import Any, Literal, Optional, cast
@@ -200,6 +200,14 @@ class AutomationRunResponse(BaseModel):
     current_node_id: Optional[str] = None
     current_node_started_at: Optional[datetime] = None
     heartbeat_timeout_seconds: int = 30 * 60
+
+
+class PurgedRunCountResponse(BaseModel):
+    """How many of the automation's runs retention has removed: in the last `days`, and ever."""
+
+    days: int
+    removed: int
+    removed_total: int
 
 
 class AutomationRunNodeResultResponse(BaseModel):
@@ -779,6 +787,38 @@ class AutomationRun(BaseModel):
     def to_response(self) -> AutomationRunResponse:
         data = self.model_dump(exclude={"context"})
         return AutomationRunResponse(**data)
+
+
+#: How long the reference to a purged run is kept; the all-time count outlives it
+PURGED_RUN_KEEP_DAYS = 365
+
+
+class PurgedRun(BaseModel):
+    """What stays of a run that retention removed: which run it was and when, nothing it held."""
+
+    run_id: str
+    automation_id: str
+    status: AutomationRunStatus
+    created_at: datetime
+    completed_at: Optional[datetime] = None
+    purged_at: datetime
+
+    @property
+    def pk(self) -> str:
+        return f"Automation#{self.automation_id}"
+
+    @property
+    def sk(self) -> str:
+        return f"PurgedRun#{self.purged_at.isoformat()}#{self.run_id}"
+
+    def to_dynamo_item(self) -> dict[str, Any]:
+        return {
+            **self.model_dump(mode="json", exclude_none=True),
+            "pk": self.pk,
+            "sk": self.sk,
+            "entity_type": "AutomationPurgedRun",
+            "ttl": int((self.purged_at + timedelta(days=PURGED_RUN_KEEP_DAYS)).timestamp()),
+        }
 
 
 class AutomationRunNodeResult(BaseModel):

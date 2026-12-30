@@ -82,7 +82,7 @@ flowchart LR
     end
 
     subgraph WORK["Per workflow / job"]
-        AUT["Automation#{automation_id}<br/>Node# · Edge# · Trigger# · Skill# · Consent# · Run# · Schedule#"]:::hot
+        AUT["Automation#{automation_id}<br/>Node# · Edge# · Trigger# · Skill# · Consent# · Run# · PurgedRun# · Schedule#"]:::hot
         RUN["AutomationRun#{run_id}<br/>Run · NodeResult#"]:::ok
         SCH["Schedule#{schedule_id}<br/>Run#"]:::ok
         KB["KnowledgeBase#{kb_id}<br/>CrawlJob# · CrawlLease · KnowledgePage# · Chunk# · Upload# · KnowledgePagesAdopted"]:::hot
@@ -1083,6 +1083,8 @@ Paths are relative to `api/src/` unless noted.
 | Automations | AutomationRun | `Automation#{id}` | `Run#{ts}#{run_id}` | – | **none** | `automations/models.py:674` |
 | Automations | AutomationRun lookup | `AutomationRun#{run_id}` | `Run` | – | **none** | `automations/models.py:733` |
 | Automations | AutomationRunNodeResult | `AutomationRun#{run_id}` | `NodeResult#{ts}#{node}` | – | **none** | `automations/models.py:778` |
+| Automations | PurgedRun (reference to a run retention removed) | `Automation#{id}` | `PurgedRun#{ts}#{run_id}` | – | 1 year | `automations/models.py` |
+| Automations | Purged run count | `Automation#{id}` | `PurgedRunCount` | – | **none** (one per automation) | `automations/repository.py` |
 | Automations | LeadTriggerRegistration | `Account#{aid}` | `LeadTrigger#{automation}#{trigger}` | – | – | `automations/triggers/lead_captured.py:38` |
 | Scheduler | Schedule | `Account#{aid}` | `Schedule#{sid}` | `ScheduleDue#active` / `{next_run_at}#Schedule#{sid}` | – | `scheduler/models.py:97` |
 | Scheduler | Schedule lookups | `Agent#{aid}` / `Conversation#{cid}` / `Automation#{id}` | `Schedule#{sid}` | – | – | `scheduler/models.py:166` |

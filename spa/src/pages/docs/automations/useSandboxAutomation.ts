@@ -216,6 +216,7 @@ function useSimulatedRuns(
   return {
     runs: details.map((item) => item.run),
     hasMore: false,
+    purged: null,
     loadingRuns: false,
     loadingMore: false,
     runsError: null,

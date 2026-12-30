@@ -291,6 +291,13 @@ export interface PaginatedResponse<T> {
   has_more: boolean;
 }
 
+/** How many of an automation's runs retention has removed: in the last `days`, and ever. */
+export interface PurgedRunCount {
+  days: number;
+  removed: number;
+  removed_total: number;
+}
+
 /** How long the account keeps automation runs. Off unless an admin turns it on. */
 export interface RunRetentionSettings {
   enabled: boolean;

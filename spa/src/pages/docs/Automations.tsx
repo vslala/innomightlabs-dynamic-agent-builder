@@ -565,7 +565,8 @@ export function Automations() {
           Settings and chooses how many days to keep a run. After that, a run is purged that many
           days after it finishes, together with its conversation, images and the files it saved to
           Artifacts. This can't be undone. The automation itself is kept, and the purge covers every
-          member's runs in the account. Expired runs are removed within a few hours.
+          member's runs in the account. Expired runs are removed within a few hours, and the
+          automation's Runs list says how many were removed in the last 30 days and in total.
         </p>
         <p>
           The status in the top bar controls whether schedules fire:

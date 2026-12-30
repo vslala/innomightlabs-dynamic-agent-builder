@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | ✅ Implemented (not yet deployed) |
 | Owner | vslala |
-| Last reviewed | 2026-12-29 |
+| Last reviewed | 2026-12-30 |
 | Scope | `api/src/automations/`, `api/src/conversations/`, `api/src/artifacts/`, `api/src/common/s3.py`, `api/src/scheduler/runtime.py`, `api/src/config/settings.py`, `spa/src/pages/dashboard/`, `spa/src/services/automations/` |
 | Depends on | [Automations module](../api/docs/LLD-automations-module.md), [Scheduler architecture](../api/docs/LLD-scheduler-architecture.md), [Automation run inspector](LLD-automation-run-inspector.md), [Documents](LLD-documents.md) |
 
@@ -18,6 +18,8 @@
 
 - **Age, not count.** The first draft kept the newest N runs of each automation. The requirement is a number of days
   to retain runs, so the setting is `retention_days` (1 to 3650, default 30).
+- **A trace of each removed run** (added 2026-12-30): see [What stays behind](#what-stays-behind). Runs purged
+  before this shipped were not recorded and can't be counted.
 - **Deleted automations are included.** Their runs expire the same way; otherwise they would be kept forever.
 - **No grace period.** The shortest retention is one day, which already covers a person reading a run that just ended.
 - **Abandoned runs.** Nothing marks a dead run failed unless someone views it, so the sweep also takes a pending or
@@ -206,7 +208,7 @@ sequenceDiagram
     C->>T: conversation row
     D->>T: NodeResult rows (AutomationRun#{run_id})
     D->>T: lookup item (AutomationRun#{run_id} / Run)
-    D->>T: run item (Automation#{id} / Run#...) last: the commit point
+    D->>T: one transaction: delete the run item, put its reference, add 1 to the count (the commit point)
 ```
 
 Each step tolerates the thing already being gone, so running it again after a crash is safe.
@@ -229,7 +231,7 @@ def delete(self, account_id: str, run: AutomationRun) -> None:
         conversation = self.conversation_repo.find_by_id(run.conversation_id, partition)
         if isinstance(conversation, AutomationConversation):
             delete_conversation(conversation, partition, media_required=True)
-    self.automation_repo.delete_run(run)  # node results and lookup copy, then the run item
+    self.automation_repo.purge_run(run, now)  # node results and lookup copy, then the run item
 ```
 
 `RunDeletion.delete` raises when any step fails, and the sweep logs it and moves on. One difference from the
@@ -240,6 +242,24 @@ sweep tries again.
 Finding the run's artifacts: `Artifact.belongs_to_run` matches `source.automation_run_id` or
 `source.conversation_id`; a run with no conversation matches only by run id. `ArtifactRepository.iter_in` pages through
 the member's `Artifact#` rows, and `RunDeletion` reads them once per member per sweep.
+
+### What stays behind
+
+A person needs to see that runs went, such as "10 runs removed in the last 30 days", so each removed run leaves a
+reference, and its automation keeps a count.
+
+| Item | Key | Holds |
+| --- | --- | --- |
+| Reference | `pk=Automation#{id}`, `sk=PurgedRun#{purged_at}#{run_id}` | run and automation ids, status, `created_at`, `completed_at`, `purged_at`; nothing the run held. TTL one year |
+| Count | `pk=Automation#{id}`, `sk=PurgedRunCount` | `removed`, the all-time total, which outlives the references |
+
+The reference and the count are written in the transaction that deletes the run item, conditioned on the item still
+existing. A sweep that fails earlier records nothing, and two replicas removing the same run count it once.
+
+`GET /automations/{id}/purged-runs?days=30` (1 to 365, `automations:Get`) returns `{days, removed, removed_total}`:
+`removed` counts the references in the period with a key range, `removed_total` reads the count item. The Runs
+drawer and the run inspector's Runs dialog show it once something has been removed. The references aren't listed
+anywhere yet.
 
 ### 5. One conversation cascade
 
@@ -278,6 +298,7 @@ erDiagram
     ACCOUNT ||--o{ AUTOMATION : "owns"
     AUTOMATION ||--o{ AUTOMATION_RUN : "keeps for N days"
     AUTOMATION_RUN ||--o{ NODE_RESULT : "steps"
+    AUTOMATION ||--o{ PURGED_RUN : "references to removed runs"
     AUTOMATION_RUN ||--|| AUTOMATION_CONVERSATION : "runs in"
     AUTOMATION_CONVERSATION ||--o{ ARTIFACT : "source.conversation_id"
 
@@ -298,7 +319,8 @@ are `pk`/`sk`.
 
 Contract changes:
 
-- `AutomationRepository`: `iter_runs_created_before(automation_id, cutoff)` and `delete_run(run)`.
+- `AutomationRepository`: `iter_runs_created_before(automation_id, cutoff)`, `purge_run(run, purged_at)`,
+  `count_purged_runs(automation_id, since)` and `total_purged_runs(automation_id)`.
 - `ArtifactRepository.iter_in(partition)`, `ArtifactStorage.delete_prefix`, `Artifact.belongs_to_run`.
 - `ConversationMediaStorage.delete_object(key)`.
 - New settings, with defaults in code:
@@ -316,7 +338,7 @@ No Terraform change: the table, gsi2 and the media bucket already exist, and the
 | --- | --- |
 | Setting, form, sweep | `api/src/automations/retention.py` |
 | Run cascade | `api/src/automations/run_deletion.py` |
-| Run storage | `api/src/automations/repository.py` |
+| Run storage, references and counts | `api/src/automations/repository.py`, `PurgedRun` in `automations/models.py` |
 | Routes | `api/src/automations/router.py` |
 | Conversation cascade | `api/src/conversations/deletion.py` |
 | S3 prefix delete | `api/src/common/s3.py` |
@@ -337,7 +359,8 @@ No Terraform change: the table, gsi2 and the media bucket already exist, and the
 
 `api/tests/test_automations_run_retention.py` covers the setting and its permissions, which runs go (age, live and
 abandoned runs, deleted automations, the sweep budget), that a purged run leaves nothing behind, and that a run which
-fails to delete is finished by a later sweep. The confirm rule is tested in
+fails to delete is finished by a later sweep, plus the references and counts (period, total, counted once,
+another account refused). The confirm rule is tested in
 `spa/src/pages/dashboard/automations/runRetention.test.ts`.
 
 Manual check: turn retention on for a local account with runs older than the cutoff, call

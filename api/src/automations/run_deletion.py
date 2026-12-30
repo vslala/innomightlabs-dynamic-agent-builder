@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from src.accounts.owner import member_partition
 from src.artifacts.models import Artifact
 from src.artifacts.repository import ArtifactRepository
@@ -16,7 +18,7 @@ from src.conversations.repository import ConversationRepository
 
 class RunDeletion:
     """Safe to repeat: every step takes "already gone" as done, and the run's item goes last, so a run that failed
-    partway is still there to delete again.
+    partway is still there to delete again. What's left is a reference to it and the automation's count.
 
     Make one for each batch of runs: it reads a member's artifacts once, however many of their runs it deletes.
     """
@@ -49,7 +51,7 @@ class RunDeletion:
             if isinstance(conversation, AutomationConversation):
                 delete_conversation(conversation, partition, media_required=True)
 
-        self.automation_repo.delete_run(run)
+        self.automation_repo.purge_run(run, datetime.now(timezone.utc))
 
     def _artifacts_in(self, partition: str) -> list[Artifact]:
         if partition not in self._artifacts:

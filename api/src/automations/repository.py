@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional, Tuple
 
 from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
 
 from src.automations.models import (
     Automation,
@@ -19,6 +20,7 @@ from src.automations.models import (
     AutomationSkill,
     AutomationStatus,
     AutomationTrigger,
+    PurgedRun,
 )
 from src.config import settings
 from src.crypto import decrypt
@@ -26,6 +28,9 @@ from src.db import get_dynamodb_resource
 from src.common.pagination import decode_cursor
 
 log = logging.getLogger(__name__)
+
+#: One per automation: how many of its runs retention has ever removed
+PURGED_COUNT_SK = "PurgedRunCount"
 
 
 class AutomationRepository:
@@ -260,9 +265,10 @@ class AutomationRepository:
                 return
             query["ExclusiveStartKey"] = response["LastEvaluatedKey"]
 
-    def delete_run(self, run: AutomationRun) -> None:
-        """The run's step results and lookup copy, then the run itself: while its item exists, the run is still
-        listed and can be deleted again."""
+    def purge_run(self, run: AutomationRun, purged_at: datetime) -> None:
+        """Deletes the run's step results and lookup copy, then swaps the run itself for a reference and counts it,
+        in one transaction: while its item exists the run is still listed and can be purged again, and once it's gone
+        it has been counted exactly once."""
         query: dict[str, Any] = {
             "KeyConditionExpression": Key("pk").eq(run.lookup_pk),
             "ProjectionExpression": "pk, sk",
@@ -275,7 +281,56 @@ class AutomationRepository:
                 if "LastEvaluatedKey" not in response:
                     break
                 query["ExclusiveStartKey"] = response["LastEvaluatedKey"]
-        self.table.delete_item(Key={"pk": run.pk, "sk": run.sk})
+
+        reference = PurgedRun(
+            run_id=run.run_id,
+            automation_id=run.automation_id,
+            status=run.status,
+            created_at=run.created_at,
+            completed_at=run.completed_at,
+            purged_at=purged_at,
+        )
+        table = self.table.name
+        try:
+            self.table.meta.client.transact_write_items(TransactItems=[
+                {"Delete": {
+                    "TableName": table,
+                    "Key": {"pk": run.pk, "sk": run.sk},
+                    "ConditionExpression": "attribute_exists(pk)",
+                }},
+                {"Put": {"TableName": table, "Item": reference.to_dynamo_item()}},
+                {"Update": {
+                    "TableName": table,
+                    "Key": {"pk": run.pk, "sk": PURGED_COUNT_SK},
+                    "UpdateExpression": "ADD removed :one",
+                    "ExpressionAttributeValues": {":one": 1},
+                }},
+            ])
+        except ClientError as error:
+            reasons = error.response.get("CancellationReasons") or [{}]
+            # The run is already gone: whoever removed it counted it
+            if reasons[0].get("Code") != "ConditionalCheckFailed":
+                raise
+
+    def count_purged_runs(self, automation_id: str, since: datetime) -> int:
+        """How many of the automation's runs were removed from the UTC `since` on."""
+        query: dict[str, Any] = {
+            # "$" sorts just after "#", so the range ends with the last reference and leaves out the count item
+            "KeyConditionExpression": Key("pk").eq(f"Automation#{automation_id}")
+            & Key("sk").between(f"PurgedRun#{since.isoformat()}", "PurgedRun$"),
+            "Select": "COUNT",
+        }
+        count = 0
+        while True:
+            response = self.table.query(**query)
+            count += int(response["Count"])
+            if "LastEvaluatedKey" not in response:
+                return count
+            query["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+
+    def total_purged_runs(self, automation_id: str) -> int:
+        item = self.table.get_item(Key={"pk": f"Automation#{automation_id}", "sk": PURGED_COUNT_SK}).get("Item")
+        return int(str(item["removed"])) if item else 0
 
     def find_run_by_id(self, run_id: str) -> Optional[AutomationRun]:
         """The run with this id. Callers check it belongs to the automation they authorized."""

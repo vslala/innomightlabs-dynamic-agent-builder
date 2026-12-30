@@ -311,3 +311,76 @@ def test_a_run_without_a_conversation_takes_no_other_runs_artifacts(media, owner
 
     assert not exists(run)
     assert artifact_ids(owner) == {unrelated.artifact_id}
+
+
+# What stays behind
+
+
+def purged_counts(test_client, auth_headers, automation_id: str, days: int = 30) -> dict:
+    url = f"/automations/{automation_id}/purged-runs?days={days}"
+    return test_client.get(url, headers=auth_headers).json()
+
+
+def test_each_purged_run_leaves_a_reference_and_is_counted(media, test_client, auth_headers, owner) -> None:
+    automation = make_automation(owner)
+    other = make_automation(owner)
+    keep_for(owner)
+    runs = [make_run(owner, automation.automation_id, age_days=30) for _ in range(2)]
+    make_run(owner, other.automation_id, age_days=30)
+
+    RunRetentionSweep().sweep()
+
+    assert purged_counts(test_client, auth_headers, automation.automation_id) == {
+        "days": 30, "removed": 2, "removed_total": 2,
+    }
+    assert purged_counts(test_client, auth_headers, other.automation_id)["removed_total"] == 1
+    references = AutomationRepository()._items(automation.automation_id, "PurgedRun#")
+    assert {item["run_id"] for item in references} == {run.run_id for run in runs}
+    assert all(item["status"] == "succeeded" and "context" not in item for item in references)
+
+
+def test_the_period_count_leaves_out_older_removals(media, test_client, auth_headers, owner) -> None:
+    automation = make_automation(owner)
+    repo = AutomationRepository()
+    now = datetime.now(timezone.utc)
+    for days_ago in (1, 45):
+        run = make_run(owner, automation.automation_id, age_days=100)
+        repo.purge_run(run, now - timedelta(days=days_ago))
+
+    assert purged_counts(test_client, auth_headers, automation.automation_id)["removed"] == 1
+    assert purged_counts(test_client, auth_headers, automation.automation_id, days=60) == {
+        "days": 60, "removed": 2, "removed_total": 2,
+    }
+
+
+def test_a_run_purged_twice_is_counted_once(media, owner) -> None:
+    automation = make_automation(owner)
+    repo = AutomationRepository()
+    run = make_run(owner, automation.automation_id, age_days=30)
+
+    repo.purge_run(run, datetime.now(timezone.utc))
+    repo.purge_run(run, datetime.now(timezone.utc))
+
+    assert repo.total_purged_runs(automation.automation_id) == 1
+    assert repo.count_purged_runs(automation.automation_id, run.created_at) == 1
+
+
+def test_an_outsider_cannot_count_another_accounts_removals(test_client, owner) -> None:
+    automation = make_automation(owner)
+
+    refused = test_client.get(
+        f"/automations/{automation.automation_id}/purged-runs", headers=owner_headers(TEST_USER_EMAIL_2)
+    )
+
+    assert refused.status_code == 404
+
+
+@pytest.mark.parametrize("days", [0, 366])
+def test_a_period_outside_what_is_kept_is_refused(test_client, auth_headers, owner, days) -> None:
+    automation = make_automation(owner)
+
+    refused = test_client.get(
+        f"/automations/{automation.automation_id}/purged-runs?days={days}", headers=auth_headers
+    )
+
+    assert refused.status_code == 422

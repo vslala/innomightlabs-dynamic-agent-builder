@@ -12,6 +12,7 @@ import type {
   CreateAutomationTriggerRequest,
   EnableAutomationSkillRequest,
   PaginatedResponse,
+  PurgedRunCount,
   RunRetentionSettings,
   SaveAutomationGraphRequest,
   SmartValuePreviewRequest,
@@ -186,6 +187,10 @@ class AutomationApiService {
     return httpClient.get<PaginatedResponse<AutomationRunResponse>>(
       `/automations/${automationId}/runs?${params.toString()}`
     );
+  }
+
+  async countPurgedRuns(automationId: string, days: number = 30): Promise<PurgedRunCount> {
+    return httpClient.get<PurgedRunCount>(`/automations/${automationId}/purged-runs?days=${days}`);
   }
 
   async getRun(

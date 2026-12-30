@@ -1,6 +1,7 @@
 """Automations API router."""
 
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -19,6 +20,8 @@ from src.automations.models import (
     AutomationRun,
     AutomationRunDetailResponse,
     AutomationRunResponse,
+    PURGED_RUN_KEEP_DAYS,
+    PurgedRunCountResponse,
     AutomationStepEventsResponse,
     AutomationNodeResponse,
     AutomationEdgeResponse,
@@ -580,6 +583,22 @@ async def test_run(
         return run.to_response()
     except Exception as exc:
         raise translate_error(exc) from exc
+
+
+@router.get("/{automation_id}/purged-runs", response_model=PurgedRunCountResponse)
+async def count_purged_runs(
+    automation_id: str,
+    automation: Annotated[Automation, Depends(automation_with("automations:Get"))],
+    repo: Annotated[AutomationRepository, Depends(get_automation_repository)],
+    days: int = Query(default=30, ge=1, le=PURGED_RUN_KEEP_DAYS),
+) -> PurgedRunCountResponse:
+    """How many of the automation's runs retention has removed, in the last `days` and in total."""
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    return PurgedRunCountResponse(
+        days=days,
+        removed=repo.count_purged_runs(automation_id, since),
+        removed_total=repo.total_purged_runs(automation_id),
+    )
 
 
 @router.get("/{automation_id}/runs", response_model=Paginated[AutomationRunResponse])

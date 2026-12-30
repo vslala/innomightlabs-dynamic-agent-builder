@@ -13,6 +13,7 @@ import type {
   AutomationRunDetailResponse,
   AutomationRunNodeResult,
   AutomationRunResponse,
+  PurgedRunCount,
 } from "../../../../types/automation";
 
 const RUN_POLL_INTERVAL_MS = 1500;
@@ -23,6 +24,8 @@ export const TERMINAL_RUN_STATUSES = new Set(["succeeded", "failed", "cancelled"
 export interface AutomationRunsState {
   runs: AutomationRunResponse[];
   hasMore: boolean;
+  /** What retention has removed from this history; null until known. */
+  purged: PurgedRunCount | null;
   loadingRuns: boolean;
   loadingMore: boolean;
   runsError: string | null;
@@ -43,6 +46,7 @@ export function useAutomationRuns(automationId: string | undefined): AutomationR
   const [runs, setRuns] = useState<AutomationRunResponse[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
+  const [purged, setPurged] = useState<PurgedRunCount | null>(null);
   const [loadingRuns, setLoadingRuns] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [runsError, setRunsError] = useState<string | null>(null);
@@ -67,6 +71,11 @@ export function useAutomationRuns(automationId: string | undefined): AutomationR
     if (!automationId) return;
     setLoadingRuns(true);
     setRunsError(null);
+    // Only a note beside the list depends on this, so a failure just leaves it out
+    void automationApiService
+      .countPurgedRuns(automationId)
+      .then((count) => mountedRef.current && setPurged(count))
+      .catch(() => undefined);
     try {
       const page = await automationApiService.listRuns(automationId, RUNS_PAGE_SIZE);
       if (!mountedRef.current) return;
@@ -181,6 +190,7 @@ export function useAutomationRuns(automationId: string | undefined): AutomationR
   return {
     runs,
     hasMore,
+    purged,
     loadingRuns,
     loadingMore,
     runsError,
