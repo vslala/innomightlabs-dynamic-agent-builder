@@ -35,6 +35,7 @@ export function createNativeAuth(tokens: NativeTokens, storage: KeyValueStore, d
         });
         await tokens.save(sessionFrom(pair));
         storage.remove("active_account_id");
+        return {};
       } finally {
         storage.remove("pkce_verifier");
       }

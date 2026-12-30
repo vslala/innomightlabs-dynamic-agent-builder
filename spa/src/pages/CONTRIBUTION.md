@@ -10,7 +10,7 @@
 | `Contact.tsx` | Query-prefilled contact form, submission through `httpClient`, success/error feedback |
 | `DownloadsPage.tsx`, `PluginDetailsPage.tsx` | List plugins, load `pluginId` detail through `downloadsApiService`, render README with MarkdownRenderer, link to download URLs |
 | `Pricing.tsx` | Load plans through `pricingService`, select billing cycle, start checkout; signed-out selection is remembered as `pendingCheckout` in sessionStorage |
-| `Login.tsx`, `LoginSuccess.tsx` | Sign-in and callback; save auth token, establish active account, resume eligible pending checkout or enter dashboard |
+| `Login.tsx`, `LoginSuccess.tsx` | Sign-in and callback; save auth token, establish active account, resume eligible pending checkout or enter dashboard; GA `sign_up` fires when `/auth/session` says the sign-in created the account |
 | `PaymentSuccess.tsx`, `PaymentCancel.tsx` | Checkout return states; success looks up session/subscription state and deduplicates conversion tracking |
 
 ## Routing and extension

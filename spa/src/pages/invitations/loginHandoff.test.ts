@@ -25,6 +25,16 @@ describe("login-success handoff", () => {
     expect(pending.get("pendingCheckout")).toBe("checkout");
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/auth/session"), expect.objectContaining({ method: "POST", body: JSON.stringify({ code: "one-use" }), headers: { "Content-Type": "application/json" } }));
   });
+  it.each([
+    ["created", { signup_method: "google" }, [["event", "sign_up", { method: "google" }]]],
+    ["did not create", {}, []],
+  ])("reports a signup to Google when the sign-in %s the account", async (_, signup, events) => {
+    const gtag = vi.fn();
+    vi.stubGlobal("window", { gtag });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ token: "session-jwt", ...signup }))));
+    await redeemLoginSession("one-use", false, vi.fn());
+    expect(gtag.mock.calls).toEqual(events);
+  });
   it("returns the session token unchanged for normal checkout/dashboard continuation", async () => {
     const navigate = vi.fn();
     expect(await redeemLoginSession("one-use", false, navigate)).toBe("session-jwt");

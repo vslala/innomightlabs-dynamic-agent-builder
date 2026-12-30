@@ -29,12 +29,18 @@ export interface Platform {
   ready(): Promise<void>;
 }
 
+/** What finishing sign-in learned. */
+export interface AuthCompletion {
+  /** The provider, when this sign-in created the account. */
+  signupMethod?: string;
+}
+
 /** Starting and finishing sign-in. The adapter owns how a provider page opens and how the code is redeemed. */
 export interface AuthSession {
   /** Web: this tab leaves for the provider. Native: the system browser opens; the app link finishes it. */
   begin(provider: LoginProvider, options?: { invitation?: string }): Promise<void>;
   /** Redeems the one-time code from `/login-success` (web) or the `auth` app link (native) for a session. */
-  complete(code: string): Promise<void>;
+  complete(code: string): Promise<AuthCompletion>;
   /** Ends the session on the server where one exists (native: revoke this device), then clears tokens. */
   end(): Promise<void>;
 }
