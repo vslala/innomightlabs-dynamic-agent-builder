@@ -82,7 +82,7 @@ struct SoundLibrary: Equatable, Sendable {
 
 /// Aura's sounds, computed rather than recorded, so there is no licence to carry.
 enum SoundSynth: String, CaseIterable, Sendable {
-    case click, pop, whoosh, pen, typing, chime, success
+    case click, pop, whoosh, pen, typing, chime, success, hit, boom
 
     private static let rate = 44_100.0
 
@@ -128,6 +128,17 @@ enum SoundSynth: String, CaseIterable, Sendable {
             }
         case .chime:
             return render(1.1) { t in (sin(2 * .pi * 880 * t) + 0.5 * sin(2 * .pi * 1_318.5 * t)) * exp(-t * 4) * 0.3 }
+        case .hit:
+            // A blow landing: a slap of noise over a low thud that drops in pitch.
+            return render(0.22) { t in
+                noise.next() * exp(-t * 90) * 0.36 + sin(2 * .pi * (150 - 260 * t) * t) * exp(-t * 22) * 0.58
+            }
+        case .boom:
+            var smooth = 0.0
+            return render(1.2) { t in
+                smooth += (noise.next() - smooth) * 0.02
+                return (sin(2 * .pi * (62 - 18 * t) * t) * 0.7 + smooth * 2.2) * exp(-t * 3.6) * min(1, t * 300)
+            }
         case .success:
             return render(0.9) { t in
                 let note = t < 0.14 ? (659.3, t) : (987.8, t - 0.14)
