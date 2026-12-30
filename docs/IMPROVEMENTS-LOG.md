@@ -10,3 +10,15 @@ Each entry is one commit: what was wrong or missing, and what a person sees now.
    language label, and no message showed when it was sent. Every code block now has a header with its language and
    a copy button; every message has a copy button and time (on hover with a mouse, always on touch). Finished code
    blocks are no longer re-highlighted on every streamed chunk, and the typing caret sits at the end of the text.
+
+2. **Chat no longer loses or strands anything.** Verified in the browser against a local stack.
+   - Stop or a failure used to leave a half reply with a blinking cursor and spinning tools, erased by the next
+     message. It now stays, marked "Stopped before finishing · not saved".
+   - A send that failed, or hit a reply already running, cleared the box. Text, images, documents and a
+     half-filled form now come back.
+   - Unsent text is kept per conversation across reloads and navigation (start page too).
+   - Images attached on the start page were silently dropped. They now upload.
+   - Scrolling up during a reply was pulled back to the bottom within 80px. Any upward scroll now lets go.
+   - A dropped connection showed "Failed to fetch" although the reply was still running; the page now picks the
+     stream up where it broke, and reconnects no longer duplicate text.
+   - A file dropped outside the composer opened in the browser and left the app. The whole chat pane takes it.

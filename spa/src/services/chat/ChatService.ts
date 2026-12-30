@@ -138,8 +138,7 @@ class ChatService {
     message: OutgoingMessage,
     options: ChatStreamOptions
   ): Promise<void> {
-    const url = `${this.baseUrl}${chatPath(agentId, conversationId)}/send-message`;
-    await this.streamTurn(url, sendMessageBody(message), options);
+    await this.streamTurn(agentId, conversationId, "/send-message", sendMessageBody(message), options);
   }
 
   /** Every consent card in the conversation, and where each stands: what the chat shows after a reload. */
@@ -159,15 +158,24 @@ class ChatService {
     decision: ConsentDecision,
     options: ChatStreamOptions
   ): Promise<void> {
-    const url = `${this.baseUrl}${chatPath(agentId, conversationId)}/consents/${encodeURIComponent(consentId)}/decision`;
-    await this.streamTurn(url, decision, options);
+    const path = `/consents/${encodeURIComponent(consentId)}/decision`;
+    await this.streamTurn(agentId, conversationId, path, decision, options);
   }
 
   /** POST something that starts a turn, then stream that turn's events. */
-  private async streamTurn(url: string, body: unknown, options: ChatStreamOptions): Promise<void> {
+  private async streamTurn(
+    agentId: string,
+    conversationId: string,
+    path: string,
+    body: unknown,
+    options: ChatStreamOptions
+  ): Promise<void> {
     const { onEvent, onError, onComplete, onTurnStarted, onConflict, signal } = options;
+    let turnId: string | null = null;
+    let lastSequence = 0;
 
     try {
+      const url = `${this.baseUrl}${chatPath(agentId, conversationId)}${path}`;
       const response = await authorizedFetch(url, {
         method: "POST",
         headers: {
@@ -196,17 +204,22 @@ class ChatService {
         throw new Error("No response body");
       }
 
-      const turnId = response.headers.get(TURN_ID_HEADER);
+      turnId = response.headers.get(TURN_ID_HEADER);
       if (turnId) {
         onTurnStarted?.(turnId);
       }
 
-      await this.readSSEStream(response.body, onEvent);
+      await this.readSSEStream(response.body, onEvent, (sequence) => (lastSequence = sequence));
 
       onComplete?.();
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
         // Stream was cancelled, don't treat as error
+        return;
+      }
+      // The connection dropped, not the turn: it is still running server-side, so carry on from where it broke
+      if (turnId) {
+        await this.followTurn(agentId, conversationId, turnId, options, lastSequence);
         return;
       }
       onError?.(error instanceof Error ? error : new Error(String(error)));
@@ -234,10 +247,11 @@ class ChatService {
     agentId: string,
     conversationId: string,
     turnId: string,
-    options: ChatStreamOptions
+    options: ChatStreamOptions,
+    /** Events up to this one were already delivered. */
+    afterSequence = 0
   ): Promise<void> {
     const { onEvent, onError, onComplete, signal } = options;
-    let afterSequence = 0;
 
     for (let attempt = 1; attempt <= FOLLOW_TURN_MAX_ATTEMPTS; attempt++) {
       const url = `${this.baseUrl}${chatPath(agentId, conversationId)}/turns/${turnId}/events?after_sequence=${afterSequence}`;
@@ -259,7 +273,8 @@ class ChatService {
           throw new Error("No response body");
         }
 
-        afterSequence = await this.readSSEStream(response.body, onEvent);
+        // Tracked per event, so a retry resumes after what arrived instead of replaying it onto the page again
+        await this.readSSEStream(response.body, onEvent, (sequence) => (afterSequence = sequence));
         onComplete?.();
         return;
       } catch (error) {
@@ -289,20 +304,21 @@ class ChatService {
     }
   }
 
-  /** Reads one SSE response body, dispatching each event; returns the last `id:` sequence seen. */
+  /** Reads one SSE response body, dispatching each event and reporting its `id:` sequence once handled. */
   private async readSSEStream(
     body: ReadableStream<Uint8Array>,
-    onEvent: SSEEventHandler
-  ): Promise<number> {
+    onEvent: SSEEventHandler,
+    onSequence?: (sequence: number) => void
+  ): Promise<void> {
     const reader = body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    let lastSequence = 0;
 
     const consumeBlock = (block: string) => {
+      let sequence = 0;
       for (const line of block.split("\n")) {
         if (line.startsWith("id: ")) {
-          lastSequence = Number(line.slice(4)) || lastSequence;
+          sequence = Number(line.slice(4));
         } else if (line.startsWith("data: ")) {
           try {
             const jsonStr = line.slice(6);
@@ -313,6 +329,7 @@ class ChatService {
           }
         }
       }
+      if (sequence) onSequence?.(sequence);
     };
 
     while (true) {
@@ -342,8 +359,6 @@ class ChatService {
     if (buffer.trim()) {
       consumeBlock(buffer);
     }
-
-    return lastSequence;
   }
 }
 

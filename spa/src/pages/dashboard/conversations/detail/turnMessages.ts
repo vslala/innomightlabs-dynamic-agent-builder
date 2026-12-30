@@ -60,6 +60,21 @@ export function generatedImageMessage({
   };
 }
 
+/**
+ * The part of a reply that arrived before Stop or a failure ended the turn. The server doesn't save it (see
+ * api/docs/LLD-async-chat-turns.md), so it stays on this page, marked, instead of vanishing from under the reader.
+ */
+export function interruptedReply(content: string, conversationId: string): Message {
+  return {
+    message_id: `interrupted-${Date.now()}`,
+    conversation_id: conversationId,
+    role: "assistant",
+    content,
+    created_at: new Date().toISOString(),
+    interrupted: true,
+  };
+}
+
 /** Adds a message unless one with its id is already there: live events and recovery can both deliver it. */
 export function appendOnce(messages: Message[], message: Message): Message[] {
   return messages.some((each) => each.message_id === message.message_id) ? messages : [...messages, message];

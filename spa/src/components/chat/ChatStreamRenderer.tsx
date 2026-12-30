@@ -254,6 +254,7 @@ function MessageRowView({ message, userPicture, userName, onExpandCanvas, render
         </div>
         <div className={styles.actions}>
           {copyable && <CopyButton value={message.content} label="Copy message" />}
+          {message.interrupted && <span className={styles.interrupted}>Stopped before finishing · not saved</span>}
           <time className={styles.time} dateTime={message.created_at}>
             {formatMessageTime(message.created_at)}
           </time>

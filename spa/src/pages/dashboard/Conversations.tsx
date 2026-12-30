@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { SearchInput } from "../../components/ui/search-input";
+import { useDraft } from "../../hooks/useDraft";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useChatSettings } from "../../hooks/useChatSettings";
 import { ChatSettingsPills } from "../../components/chat/ChatSettingsPills";
@@ -33,7 +34,7 @@ export function Conversations() {
   const [conversations, setConversations] = useState<ConversationResponse[]>([]);
   const [agents, setAgents] = useState<AgentResponse[]>([]);
   const [selectedAgentId, setSelectedAgentId] = useState("");
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useDraft("new");
   const [files, setFiles] = useState<File[]>([]);
   const [mode, setMode] = useState<ConversationStartMode>("chat");
   const [debugEnabled, setDebugEnabled] = useState(false);

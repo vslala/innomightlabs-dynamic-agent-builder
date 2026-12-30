@@ -90,7 +90,10 @@ export function useConversationDocuments(conversationId: string | undefined) {
     return references;
   }, [documents]);
 
-  return { documents, uploading, error, addDocuments, removeDocument, takeForSending };
+  /** Puts taken documents back, when the message they left with never went. */
+  const putBack = useCallback((taken: KnowledgeDocument[]) => setDocuments((current) => [...taken, ...current]), []);
+
+  return { documents, uploading, error, addDocuments, removeDocument, takeForSending, putBack };
 }
 
 export function documentReference(document: KnowledgeDocument): MessageReference {

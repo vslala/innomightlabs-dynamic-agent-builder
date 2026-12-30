@@ -101,8 +101,17 @@
   white-space: nowrap;
 }
 
+.interrupted {
+  margin-inline: 2px 8px;
+  font-size: 0.75rem;
+}
+
+.actions:has(.interrupted) {
+  opacity: 1;
+}
+
 @media (hover: hover) {
-  .actions {
+  .actions:not(:has(.interrupted)) {
     opacity: 0;
     transition: opacity 0.15s ease;
   }

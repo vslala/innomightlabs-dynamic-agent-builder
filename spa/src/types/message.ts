@@ -75,6 +75,8 @@ export interface Message {
   /** The form the message asked the person to fill in; shown again while it's the latest message. */
   form?: MessageForm;
   created_at: string;
+  /** Only on this page: a reply cut off by Stop or a failure, which the server doesn't save. */
+  interrupted?: boolean;
 }
 
 export interface MessageForm {

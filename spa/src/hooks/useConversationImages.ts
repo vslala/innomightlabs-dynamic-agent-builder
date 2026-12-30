@@ -21,6 +21,8 @@ const UNAVAILABLE_FALLBACK = "Images can't be attached to this agent's messages.
 export function useConversationImages(conversationId: string | undefined, agentId: string | undefined) {
   const [availability, setAvailability] = useState<ImageInputAvailability | null>(null);
   const [unavailableOpen, setUnavailableOpen] = useState(false);
+  /** The agent whose availability has been answered; until then nothing should be attached. */
+  const [answeredFor, setAnsweredFor] = useState<string | null>(null);
 
   useEffect(() => {
     if (!agentId) return;
@@ -29,7 +31,8 @@ export function useConversationImages(conversationId: string | undefined, agentI
       .getImageInput(agentId)
       .then((result) => current && setAvailability(result))
       // Ila's chats and agents the caller can't chat with have no answer: no images there.
-      .catch(() => current && setAvailability(null));
+      .catch(() => current && setAvailability(null))
+      .finally(() => current && setAnsweredFor(agentId));
     return () => {
       current = false;
     };
@@ -80,6 +83,8 @@ export function useConversationImages(conversationId: string | undefined, agentI
 
   return {
     ...attached,
+    /** False until the API has said whether this agent reads images; files handed over before then are refused. */
+    ready: Boolean(agentId) && answeredFor === agentId,
     available: availability?.available ?? false,
     /** What to put in the file picker's `accept`, beside the text types, when images are available. */
     imageTypes: availability?.available ? availability.limits.formats : [],

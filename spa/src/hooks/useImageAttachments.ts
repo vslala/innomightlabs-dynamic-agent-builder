@@ -24,6 +24,8 @@ interface UseImageAttachmentsReturn {
   removeImage: (localId: string) => void;
   /** Empties the composer after a send; the previews stay valid for the sent message, until the page unmounts. */
   clearImages: () => void;
+  /** Puts cleared images back, when the message they left with never went. */
+  restoreImages: (images: ComposerImage[]) => void;
   /** True while any image is still uploading: sending then would leave it behind. */
   isUploading: boolean;
   /** The ids to send, in the order attached. Failed images are not included. */
@@ -110,6 +112,11 @@ export function useImageAttachments(
     setImages([]);
   }, []);
 
+  /** Puts back what `clearImages` took, for a message that never reached the server. */
+  const restoreImages = useCallback((taken: ComposerImage[]) => {
+    setImages((current) => [...taken, ...current]);
+  }, []);
+
   useEffect(() => {
     const urls = previewUrls.current;
     return () => urls.forEach((url) => URL.revokeObjectURL(url));
@@ -122,6 +129,7 @@ export function useImageAttachments(
     retryImage,
     removeImage,
     clearImages,
+    restoreImages,
     isUploading: images.some((image) => image.status === "uploading"),
     readyImageIds: images.flatMap((image) => (image.imageId ? [image.imageId] : [])),
   };

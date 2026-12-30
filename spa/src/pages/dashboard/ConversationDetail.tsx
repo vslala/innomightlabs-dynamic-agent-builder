@@ -12,7 +12,9 @@ import { featureFlags } from "../../config/featureFlags";
 import { useChatSettings } from "../../hooks/useChatSettings";
 import { useConversationImages } from "../../hooks/useConversationImages";
 import { useConversationDocuments } from "../../hooks/useConversationDocuments";
+import { useDraft } from "../../hooks/useDraft";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { isFileDrag } from "../../../packages/image-attachments/src";
 import { useStickToBottom } from "../../hooks/useStickToBottom";
 import { CHAT_FILE_EXTENSIONS } from "../../lib/documents";
 import { cn } from "../../lib/utils";
@@ -60,6 +62,7 @@ import {
   formAwaitingAnswer,
   formSubmissionContent,
   generatedImageMessage,
+  interruptedReply,
   liveTokenUsageFrom,
   mergeLatestPage,
   partialImageDataUrl,
@@ -101,7 +104,7 @@ export function ConversationDetail() {
 
   // Chat state
   const [messages, setMessages] = useState<Message[]>([]);
-  const [inputValue, setInputValue] = useState("");
+  const [inputValue, setInputValue] = useDraft(conversationId);
   const [isSending, setIsSending] = useState(false);
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const [streamingContent, setStreamingContent] = useState("");
@@ -145,6 +148,9 @@ export function ConversationDetail() {
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [initialMessagesLoaded, setInitialMessagesLoaded] = useState(false);
+
+  const images = useConversationImages(conversationId, conversation?.agent_id);
+  const documents = useConversationDocuments(conversationId);
 
   const loadData = async () => {
     if (!conversationId) return;
@@ -246,8 +252,9 @@ export function ConversationDetail() {
     return () => {
       streamAbortRef.current?.abort();
       streamAbortRef.current = null;
-      finishTurn();
+      // Reset first: leaving the page doesn't interrupt the reply, so there is nothing to keep from it
       resetTurnUiState();
+      finishTurn();
     };
   }, [conversationId]);
 
@@ -265,7 +272,12 @@ export function ConversationDetail() {
         if (!(isSending && activeTurnId === active.turn_id)) void attachToTurn(active.turn_id, "");
         return;
       }
-      if (isSending) finishTurn();
+      if (isSending) {
+        // The turn ended while we were away, and the page fetched below says what was saved of it
+        streamingContentRef.current = "";
+        setStreamingContent("");
+        finishTurn();
+      }
       const latest = await conversationApiService.getMessages(conversation_id, MESSAGES_PAGE_SIZE);
       const page = latest.items.reverse();
       setMessages((current) => mergeLatestPage(current, page));
@@ -309,7 +321,9 @@ export function ConversationDetail() {
       !conversation ||
       !initialMessagesLoaded ||
       isSending ||
-      isGeneratingImage
+      isGeneratingImage ||
+      // Images handed over before the API has said the agent reads them would be refused and lost
+      (state?.initialFiles?.length && !images.ready)
     ) {
       return;
     }
@@ -328,7 +342,7 @@ export function ConversationDetail() {
     } else if (initialMessage) {
       void handleSendMessage(initialMessage);
     }
-  }, [conversation, initialMessagesLoaded, isGeneratingImage, isSending, location.state, navigate]);
+  }, [conversation, initialMessagesLoaded, images.ready, isGeneratingImage, isSending, location.state, navigate]);
 
   // Full screen is a desktop affordance; on compact screens the conversation already fills the screen
   const expanded = isExpanded && !compact;
@@ -361,8 +375,6 @@ export function ConversationDetail() {
     ? agents.find((agent) => agent.agent_id === conversation.agent_id)
     : null;
   const supportsImageGeneration = currentAgent?.capabilities?.includes("image_generation") ?? false;
-  const images = useConversationImages(conversationId, conversation?.agent_id);
-  const documents = useConversationDocuments(conversationId);
 
   const handleUpdate = async (edits: ConversationEdits) => {
     if (!conversationId) return;
@@ -403,6 +415,19 @@ export function ConversationDetail() {
     setIsSending(false);
     setStatusMessage(null);
     setActiveTurnId(null);
+
+    // A turn that completed has cleared its text; anything left over was cut off by Stop or a failure
+    const partial = streamingContentRef.current;
+    if (partial && conversationId) {
+      streamingContentRef.current = "";
+      setStreamingContent("");
+      setMessages((prev) => [...prev, interruptedReply(partial, conversationId)]);
+    }
+    setToolActivities((prev) =>
+      prev.some((activity) => activity.status === "running")
+        ? prev.map((activity) => (activity.status === "running" ? { ...activity, status: "error" } : activity))
+        : prev,
+    );
   };
 
   const clearImagePreview = () => {
@@ -567,6 +592,9 @@ export function ConversationDetail() {
             created_at: new Date().toISOString(),
           };
           setMessages((prev) => appendOnce(prev, message));
+          // The saved message now shows this text; the streaming bubble would show it twice
+          streamingContentRef.current = "";
+          setStreamingContent("");
         } else if (event.message_id) {
           // We have nothing accumulated to render, yet the backend says a
           // message was saved -- almost always because an earlier event (often
@@ -722,7 +750,9 @@ export function ConversationDetail() {
 
     // Capture attachments before clearing
     const imagesToSend = messageOverride ? [] : images.images.filter((image) => image.imageId);
+    const documentsToSend = messageOverride ? [] : documents.documents;
     const referencesToSend = messageOverride ? [] : documents.takeForSending();
+    const formBeingAnswered = activeForm;
 
     if (!messageOverride) {
       setInputValue("");
@@ -730,6 +760,16 @@ export function ConversationDetail() {
     }
     setIsSending(true);
     resetTurnUiState();
+
+    /** Gives back what was typed, attached or filled in when the server never took the message. */
+    const restoreUnsent = () => {
+      if (formBeingAnswered) setActiveForm(formBeingAnswered);
+      if (messageOverride) return;
+      setInputValue((current) => current || messageToSend);
+      images.restoreImages(imagesToSend);
+      documents.putBack(documentsToSend);
+    };
+    let turnStarted = false;
 
     // Add user message to the list immediately (unless it's a retry/continue message)
     const isRetryMessage = messageOverride?.startsWith("Please continue");
@@ -776,14 +816,21 @@ export function ConversationDetail() {
       {
         onEvent: (event) => applyTurnEvent(event, ctx),
         signal: startStream(),
-        onTurnStarted: setActiveTurnId,
+        onTurnStarted: (turnId) => {
+          turnStarted = true;
+          setActiveTurnId(turnId);
+        },
         onConflict: (runningTurnId) => {
           if (!isRetryMessage) {
             setMessages((prev) => prev.filter((m) => m.message_id !== userMsg.message_id));
           }
-          void attachToTurn(runningTurnId, messageToSend);
+          void attachToTurn(runningTurnId, messageToSend).finally(restoreUnsent);
         },
         onError: (err) => {
+          if (!turnStarted) {
+            setMessages((prev) => prev.filter((m) => m.message_id !== userMsg.message_id));
+            restoreUnsent();
+          }
           setChatError(err.message);
           finishTurn();
         },
@@ -1028,7 +1075,17 @@ export function ConversationDetail() {
       />
 
       <div className={styles.body}>
-        <div className={styles.chat}>
+        <div
+          className={styles.chat}
+          // A file that misses the composer would otherwise open in the browser and leave the app
+          onDragOver={(e) => isFileDrag(e.dataTransfer) && e.preventDefault()}
+          onDrop={(e) => {
+            // The composer has already taken a drop on itself
+            if (e.defaultPrevented || !isFileDrag(e.dataTransfer)) return;
+            e.preventDefault();
+            handleFiles(Array.from(e.dataTransfer.files));
+          }}
+        >
           <div ref={transcript.scrollRef} onScroll={handleScroll} className={styles.messages}>
             <div ref={transcript.contentRef} className={styles.thread}>
               {isLoadingMessages && (
