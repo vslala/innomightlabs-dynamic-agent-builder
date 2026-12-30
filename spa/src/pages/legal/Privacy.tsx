@@ -128,7 +128,7 @@ export function Privacy() {
 
                 <h3 id="connected-accounts">Connected accounts</h3>
                 <p>
-                  You can connect Google Drive, Gmail and social accounts so that your agents and
+                  You can connect Google Drive, email and social accounts so that your agents and
                   automations can work with them. Each is optional, and we ask for its permissions in
                   context, only when you connect the skill or account that needs them. You connect it
                   by signing in to the provider and approving the permissions it shows, and we never
@@ -139,21 +139,20 @@ export function Privacy() {
 
                 <p id="google-workspace-data">
                   <strong>Google Drive.</strong> The Google Drive integration uses the{' '}
-                  <code>https://www.googleapis.com/auth/drive</code> scope. It allows an authorized
-                  agent or workflow to search and list existing files and folders, read or export
-                  supported file content, and move a specifically identified file to trash when you
-                  request or configure that action. Access to existing files is required because
-                  the service may need to find files that were not created by InnoMight Labs. We do
-                  not use this access as a general backup or content-distribution service.
+                  <code>https://www.googleapis.com/auth/drive.file</code> scope. It only allows
+                  access to files InnoMight Labs creates for you or files you specifically open
+                  or share with InnoMight Labs. It does not allow searching or reading your
+                  whole Drive. An authorized agent or workflow can work with those specific
+                  files, including reading or exporting supported content and moving a
+                  specifically identified file to trash when you request or configure that
+                  action.
                 </p>
                 <p>
-                  <strong>Gmail.</strong> The Gmail integration uses the{' '}
-                  <code>https://www.googleapis.com/auth/gmail.modify</code> scope. It allows an
-                  authorized agent or workflow to search and list messages, read message headers
-                  and bodies, archive messages, mark messages read or unread, and move selected
-                  messages to trash when you request or configure those actions. It does not
-                  permanently delete messages, and InnoMight Labs does not currently use this
-                  integration to compose or send email.
+                  <strong>Email.</strong> Email connects over IMAP and SMTP using an app
+                  password you provide, not through a Gmail OAuth scope. It allows an
+                  authorized agent or workflow to search and list messages, read message
+                  headers and bodies, and send or manage messages when you request or
+                  configure those actions.
                 </p>
 
                 <p id="social-accounts">
@@ -353,7 +352,7 @@ export function Privacy() {
                   transmission or storage system can be guaranteed to be completely secure.
                 </p>
                 <p id="google-data-storage">
-                  We do not copy or synchronize an entire Google Drive or Gmail account. Relevant
+                  We do not copy or synchronize an entire Google Drive or email account. Relevant
                   content returned for a request may be processed temporarily and may appear in the
                   conversation history, tool-execution record, or output saved for you.
                 </p>

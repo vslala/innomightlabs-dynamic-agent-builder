@@ -43,7 +43,7 @@ class TestGoogleMailOAuth:
 
         assert response.status_code == 401
 
-    def test_google_mail_start_returns_authorize_url(self, test_client: TestClient, auth_headers: dict):
+    def test_google_mail_oauth_start_is_off(self, test_client: TestClient, auth_headers: dict):
         agent = _create_agent_for_user(TEST_USER_EMAIL)
         response = test_client.post(
             "/auth/google-mail/start",
@@ -55,15 +55,8 @@ class TestGoogleMailOAuth:
             headers=auth_headers,
         )
 
-        assert response.status_code == 200
-        payload = response.json()
-        assert payload["authorize_url"].startswith("https://accounts.google.com/o/oauth2/v2/auth?")
-
-        query = parse_qs(urlparse(payload["authorize_url"]).query)
-        assert query["client_id"] == [settings.google_client_id]
-        assert query["redirect_uri"] == [settings.google_mail_redirect_uri]
-        assert query["scope"] == [settings.google_mail_oauth_scopes]
-        assert "state" in query
+        assert settings.google_mail_oauth_scopes == ""
+        assert response.status_code == 500
 
     def test_google_mail_callback_saves_provider_settings(
         self,
