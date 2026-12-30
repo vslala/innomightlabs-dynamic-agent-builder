@@ -6,6 +6,7 @@ from typing import Optional
 
 import httpx
 
+from src.config import settings
 from src.connectors.models import ConnectorDefinition, ConnectorStatus
 from src.crypto import decrypt
 from src.settings.repository import ProviderSettingsRepository, get_provider_settings_repository
@@ -89,6 +90,13 @@ class ConnectorService:
         return CONNECTORS.get(connector_id)
 
     def list_statuses(self, account_id: str) -> list[ConnectorStatus]:
+        # Gmail/Ads platform OAuth is off (no sensitive/restricted scopes): only show them to accounts that
+        # already connected, so they can still disconnect; new mail goes through the IMAP connector.
+        configured = {
+            "google_drive": settings.is_google_drive_oauth_configured(),
+            "google_mail": settings.is_google_mail_oauth_configured(),
+            "google_ads": settings.is_google_ads_oauth_configured(),
+        }
         return [
             ConnectorStatus(
                 connector_id=definition.connector_id,
@@ -99,6 +107,7 @@ class ConnectorService:
                 icon=definition.icon,
             )
             for definition in CONNECTORS.values()
+            if configured[definition.connector_id] or self.is_connected(account_id, definition.connector_id)
         ]
 
     def is_connected(self, account_id: str, connector_id: str) -> bool:

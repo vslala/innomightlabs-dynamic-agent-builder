@@ -15,9 +15,9 @@ def test_list_connectors_reports_status(test_client, auth_headers, dynamodb_tabl
 
     assert response.status_code == 200
     payload = response.json()
-    gmail = next(item for item in payload if item["connector_id"] == "google_mail")
-    assert gmail["connected"] is False
-    assert gmail["connect_path"] == "/connectors/google_mail/start"
+    # Gmail/Ads platform OAuth is off: hidden until an account already has a connection to disconnect.
+    assert "google_mail" not in {item["connector_id"] for item in payload}
+    assert "google_ads" not in {item["connector_id"] for item in payload}
 
     ProviderSettingsRepository().save(
         ProviderSettings(
@@ -58,7 +58,7 @@ def connect(connector_provider: str, credentials: dict) -> None:
 
 def is_connected(test_client, auth_headers, connector_id: str) -> bool:
     listed = test_client.get("/connectors", headers=auth_headers).json()
-    return next(item for item in listed if item["connector_id"] == connector_id)["connected"]
+    return any(item["connector_id"] == connector_id and item["connected"] for item in listed)
 
 
 @pytest.fixture
@@ -134,3 +134,11 @@ def test_disconnecting_one_connector_leaves_the_others(test_client, auth_headers
 def test_disconnecting_what_is_not_connected_or_unknown_is_not_found(test_client, auth_headers, dynamodb_table):
     assert test_client.delete("/connectors/google_mail", headers=auth_headers).status_code == 404
     assert test_client.delete("/connectors/no_such_connector", headers=auth_headers).status_code == 404
+
+
+def test_removed_google_scopes_are_dropped_from_old_env():
+    from src.config.settings import GOOGLE_DRIVE_OAUTH_SCOPES, google_oauth_scopes
+
+    assert google_oauth_scopes("https://www.googleapis.com/auth/drive", GOOGLE_DRIVE_OAUTH_SCOPES) == GOOGLE_DRIVE_OAUTH_SCOPES
+    assert google_oauth_scopes("https://www.googleapis.com/auth/gmail.modify") == ""
+    assert google_oauth_scopes("https://www.googleapis.com/auth/adwords") == ""

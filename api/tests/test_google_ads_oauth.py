@@ -51,7 +51,7 @@ class TestGoogleAdsOAuth:
         )
         assert response.status_code == 401
 
-    def test_start_asks_only_for_the_adwords_scope_with_offline_access(self, test_client: TestClient, auth_headers: dict):
+    def test_start_is_off_without_the_adwords_scope(self, test_client: TestClient, auth_headers: dict):
         agent = _create_agent_for_user(TEST_USER_EMAIL)
         response = test_client.post(
             "/auth/google-ads/start",
@@ -63,13 +63,8 @@ class TestGoogleAdsOAuth:
             headers=auth_headers,
         )
 
-        assert response.status_code == 200
-        query = parse_qs(urlparse(response.json()["authorize_url"]).query)
-        assert query["client_id"] == [settings.google_client_id]
-        assert query["redirect_uri"] == [settings.google_ads_redirect_uri]
-        assert query["scope"] == ["https://www.googleapis.com/auth/adwords"]
-        assert query["access_type"] == ["offline"]
-        assert query["prompt"] == ["consent"]
+        assert settings.google_ads_oauth_scopes == ""
+        assert response.status_code == 500
 
     def test_callback_saves_oauth_credentials_only(self, test_client: TestClient, monkeypatch):
         async def mock_build_credentials(code: str):

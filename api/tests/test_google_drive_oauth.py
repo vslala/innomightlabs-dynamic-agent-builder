@@ -61,7 +61,7 @@ class TestGoogleDriveOAuth:
         query = parse_qs(urlparse(payload["authorize_url"]).query)
         assert query["client_id"] == [settings.google_client_id]
         assert query["redirect_uri"] == [settings.google_drive_redirect_uri]
-        assert query["scope"] == [settings.google_drive_oauth_scopes]
+        assert query["scope"] == ["https://www.googleapis.com/auth/drive.file"]
         assert "state" in query
 
     def test_google_drive_callback_saves_provider_settings(
