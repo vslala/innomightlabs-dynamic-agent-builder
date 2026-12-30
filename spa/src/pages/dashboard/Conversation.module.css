@@ -3,8 +3,17 @@
  * the bottom above the home indicator. Wider screens get more breathing room in the media query at the end.
  */
 
+.split {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+}
+
 .page {
   display: flex;
+  flex: 1;
+  min-width: 0;
   flex-direction: column;
   height: 100%;
   min-height: 0;
@@ -162,6 +171,7 @@
 
 .loadingPanel {
   display: flex;
+  flex: 1;
   align-items: center;
   justify-content: center;
   height: 100%;
@@ -179,6 +189,7 @@
 
 .notFound {
   display: flex;
+  flex: 1;
   flex-direction: column;
   height: 100%;
   padding: 8px;

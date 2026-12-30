@@ -26,3 +26,5 @@ Each entry is one commit: what was wrong or missing, and what a person sees now.
 3. **Chat history beside the conversation.** Switching chats meant going back to the list. A panel now lists
    chats under Today, Yesterday and so on, with "New chat", search, older pages and delete (confirmed). It can be
    hidden, and remembers that. Also: the classic list view deleted on one click with no confirmation; it asks now.
+   - Switching from one chat to another could briefly show the previous chat's messages, attachments or canvas
+     under the new one. Each chat now opens with a clean view.

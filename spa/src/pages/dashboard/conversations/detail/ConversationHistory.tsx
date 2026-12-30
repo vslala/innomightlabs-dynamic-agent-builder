@@ -14,14 +14,15 @@ import styles from "./ConversationHistory.module.css";
 const PAGE_SIZE = 40;
 
 interface ConversationHistoryProps {
-  /** The open conversation, as the page holds it, so a new title shows here without a reload. */
+  currentId: string;
+  /** The last loaded conversation, so a new title shows here without a reload. */
   current: ConversationResponse;
   /** Changes when a reply finishes, so the list picks up new order and titles. */
   refreshKey: number;
 }
 
 /** The other chats, beside the open one: start a new chat, search, switch or delete without leaving. */
-export function ConversationHistory({ current, refreshKey }: ConversationHistoryProps) {
+export function ConversationHistory({ currentId, current, refreshKey }: ConversationHistoryProps) {
   const navigate = useNavigate();
   const [conversations, setConversations] = useState<ConversationResponse[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -68,7 +69,7 @@ export function ConversationHistory({ current, refreshKey }: ConversationHistory
     try {
       await conversationApiService.deleteConversation(doomed.conversation_id);
       setConversations((shown) => shown?.filter((c) => c.conversation_id !== doomed.conversation_id) ?? null);
-      if (doomed.conversation_id === current.conversation_id) navigate("/dashboard/conversations");
+      if (doomed.conversation_id === currentId) navigate("/dashboard/conversations");
       setDoomed(null);
     } catch (err) {
       console.error("Error deleting conversation:", err);
@@ -107,7 +108,7 @@ export function ConversationHistory({ current, refreshKey }: ConversationHistory
             <section key={group.label}>
               <h2 className={styles.group}>{group.label}</h2>
               {group.conversations.map((conversation) => {
-                const active = conversation.conversation_id === current.conversation_id;
+                const active = conversation.conversation_id === currentId;
                 return (
                   <div key={conversation.conversation_id} className={cn(styles.item, active && styles.active)}>
                     <Link

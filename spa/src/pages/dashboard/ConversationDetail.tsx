@@ -88,8 +88,53 @@ const HISTORY_QUERY = "(min-width: 1100px)";
 const LOAD_OLDER_THRESHOLD_PX = 50;
 const CONVERSATIONS_PATH = "/dashboard/conversations";
 
+/**
+ * The route's page: the chat history, and the open chat. Each conversation gets its own view, so nothing of
+ * the last one (messages, attachments, an open canvas) carries into the next, while the history stays put.
+ */
 export function ConversationDetail() {
   const { conversationId } = useParams<{ conversationId: string }>();
+  const [historyOpen, setHistoryOpen] = useState(() => platform().storage.get("chat:history") !== "closed");
+  const roomForHistory = useMediaQuery(HISTORY_QUERY);
+  // The chat last loaded: still the previous one for a moment after switching, so the panel doesn't blink
+  const [loaded, setLoaded] = useState<ConversationResponse | null>(null);
+  /** Counts finished replies, each of which can reorder the history. */
+  const [repliesFinished, setRepliesFinished] = useState(0);
+  const historyAvailable = roomForHistory && loaded !== null && !isIla(loaded.agent_id);
+
+  const toggleHistory = () => {
+    platform().storage.set("chat:history", historyOpen ? "closed" : "open");
+    setHistoryOpen(!historyOpen);
+  };
+
+  if (!conversationId) return null;
+
+  return (
+    <div className={styles.split}>
+      {historyOpen && historyAvailable && (
+        <ConversationHistory currentId={conversationId} current={loaded} refreshKey={repliesFinished} />
+      )}
+      <ConversationView
+        key={conversationId}
+        conversationId={conversationId}
+        onToggleHistory={historyAvailable ? toggleHistory : undefined}
+        onLoaded={setLoaded}
+        onReplyFinished={() => setRepliesFinished((count) => count + 1)}
+      />
+    </div>
+  );
+}
+
+interface ConversationViewProps {
+  conversationId: string;
+  /** Absent where there is no history panel to show. */
+  onToggleHistory?: () => void;
+  /** The conversation as it stands, on loading and after it is renamed. */
+  onLoaded: (conversation: ConversationResponse) => void;
+  onReplyFinished: () => void;
+}
+
+function ConversationView({ conversationId, onToggleHistory, onLoaded, onReplyFinished }: ConversationViewProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const [conversation, setConversation] = useState<ConversationResponse | null>(null);
@@ -128,10 +173,6 @@ export function ConversationDetail() {
   const [liveTokenUsage, setLiveTokenUsage] = useState<LiveTokenUsageUpdate | null>(null);
   const [incompleteResponse, setIncompleteResponse] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(() => platform().storage.get("chat:history") !== "closed");
-  const roomForHistory = useMediaQuery(HISTORY_QUERY);
-  /** Counts finished replies, each of which can reorder the history. */
-  const [repliesFinished, setRepliesFinished] = useState(0);
   const [isImageDialogOpen, setIsImageDialogOpen] = useState(false);
   const [expandedCanvas, setExpandedCanvas] = useState<MessageCanvasArtifact | null>(null);
   const [debugEnabled, setDebugEnabled] = useState(
@@ -161,7 +202,6 @@ export function ConversationDetail() {
   const documents = useConversationDocuments(conversationId);
 
   const loadData = async () => {
-    if (!conversationId) return;
     try {
       setError(null);
       const [conversationData, agentsData, messagesData] = await Promise.all([
@@ -200,7 +240,7 @@ export function ConversationDetail() {
 
   // Load older messages (for infinite scroll up)
   const loadOlderMessages = async () => {
-    if (!conversationId || !messagesCursor || isLoadingMessages) return;
+    if (!messagesCursor || isLoadingMessages) return;
 
     setIsLoadingMessages(true);
     try {
@@ -250,21 +290,16 @@ export function ConversationDetail() {
   }, [initialMessagesLoaded, messages.length, hasMoreMessages, isLoadingMessages]);
 
   useEffect(() => {
-    initialMessageSentRef.current = false;
     loadData();
 
-    // Stop reading the stream when navigating away or switching conversations.
-    // The server-side turn keeps running either way — see
-    // api/docs/LLD-async-chat-turns.md. The reattach effect below picks it back
-    // up if this conversation still has one running.
-    return () => {
-      streamAbortRef.current?.abort();
-      streamAbortRef.current = null;
-      // Reset first: leaving the page doesn't interrupt the reply, so there is nothing to keep from it
-      resetTurnUiState();
-      finishTurn();
-    };
+    // Leaving only stops reading: the turn runs on server-side (api/docs/LLD-async-chat-turns.md),
+    // and the reattach effect below picks it back up on return.
+    return () => streamAbortRef.current?.abort();
   }, [conversationId]);
+
+  useEffect(() => {
+    if (conversation) onLoaded(conversation);
+  }, [conversation, onLoaded]);
 
   // Reattach to a turn still running for this conversation — covers navigating
   // back and a full page refresh identically, since both start from scratch here.
@@ -385,13 +420,10 @@ export function ConversationDetail() {
   const supportsImageGeneration = currentAgent?.capabilities?.includes("image_generation") ?? false;
 
   const handleUpdate = async (edits: ConversationEdits) => {
-    if (!conversationId) return;
     setConversation(await conversationApiService.updateConversation(conversationId, edits));
   };
 
   const handleDelete = async () => {
-    if (!conversationId) return;
-
     setIsDeleting(true);
     try {
       await conversationApiService.deleteConversation(conversationId);
@@ -419,20 +451,15 @@ export function ConversationDetail() {
     pendingConsentsRef.current = [];
   };
 
-  const toggleHistory = () => {
-    platform().storage.set("chat:history", historyOpen ? "closed" : "open");
-    setHistoryOpen(!historyOpen);
-  };
-
   const finishTurn = () => {
-    setRepliesFinished((count) => count + 1);
+    onReplyFinished();
     setIsSending(false);
     setStatusMessage(null);
     setActiveTurnId(null);
 
     // A turn that completed has cleared its text; anything left over was cut off by Stop or a failure
     const partial = streamingContentRef.current;
-    if (partial && conversationId) {
+    if (partial) {
       streamingContentRef.current = "";
       setStreamingContent("");
       setMessages((prev) => [...prev, interruptedReply(partial, conversationId)]);
@@ -917,7 +944,7 @@ export function ConversationDetail() {
 
   /** Lead forms take files, uploaded against the stored form; forms the agent made up have nothing to check them against. */
   const uploadLeadFileFor = (leadForm: string | undefined) =>
-    leadForm && conversationId
+    leadForm
       ? (inputName: string, file: File) => conversationApiService.uploadLeadFile(conversationId, leadForm, inputName, file)
       : undefined;
 
@@ -1081,7 +1108,7 @@ export function ConversationDetail() {
         debugEnabled={debugEnabled}
         expanded={compact ? undefined : isExpanded}
         onBack={backToConversations}
-        onToggleHistory={roomForHistory && !isIlaConversation ? toggleHistory : undefined}
+        onToggleHistory={onToggleHistory}
         onEdit={() => setIsEditing(true)}
         onChangeModel={isIlaConversation ? () => setIsChangingModel(true) : undefined}
         onDelete={() => setIsDeleteDialogOpen(true)}
@@ -1090,9 +1117,6 @@ export function ConversationDetail() {
       />
 
       <div className={styles.body}>
-        {historyOpen && roomForHistory && !isIlaConversation && (
-          <ConversationHistory current={conversation} refreshKey={repliesFinished} />
-        )}
         <div
           className={styles.chat}
           // A file that misses the composer would otherwise open in the browser and leave the app
