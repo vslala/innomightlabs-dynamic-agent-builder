@@ -201,7 +201,8 @@ function ConversationView({ conversationId, onToggleHistory, onLoaded, onReplyFi
   const images = useConversationImages(conversationId, conversation?.agent_id);
   const documents = useConversationDocuments(conversationId);
 
-  const loadData = async () => {
+  /** `isCurrent` turns false once another load has replaced this one, whose older transcript must not win. */
+  const loadData = async (isCurrent: () => boolean) => {
     try {
       setError(null);
       const [conversationData, agentsData, messagesData] = await Promise.all([
@@ -209,6 +210,7 @@ function ConversationView({ conversationId, onToggleHistory, onLoaded, onReplyFi
         agentApiService.listAgents({ usage: false }),
         conversationApiService.getMessages(conversationId, MESSAGES_PAGE_SIZE),
       ]);
+      if (!isCurrent()) return;
       setConversation(conversationData);
       setAgents(agentsData);
       // Messages come newest-first, reverse for display (oldest at top)
@@ -290,11 +292,15 @@ function ConversationView({ conversationId, onToggleHistory, onLoaded, onReplyFi
   }, [initialMessagesLoaded, messages.length, hasMoreMessages, isLoadingMessages]);
 
   useEffect(() => {
-    loadData();
+    let current = true;
+    loadData(() => current);
 
     // Leaving only stops reading: the turn runs on server-side (api/docs/LLD-async-chat-turns.md),
     // and the reattach effect below picks it back up on return.
-    return () => streamAbortRef.current?.abort();
+    return () => {
+      current = false;
+      streamAbortRef.current?.abort();
+    };
   }, [conversationId]);
 
   useEffect(() => {
