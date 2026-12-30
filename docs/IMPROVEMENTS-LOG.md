@@ -2,7 +2,21 @@
 
 Branch `improvements/ux-and-api-polish` (from `main` at `f564ba3a`). Nothing is pushed or deployed.
 
-Each entry is one commit: what was wrong or missing, and what a person sees now.
+What was wrong or missing, and what a person sees now. All changes are in the dashboard SPA; the API is unchanged.
+
+## How it was checked
+
+- SPA: 1128 tests pass, type-check and production build are clean, lint shows the same 38 problems as `main`.
+- Clicked through in a browser against a local API with a stand-in model, so real model output, image generation
+  and Ila's building tools were not exercised.
+- Not checked on phone widths or in the native app.
+
+## Worth doing next
+
+- Regenerate a reply, and edit and resend a message (needs API support).
+- Short generated chat titles instead of the first message (API).
+- Copy buttons in the embed widget, which your customers' visitors see.
+- A Retry button when a conversation fails to load, instead of "Conversation not found".
 
 ## Chat
 
