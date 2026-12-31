@@ -15,7 +15,8 @@ enum EditorInput {
     /// before treating a bare keystroke as a command.
     static func installKeyMonitor(window: NSWindow, viewModel: @escaping @MainActor () -> ReviewViewModel?) -> Any? {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.window === window else { return event }
+            // A page the person is using inside Aura gets every key, Escape and Undo included.
+            guard event.window === window, !(window.firstResponder is BrowserSurfaceView) else { return event }
 
             let focus: ReviewKeyCommand.Focus = isEditingText(in: window) ? .textInput : .timeline
             var modifiers: ReviewKeyCommand.Modifiers = []

@@ -16,16 +16,29 @@ enum ProductionError: Error, LocalizedError {
 
 /// Something only the person can do while the agent works.
 enum PersonRequest: Identifiable {
-    case signIn(host: String, submit: (Credential) -> Void)
-    /// The browser is on screen for the person to do what only they can.
-    case takeOver(reason: String, resume: () -> Void)
+    case signIn(SignInForm, answer: (SignInAnswer) -> Void)
+    /// The browser is the person's, to do what only they can.
+    case takeOver(HandOver)
+    /// A click that would be hard to take back.
+    case approve(action: String, site: String, answer: (Bool) -> Void)
 
     var id: String {
         switch self {
-        case .signIn(let host, _): "sign-in \(host)"
-        case .takeOver(let reason, _): "take-over \(reason)"
+        case .signIn(let form, _): "sign-in \(form.host)"
+        case .takeOver(let handOver): "take-over \(handOver.screen == nil ? "window" : "inside") \(handOver.reason)"
+        case .approve(let action, let site, _): "approve \(action) \(site)"
         }
     }
+}
+
+/// The person has the browser until they give it back.
+struct HandOver {
+    let reason: String
+    /// The page as they use it inside Aura, or nil when they have a window of their own.
+    var screen: BrowserScreen? = nil
+    /// Moves them to a window of their own, for a page that will not work inside Aura.
+    var openWindow: (() -> Void)? = nil
+    let resume: () -> Void
 }
 
 struct FinishedVideo: Sendable {
@@ -51,20 +64,29 @@ struct VideoProducer {
         let narration = try await narration(for: spec, cache: narrationCache)
 
         status("Rehearsing")
-        let replay = ReplayEngine(browser: try engine.browser(), recordingController: recorder, vault: vault)
-        try replay.start(spec: spec, profileDirectory: profile,
+        // Aura's own pages need nothing of theirs, so only websites are filmed in their browser.
+        let personal = (try? DemoSpec.origin(of: spec.startURL)) == Pages.origin ? nil : WebBrowser.current
+        let used = personal?.profile ?? profile
+        let lease = try await ProfileLeases.shared.claim(used)
+        defer { ProfileLeases.shared.release(used, lease) }
+        let replay = ReplayEngine(browser: try engine.browser(for: personal), recordingController: recorder, vault: vault)
+        try replay.start(spec: spec, profileDirectory: used,
                          options: ReplayOptions(narration: narration, pagesDirectory: pages, preview: preview))
         defer {
             ask(nil)
             if let preview { try? FileManager.default.removeItem(at: preview) }
         }
         var asked: String?
+        var byHand = false
         while replay.isRunning {
             if Task.isCancelled {
                 await replay.stop()
                 throw ProductionError.stopped
             }
-            let request = request(from: replay)
+            let request = request(from: replay) {
+                byHand = true
+                Task { await replay.stop() }
+            }
             if request?.id != asked {
                 asked = request?.id
                 ask(request)
@@ -72,6 +94,7 @@ struct VideoProducer {
             status(describe(replay.state))
             try? await Task.sleep(for: .milliseconds(200))
         }
+        if byHand { throw ProductionError.take(ReplayError.signInNeedsPerson.localizedDescription, step: nil) }
         let failed = spec.steps.firstIndex { $0.id == replay.failedStepID }.map { $0 + 1 }
         if case .failed = replay.state {
             throw ProductionError.take(replay.lastError ?? "The recording failed.", step: failed)
@@ -95,9 +118,11 @@ struct VideoProducer {
         )
     }
 
-    private func request(from replay: ReplayEngine) -> PersonRequest? {
+    private func request(from replay: ReplayEngine, giveUp: @escaping () -> Void) -> PersonRequest? {
         guard case .needsCredential(let request) = replay.state else { return nil }
-        return .signIn(host: request.host) { replay.provide($0) }
+        return .signIn(SignInForm(host: request.host, fields: request.fields)) { answer in
+            if case .filled(let credential) = answer { replay.provide(credential) } else { giveUp() }
+        }
     }
 
     private func describe(_ state: ReplayState) -> String {
@@ -113,13 +138,17 @@ struct VideoProducer {
 }
 
 extension BrowserEngineInstaller {
-    /// A browser driven by the installed engine.
-    func browser() throws -> PlaywrightBrowserHost {
+    /// The engine's test browser, which draws animated scenes and Aura's own pages.
+    func browser() throws -> PlaywrightBrowserHost { try browser(for: nil) }
+
+    /// A browser driven by the installed engine: the person's chosen one for websites, or the test one.
+    func browser(for choice: WebBrowser?) throws -> PlaywrightBrowserHost {
         guard isReady, let script = Bundle.main.url(forResource: "aura-browser-host", withExtension: "mjs") else {
             throw BrowserHostError.unavailable
         }
         return PlaywrightBrowserHost(
-            nodeURL: nodeURL, scriptURL: script, workingDirectory: workingDirectory, browserURL: chromiumURL
+            nodeURL: nodeURL, scriptURL: script, workingDirectory: workingDirectory,
+            browserURL: choice?.executable ?? chromiumURL, personal: choice != nil
         )
     }
 }

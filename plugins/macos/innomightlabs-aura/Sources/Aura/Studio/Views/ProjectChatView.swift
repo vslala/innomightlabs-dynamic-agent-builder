@@ -93,17 +93,8 @@ struct ProjectChatView: View {
             if let permission = session.permission {
                 PermissionCard(agent: studio.agentName, request: permission, answer: session.answer)
             }
-            switch session.toolbox.request {
-            case .signIn(let host, let submit):
-                SignInCard(host: host, submit: submit).id(host)
-            case .takeOver(let reason, let resume):
-                CardFrame {
-                    Text(reason).fixedSize(horizontal: false, vertical: true)
-                    Text("Finish it in the browser window, then continue.").foregroundStyle(AuraTheme.textSecondary)
-                    Button("Continue", action: resume).buttonStyle(.borderedProminent)
-                }
-            case nil:
-                EmptyView()
+            if let request = session.toolbox.request {
+                PersonRequestCard(request: request)
             }
         }
         .frame(maxWidth: 860)

@@ -30,6 +30,7 @@ final class AuraAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Task {
             await studio.shutdown()
+            await PlainBrowserWindow.closeAll()
             finishQuitting(sender)
         }
         // Their processes end with Aura's pipes, so not waiting for one loses nothing.

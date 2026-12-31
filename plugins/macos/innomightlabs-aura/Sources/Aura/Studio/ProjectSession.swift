@@ -19,6 +19,7 @@ final class ProjectSession: ObservableObject {
     /// Counts changes to the library, so the panel showing it reads it again.
     @Published private(set) var libraryRevision = 0
     var assets: AssetLibrary { takes.assets }
+    private let handBack = HandBackPanel()
     /// Choices made on a question card and not yet sent.
     @Published var drafts: [UUID: [String: QuestionSet.Answer]] = [:]
     /// Files chosen and not yet sent.
@@ -72,6 +73,7 @@ final class ProjectSession: ObservableObject {
         toolbox.onScenesChanged = { [weak self] scene in self?.refreshScenes(show: scene) }
         toolbox.onExport = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
         toolbox.onLibraryChanged = { [weak self] in self?.libraryRevision += 1 }
+        toolbox.$request.dropFirst().sink { [handBack] request in handBack.follow(request) }.store(in: &subscriptions)
         toolbox.onQuestions = { [weak self] questions in
             self?.append(.questions(questions))
             // What the agent says after asking belongs below the card.

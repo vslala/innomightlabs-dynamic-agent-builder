@@ -63,8 +63,9 @@ final class StudioModel: ObservableObject {
                     project: current, store: store,
                     producer: VideoProducer(engine: engine, recorder: takeRecorder, vault: vault), vault: vault,
                     explorer: BrowserExplorer(
-                        profile: profile, pages: store.pagesFolder(project.id), preview: store.liveView(project.id)
-                    ) { try engine.browser() },
+                        profile: WebBrowser.profile(otherwise: profile), pages: store.pagesFolder(project.id),
+                        preview: store.liveView(project.id), personalBrowser: { WebBrowser.current }
+                    ) { try engine.browser(for: WebBrowser.current) },
                     timeline: timeline,
                     animator: AnimationProducer(
                         browser: { try engine.browser() }, library: takes.assets, sounds: takes.sounds,

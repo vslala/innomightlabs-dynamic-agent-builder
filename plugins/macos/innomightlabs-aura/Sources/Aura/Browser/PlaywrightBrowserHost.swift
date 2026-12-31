@@ -11,6 +11,8 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
     private let scriptURL: URL
     private let workingDirectory: URL
     private let browserURL: URL
+    /// The person's browser with Aura's shared profile, rather than the test browser.
+    private let personal: Bool
     private var process: Process?
     private var input: FileHandle?
     private var output: FileHandle?
@@ -20,8 +22,13 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
     private var nextID = 0
     private var pending: (id: Int, continuation: CheckedContinuation<Data, Error>)?
     private var generation = UUID()
+    /// Set while the person uses the page through Aura.
+    private var frames: AsyncStream<BrowserFrame>.Continuation?
+    /// Commands and the person's input share one pipe, so they are written one at a time.
+    private let writer = DispatchQueue(label: "com.innomightlabs.aura.browser-host")
 
-    init(nodeURL: URL, scriptURL: URL, workingDirectory: URL, browserURL: URL) {
+    init(nodeURL: URL, scriptURL: URL, workingDirectory: URL, browserURL: URL, personal: Bool = false) {
+        self.personal = personal
         self.nodeURL = nodeURL; self.scriptURL = scriptURL; self.workingDirectory = workingDirectory
         self.browserURL = browserURL
         let stream = AsyncStream<BrowserEvent>.makeStream(bufferingPolicy: .bufferingNewest(16384))
@@ -52,10 +59,14 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         request.pagesDir = configuration.pagesDirectory?.path
         request.preview = configuration.preview?.path
         request.sound = configuration.sound
+        if personal {
+            request.personal = true
+            request.keep = SignInPolicy.keptSignedIn
+        }
         do {
             let response: LaunchResponse = try await send(request, timeout: 40)
             guard response.chromePid > 0 else { throw BrowserHostError.invalidResponse }
-            return BrowserSession(chromeProcessID: response.chromePid)
+            return BrowserSession(chromeProcessID: response.chromePid, restored: response.restored.flatMap(URL.init(string:)))
         } catch { stop(error: error); throw error }
     }
 
@@ -92,9 +103,10 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         try await send(Request(cmd: "drawing"), timeout: 30)
     }
 
-    func signInHost() async throws -> String {
-        let response: SignInFormResponse = try await send(Request(cmd: "signInForm"), timeout: 25)
-        return response.host
+    func signInHost() async throws -> String { try await signInForm().host }
+
+    func signInForm() async throws -> SignInForm {
+        try await send(Request(cmd: "signInForm"), timeout: 25)
     }
 
     func signIn(_ credential: Credential, host: String) async throws {
@@ -102,6 +114,7 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         request.username = credential.username
         request.password = credential.password
         request.host = host
+        request.others = credential.others.merging(credential.oneTime) { _, code in code }
         let _: EmptyResponse = try await send(request, timeout: 30)
     }
 
@@ -113,10 +126,44 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         try await send(Request(cmd: "inspect"), timeout: 30)
     }
 
+    func address() async throws -> URL {
+        let response: AddressResponse = try await send(Request(cmd: "address"), timeout: 15)
+        guard let url = URL(string: response.url) else { throw BrowserHostError.invalidResponse }
+        return url
+    }
+
     func screenshot() async throws -> Data {
         let response: ScreenshotResponse = try await send(Request(cmd: "screenshot"), timeout: 30)
         guard let data = Data(base64Encoded: response.jpeg) else { throw BrowserHostError.invalidResponse }
         return data
+    }
+
+    func startSteering() async throws -> AsyncStream<BrowserFrame> {
+        let stream = AsyncStream<BrowserFrame>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        frames?.finish()
+        frames = stream.continuation
+        var request = Request(cmd: "steer")
+        request.on = true
+        let _: EmptyResponse = try await send(request, timeout: 20)
+        return stream.stream
+    }
+
+    /// Unanswered, and never logged: it can be a password.
+    func steer(_ action: BrowserInput) async {
+        var request = Request(cmd: "input")
+        request.input = action
+        guard frames != nil, let input, var bytes = try? JSONEncoder().encode(request) else { return }
+        bytes.append(10)
+        let payload = bytes
+        writer.async { try? input.write(contentsOf: payload) }
+    }
+
+    func stopSteering() async throws {
+        frames?.finish()
+        frames = nil
+        var request = Request(cmd: "steer")
+        request.on = false
+        let _: EmptyResponse = try await send(request, timeout: 20)
     }
 
     func scene(_ call: String, options: JSONValue, output: URL?) async throws -> StageAnswer {
@@ -136,7 +183,7 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         child.standardInput = stdinPipe; child.standardOutput = stdoutPipe
         // Browser stderr can contain URLs or page values. It is intentionally never retained/logged.
         child.standardError = FileHandle.nullDevice
-        let chunks = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingOldest(64))
+        let chunks = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingOldest(512))
         let token = UUID(); generation = token
         stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
@@ -178,7 +225,7 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
                     await self?.expire(id: id)
                 }
                 let payload = bytes
-                DispatchQueue.global().async { [weak self] in
+                writer.async { [weak self] in
                     do { try input.write(contentsOf: payload) }
                     catch { Task { await self?.writeFailed(id: id) } }
                 }
@@ -213,7 +260,11 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
             guard line.count <= DemoSpec.maximumBytes else { stop(error: BrowserHostError.invalidResponse); return }
             do {
                 let message = try JSONDecoder().decode(Message.self, from: line)
-                if message.event != nil {
+                if message.event == "frame" {
+                    guard let jpeg = message.data.flatMap({ Data(base64Encoded: $0) }),
+                          let address = message.url.flatMap(URL.init(string:)) else { throw BrowserHostError.invalidResponse }
+                    frames?.yield(BrowserFrame(jpeg: jpeg, address: address))
+                } else if message.event != nil {
                     try publish(message)
                 } else {
                     guard let pending, message.id == pending.id, let ok = message.ok else { throw BrowserHostError.invalidResponse }
@@ -252,6 +303,7 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
     private func stop(error: Error) {
         let child = process; process = nil; generation = UUID()
         if child != nil { eventContinuation.yield(.closed(reason: "Browser host stopped")) }
+        frames?.finish(); frames = nil
         timeoutTask?.cancel(); timeoutTask = nil
         reader?.cancel(); reader = nil
         output?.readabilityHandler = nil
@@ -290,8 +342,6 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         }
     }
 
-    private struct SignInFormResponse: Decodable { let host: String }
-
     private struct Request: Encodable {
         var id: Int? = nil
         var cmd: String
@@ -316,17 +366,24 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         var pacing: ActionPacing? = nil
         var expectation: Expectation? = nil
         var timeout: Double? = nil
+        var personal: Bool? = nil
+        var keep: [String]? = nil
+        var others: [String: String]? = nil
         var call: String? = nil
         var options: JSONValue? = nil
         var output: String? = nil
+        var on: Bool? = nil
+        var input: BrowserInput? = nil
     }
     private struct Message: Decodable {
         var id: Int?; var ok: Bool?; var error: String?; var event: String?
         var x: Double?; var y: Double?; var url: String?
         var clean: Bool?
+        var data: String?
     }
     private struct ScreenshotResponse: Decodable { let jpeg: String }
-    private struct LaunchResponse: Decodable { var chromePid: Int32 }
+    private struct LaunchResponse: Decodable { var chromePid: Int32; var restored: String? }
+    private struct AddressResponse: Decodable { let url: String }
     private struct CheckResponse: Decodable { var satisfied: Bool }
     private struct EmptyResponse: Decodable {}
 }

@@ -45,6 +45,7 @@ struct SignInRequest: Equatable, Sendable {
     var phase: ReplayPhase
     var stepID: String
     var host: String
+    var fields: [SignInField] = [.username, .password]
 }
 
 enum ReplayState: Equatable, Sendable {
@@ -73,8 +74,8 @@ enum ReplayError: Error, LocalizedError {
         case .noBrowserSound:
             "The page's sound could not be captured: the browser opened no audio. Record without sound, or try again."
         case .signInNeedsPerson:
-            "The password was accepted but the site wants more, such as a one-time code. Open the sign-in page with "
-                + "browser_open, use browser_hand_over so the person can finish, then record again."
+            "This sign-in needs the person. Open the sign-in page with browser_open, use browser_hand_over so they "
+                + "can finish it, then record again."
         case .signInFailed(let forgotten):
             "The sign-in did not work\(forgotten ? ", so the saved one was forgotten" : ""). Ask the person to check it, "
                 + "then sign in with browser_open and browser_sign_in before recording again."
@@ -473,12 +474,14 @@ final class ReplayEngine: ObservableObject {
         }
         currentStepID = nil
 
-        let host = try await browser.signInHost()
-        var credential = try vault.credential(for: host)
+        let form = try await browser.signInForm()
+        let host = form.host
+        guard !SignInPolicy.byHandOnly(host) else { throw ReplayError.signInNeedsPerson }
+        var credential = form.needsSomethingNew ? nil : try vault.credential(for: host)
         let isNew = credential == nil
         if credential == nil {
             providedCredential = nil
-            state = .needsCredential(SignInRequest(phase: phase, stepID: stepID, host: host))
+            state = .needsCredential(SignInRequest(phase: phase, stepID: stepID, host: host, fields: form.fields))
             while providedCredential == nil { try await Task.sleep(for: .milliseconds(50)) }
             credential = providedCredential
             providedCredential = nil

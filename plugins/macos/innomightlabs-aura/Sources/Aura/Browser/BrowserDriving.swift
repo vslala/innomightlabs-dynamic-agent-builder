@@ -14,12 +14,19 @@ protocol BrowserDriving: Sendable {
     func stage(shown: [String], drawn: [String]) async throws
     /// Waits for a login form and returns the host it is on, which must be https.
     func signInHost() async throws -> String
+    /// The same form with what it asks for.
+    func signInForm() async throws -> SignInForm
     /// Fills and submits that form, refusing if the page has moved off `host`.
     func signIn(_ credential: Credential, host: String) async throws
     /// Forgets cookies and site storage, so a take starts signed out and shows signing in.
     func clearSession() async throws
     func close() async
     var events: AsyncStream<BrowserEvent> { get }
+}
+
+extension BrowserDriving {
+    /// For a browser that cannot read a form: the username and password nearly all ask for.
+    func signInForm() async throws -> SignInForm { SignInForm(host: try await signInHost()) }
 }
 
 struct BrowserLaunch: Codable, Equatable, Sendable {
@@ -42,6 +49,8 @@ struct BrowserLaunch: Codable, Equatable, Sendable {
 
 struct BrowserSession: Codable, Equatable, Sendable {
     let chromeProcessID: Int32
+    /// Where the person's browser was last, when its own tabs came back.
+    var restored: URL? = nil
 }
 
 struct ActionPacing: Codable, Equatable, Sendable {
@@ -91,10 +100,13 @@ enum BrowserHostError: Error, LocalizedError, Equatable {
 }
 
 /// The browser an agent explores with: it can also be looked at.
-protocol BrowserExploring: BrowserDriving {
+protocol BrowserExploring: BrowserDriving, BrowserSteering {
     /// The parts of the written page that is open, and what is wrong with how they are laid out.
     func drawing() async throws -> PageDrawing
     func inspect() async throws -> PageInspection
+    /// The page's whole address, for reopening it. An inspection leaves the query out, which the
+    /// agent never sees and without which many addresses are broken.
+    func address() async throws -> URL
     func screenshot() async throws -> Data
 }
 

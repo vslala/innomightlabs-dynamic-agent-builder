@@ -1,14 +1,16 @@
 import AppKit
 import SwiftUI
 
-/// The video, as it stands.
+/// The video as it stands, or the agent's browser while the person has it.
 struct PreviewPane: View {
     @ObservedObject var session: ProjectSession
     let openSettings: (SettingsPage) -> Void
 
     var body: some View {
         Group {
-            if let review = session.review {
+            if case .takeOver(let handOver) = session.toolbox.request, let screen = handOver.screen {
+                BrowserScreenView(screen: screen, handOver: handOver)
+            } else if let review = session.review {
                 WhenReady(review: review) { Preview(review: review, openSettings: openSettings) }
                     .id(ObjectIdentifier(review))
             } else {

@@ -207,6 +207,9 @@ final class PronunciationTests: XCTestCase {
 @MainActor
 final class BrowserExplorerTests: XCTestCase {
     private final class Browser: BrowserExploring, @unchecked Sendable {
+        func startSteering() async throws -> AsyncStream<BrowserFrame> { AsyncStream { $0.finish() } }
+        func steer(_ input: BrowserInput) async {}
+        func stopSteering() async throws {}
         let events = AsyncStream<BrowserEvent> { $0.finish() }
         private(set) var launches: [BrowserLaunch] = []
         private(set) var visited: [URL] = []
@@ -229,6 +232,7 @@ final class BrowserExplorerTests: XCTestCase {
         func play() async throws {}
         func stage(shown: [String], drawn: [String]) async throws {}
         func drawing() async throws -> PageDrawing { PageDrawing(ids: [], problems: []) }
+        func address() async throws -> URL { URL(string: page)! }
         func screenshot() async throws -> Data { Data() }
         func signInHost() async throws -> String { "example.com" }
         func signIn(_ credential: Credential, host: String) async throws {}
@@ -241,7 +245,7 @@ final class BrowserExplorerTests: XCTestCase {
     func testIsHiddenUnlessThePersonAsksToSeeItAndMovesWhenTheyChangeTheirMind() async throws {
         let browser = Browser()
         var shows = false
-        let explorer = BrowserExplorer(profile: folder, pages: folder, preview: folder.appendingPathComponent("p.jpg"),
+        let explorer = BrowserExplorer(profile: self.folder, pages: self.folder, preview: folder.appendingPathComponent("p.jpg"),
                                        showsWindow: { shows }) { browser }
 
         _ = try await explorer.open(URL(string: "https://example.com/a")!)
@@ -258,18 +262,18 @@ final class BrowserExplorerTests: XCTestCase {
         await explorer.close()
     }
 
-    func testHandingOverShowsTheWindowOnlyUntilItCloses() async throws {
+    func testHandingOverKeepsThePageAndAHandOverLeftOpenIsClosed() async throws {
         let browser = Browser()
-        let explorer = BrowserExplorer(profile: folder, pages: folder, showsWindow: { false }) { browser }
+        let explorer = BrowserExplorer(profile: self.folder, pages: self.folder, showsWindow: { false }) { browser }
         _ = try await explorer.open(URL(string: "https://example.com/code")!)
 
-        try await explorer.handOver()
-        XCTAssertEqual(browser.launches.map(\.scale), [1, nil])
-        XCTAssertEqual(browser.visited.last?.absoluteString, "https://example.com/code")
+        let screen = try await explorer.handOver()
+        XCTAssertNotNil(screen)
+        XCTAssertEqual(browser.launches.map(\.scale), [1], "nothing opens on screen")
 
         await explorer.endHandOver()
         _ = try await explorer.open(URL(string: "https://example.com/")!)
-        XCTAssertEqual(browser.launches.last?.scale, 1, "hidden again")
+        XCTAssertEqual(browser.launches.count, 2, "the one they had was closed")
         await explorer.close()
     }
 }

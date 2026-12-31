@@ -6,6 +6,10 @@ import Security
 struct Credential: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     let username: String
     let password: String
+    /// Anything else the form asked for, by its label, such as a workspace.
+    var others: [String: String] = [:]
+    /// Codes that are good once. Typed into the form and never saved.
+    var oneTime: [String: String] = [:]
 
     var description: String { "Credential(<redacted>)" }
     var debugDescription: String { description }
@@ -40,6 +44,7 @@ struct KeychainCredentialStore: CredentialStoring {
     private struct Stored: Codable {
         let username: String
         let password: String
+        var others: [String: String]?
     }
 
     private func query(_ host: String) -> [String: Any] {
@@ -59,7 +64,7 @@ struct KeychainCredentialStore: CredentialStoring {
               let stored = try? JSONDecoder().decode(Stored.self, from: data) else {
             throw CredentialStoreError.keychain(status)
         }
-        return Credential(username: stored.username, password: stored.password)
+        return Credential(username: stored.username, password: stored.password, others: stored.others ?? [:])
     }
 
     func save(_ credential: Credential, for host: String) throws {
@@ -67,7 +72,8 @@ struct KeychainCredentialStore: CredentialStoring {
         var attributes = query(host)
         attributes[kSecAttrLabel as String] = "Aura sign-in for \(host)"
         attributes[kSecValueData as String] = try JSONEncoder().encode(
-            Stored(username: credential.username, password: credential.password)
+            Stored(username: credential.username, password: credential.password,
+                   others: credential.others.isEmpty ? nil : credential.others)
         )
         let status = SecItemAdd(attributes as CFDictionary, nil)
         guard status == errSecSuccess else { throw CredentialStoreError.keychain(status) }

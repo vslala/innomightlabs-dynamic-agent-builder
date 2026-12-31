@@ -38,35 +38,6 @@ struct PermissionCard: View {
     }
 }
 
-/// Asks for the sign-in for a host with nothing saved. The host is read from the browser and shown
-/// large, because a page that redirected somewhere unexpected is the thing to notice.
-struct SignInCard: View {
-    let host: String
-    let submit: (Credential) -> Void
-
-    @State private var username = ""
-    @State private var password = ""
-
-    var body: some View {
-        CardFrame {
-            Text("Sign in to \(host)").font(.system(size: 16, weight: .bold)).textSelection(.enabled)
-            Text("Check this is the site you expect. Saved in your Keychain if it works, and never shown to the agent.")
-                .font(.system(size: 11)).foregroundStyle(AuraTheme.textSecondary)
-            TextField("Email or username", text: $username).textContentType(.username)
-            SecureField("Password", text: $password).textContentType(.password).onSubmit(send)
-            Button("Sign In and Save", action: send)
-                .buttonStyle(.borderedProminent)
-                .disabled(username.isEmpty || password.isEmpty)
-        }
-    }
-
-    private func send() {
-        guard !username.isEmpty, !password.isEmpty else { return }
-        submit(Credential(username: username, password: password))
-        password = ""
-    }
-}
-
 /// What stands between the person and a video: the agent, and the browser engine.
 struct SetupBanner: View {
     @ObservedObject var studio: StudioModel

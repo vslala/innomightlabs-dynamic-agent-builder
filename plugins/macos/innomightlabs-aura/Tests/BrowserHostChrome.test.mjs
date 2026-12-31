@@ -110,7 +110,23 @@ test('real pinned engine: blank launch, redirect hops refused before they are se
     const denied = await deniedPopup;
     if (!denied.isClosed()) await denied.waitForEvent('close');
     assert.equal(requests.includes('/popup-denied'), false, 'a refused popup must not issue a document request');
+
+    // An allowed one is where the work goes on, until it closes.
+    const main = host.page;
+    const allowed = host.context.waitForEvent('page');
+    await host.page.evaluate(url => window.open(url), `${base}/popup-allowed`);
+    const popup = await allowed;
+    await popup.waitForLoadState();
+    await waitFor(() => host.page === popup, 'the popup is the page worked on');
+    assert.equal((await host.inspect()).url, `${base}/popup-allowed`);
+    await popup.close();
+    await waitFor(() => host.page === main, 'back to the page that opened it');
   });
+
+async function waitFor(condition, what) {
+  for (let i = 0; i < 100 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.ok(condition(), what);
+}
 
 // Width and height from a JPEG's frame header.
 function jpegSize(data) {
@@ -360,4 +376,137 @@ test('signs in on a two-page or one-page form, only on the host it was shown, an
     await host.clearSession();
     await host.perform({ action: 'goto', url: `${base}/home` }, pacing);
     assert.equal((await host.check({ visible: { css: 'nav' } }, 1)).satisfied, false, 'signed out again');
+  });
+
+test('says what a sign-in form asks for, fills each part and presses its button', { skip: !available, timeout: 60000 }, async t => {
+  const previousCwd = process.cwd(), directory = await mkdtemp(join(tmpdir(), 'aura-signin-'));
+  let posted = '';
+  const site = createServer((request, response) => {
+    let body = '';
+    request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      response.setHeader('content-type', 'text/html');
+      if (request.method === 'POST') { posted = body; return response.end('<p>Welcome</p>'); }
+      // The button, not Enter, names how it was submitted.
+      response.end(`<form method="post" action="/in">
+        <label>Workspace <input name="workspace"></label>
+        <label>Email <input type="email" name="email"></label>
+        <label>Password <input type="password" name="password"></label>
+        <input type="search" name="q" style="display:none">
+        <button name="how" value="button">Sign in</button></form>`);
+    });
+  });
+  await new Promise(resolve => site.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${site.address().port}`;
+  const host = new BrowserHost(() => {});
+  t.after(async () => { await host.close(); site.close(); process.chdir(previousCwd); await rm(directory, { recursive: true, force: true }); });
+  process.chdir(engine);
+  await host.launch({ profileDir: join(directory, 'profile'), executablePath: chrome, startURL: base,
+    window: { width: 1280, height: 720 }, allowedOrigins: [base], scale: 1 });
+  await host.perform({ action: 'goto', url: `${base}/login` }, pacing);
+
+  const form = await host.signInForm();
+  assert.deepEqual(form.fields.map(f => [f.kind, f.label]),
+    [['text', 'Workspace'], ['username', 'Email'], ['password', 'Password']]);
+  await host.signIn({ username: 'me@example.com', password: 'not-a-real-one', host: form.host, others: { Workspace: 'acme' } });
+  await waitFor(() => posted !== '', 'the form was submitted');
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(posted)),
+    { workspace: 'acme', email: 'me@example.com', password: 'not-a-real-one', q: '', how: 'button' });
+});
+
+test('with the person’s shared profile, signs out of only the site being worked on, and never a kept one',
+  { skip: !available, timeout: 60000 }, async t => {
+    const previousCwd = process.cwd(), directory = await mkdtemp(join(tmpdir(), 'aura-signout-'));
+    const site = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end('<p>ok</p>'); });
+    const base = await listen(site);
+    const host = new BrowserHost(() => {});
+    t.after(async () => { await host.close(); site.close(); process.chdir(previousCwd); await rm(directory, { recursive: true, force: true }); });
+    process.chdir(engine);
+    await host.launch({ executablePath: chrome, profileDir: join(directory, 'profile'), startURL: base,
+      window: { width: 1280, height: 720 }, allowedOrigins: [base], scale: 1 });
+    // Set after launch: the flag also turns off the mock keychain, which a test must not do.
+    host.personal = true;
+    host.keep = ['google.com'];
+    host.startURL = 'https://app.shop.example/in';
+    const cookie = domain => ({ name: 'session', value: '1', domain, path: '/', secure: true, expires: -1 });
+    await host.context.addCookies(['app.shop.example', '.shop.example', 'other.example', '.google.com', 'mail.google.com'].map(cookie));
+    const domains = async () => (await host.context.cookies()).map(c => c.domain).sort();
+
+    await host.clearSession();
+    assert.deepEqual(await domains(), ['.google.com', 'mail.google.com', 'other.example']);
+
+    host.startURL = 'https://mail.google.com/mail';
+    await host.clearSession();
+    assert.deepEqual(await domains(), ['.google.com', 'mail.google.com', 'other.example']);
+  });
+
+test('real pinned engine: the person uses the page by picture, click and key, popups included, until they hand it back',
+  { skip: !available, timeout: 60000 }, async t => {
+    const previousCwd = process.cwd(), directory = await mkdtemp(join(tmpdir(), 'aura-browser-host-steer-'));
+    const at = 'position:absolute;width:200px;height:40px';
+    const site = createServer((request, response) => {
+      response.setHeader('Content-Type', 'text/html');
+      response.end(request.url === '/popup'
+        ? `<body style="margin:0"><button style="${at};left:0;top:0" onclick="window.close()">Done</button></body>`
+        : `<body style="margin:0;height:3000px"><input id="code" style="${at};left:100px;top:100px">
+          <button style="${at};left:100px;top:200px" onclick="window.open('/popup')">Sign in with</button></body>`);
+    });
+    const base = await listen(site);
+    const frames = [];
+    const host = new BrowserHost(event => { if (event.event === 'frame') frames.push(event); });
+    t.after(async () => {
+      await host.close().catch(() => {});
+      site.closeAllConnections(); await new Promise(resolve => site.close(resolve));
+      process.chdir(previousCwd);
+      await rm(directory, { recursive: true, force: true });
+    });
+    process.chdir(engine);
+    await host.launch({ executablePath: chrome, profileDir: join(directory, 'profile'), startURL: `${base}/`,
+      allowedOrigins: [base], window: { width: 1000, height: 600 }, scale: 1, preview: join(directory, 'live.jpg') });
+    await host.perform({ action: 'goto', url: `${base}/` }, pacing);
+    const until = async (what, check) => {
+      for (let i = 0; i < 250; i++) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 20)); }
+      assert.fail(`never ${what}`);
+    };
+    const click = async (x, y) => {
+      for (const kind of ['down', 'up']) await host.input({ kind, x: x / 1000, y: y / 600, button: 'left', clicks: 1 });
+    };
+    const value = () => host.page.locator('#code').inputValue();
+
+    await click(150, 120);
+    assert.equal(await host.page.evaluate(() => document.activeElement.id), '', 'nothing gets in before they have it');
+
+    await host.perform({ action: 'goto', url: `${base}/?state=abc` }, pacing);
+    assert.equal(host.address().url, `${base}/?state=abc`, 'the whole address, to reopen');
+    await host.perform({ action: 'goto', url: `${base}/` }, pacing);
+
+    await host.steer({ on: true });
+    await until('sent a picture', () => frames.length > 0);
+    assert.equal(frames.at(-1).url, `${base}/`);
+    assert.equal(Buffer.from(frames.at(-1).data, 'base64').subarray(0, 2).toString('hex'), 'ffd8');
+
+    await click(150, 120);
+    for (const character of 'a1@€') await host.input({ kind: 'type', text: character });
+    await host.input({ kind: 'key', key: 'Backspace' });
+    await host.input({ kind: 'paste', text: '-pasted' });
+    assert.equal(await value(), 'a1@-pasted');
+    await host.input({ kind: 'key', key: 'Meta+a' });
+    await host.input({ kind: 'type', text: 'z' });
+    assert.equal(await value(), 'z', 'select all, then replace');
+    await host.input({ kind: 'key', key: 'Meta+q' });
+
+    await host.input({ kind: 'wheel', x: 0.5, y: 0.5, dx: 0, dy: 400 });
+    await until('scrolled', async () => await host.page.evaluate(() => scrollY) > 0);
+    await host.input({ kind: 'wheel', x: 0.5, y: 0.5, dx: 0, dy: -400 });
+    await until('scrolled back', async () => await host.page.evaluate(() => scrollY) === 0);
+
+    await click(150, 220);
+    await until('showed the popup', () => frames.at(-1).url === `${base}/popup`);
+    await click(50, 20);
+    await until('came back from the popup', () => frames.at(-1).url === `${base}/`);
+    assert.equal(await value(), 'z', 'the page is as they left it');
+
+    await host.steer({ on: false });
+    await host.input({ kind: 'type', text: 'x' });
+    assert.equal(await value(), 'z', 'nothing gets in after it is handed back');
   });

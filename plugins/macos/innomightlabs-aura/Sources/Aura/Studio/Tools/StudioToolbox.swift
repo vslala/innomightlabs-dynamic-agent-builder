@@ -59,8 +59,7 @@ final class StudioToolbox: ObservableObject {
     /// Ends everything in progress: the browser, a take, waiting prompts.
     func shutdown() async {
         jobs.cancelAll()
-        pendingAnswer?(nil)
-        pendingResume?()
+        abandon?()
         request = nil
         await explorer.close()
     }
@@ -196,7 +195,7 @@ final class StudioToolbox: ObservableObject {
             },
             AuraTool("browser_click", "Click an element, then describe the page.",
                      properties: ["target": target], required: ["target"]) { [unowned self] arguments in
-                .json(try await explorer.perform(.click(try element(arguments))))
+                try await click(try element(arguments))
             },
             AuraTool("browser_type", "Type into a field (never passwords; use browser_sign_in).",
                      properties: ["target": target, "text": ["type": "string"]], required: ["target", "text"]) { [unowned self] arguments in
@@ -216,8 +215,8 @@ final class StudioToolbox: ObservableObject {
                      + "(Aura asks them if there is none). Returns a job.") { [unowned self] _ in
                 .json(signIn())
             },
-            AuraTool("browser_hand_over", "Put the browser on screen for the person to do what only they can, such "
-                     + "as entering a one-time code or solving a CAPTCHA. Returns a job.",
+            AuraTool("browser_hand_over", "Give the person the browser to do what only they can, such as entering "
+                     + "a one-time code or solving a CAPTCHA. You cannot use it until they hand it back. Returns a job.",
                      properties: ["reason": ["type": "string", "description": "What they need to do, in one sentence."]],
                      required: ["reason"]) { [unowned self] arguments in
                 try refuseIfBusy()
@@ -240,63 +239,108 @@ final class StudioToolbox: ObservableObject {
 
     private func signIn() -> ToolJobs.Snapshot {
         job("Signing in") { [self] progress in
-            let host = try await explorer.signInHost()
-            var credential = try vault.credential(for: host)
-            let isNew = credential == nil
+            let form = try await explorer.signInForm()
+            let host = form.host
+            if SignInPolicy.byHandOnly(host) {
+                return try await byHand("Sign in to \(host), then hand the browser back.", progress)
+            }
+            var credential = form.needsSomethingNew ? nil : try vault.credential(for: host)
+            var isNew = false
             if credential == nil {
                 progress(.waiting_for_person, "Waiting for you to sign in to \(host)")
-                credential = await askForCredential(host)
+                switch await ask(abandonedAs: .cancelled, { .signIn(form, answer: $0) }) {
+                case .filled(let given): (credential, isNew) = (given, true)
+                case .byHand: return try await byHand("Sign in to \(host), then hand the browser back.", progress)
+                case .cancelled: throw ProductionError.stopped
+                }
             }
             guard let credential else { throw ProductionError.stopped }
             progress(.running, "Signing in on \(host)")
             guard try await explorer.signIn(credential, host: host) else {
                 if !isNew { try vault.forget(host: host) }
-                throw StoryboardError.invalid(
-                    "That sign-in did not work\(isNew ? "" : ", so the saved one was forgotten"). Ask the person to check it, then try again.")
+                // Once only: trying again by itself could lock the account.
+                return try await byHand(
+                    "The sign-in to \(host) did not go through. Sign in yourself, then hand the browser back.", progress)
             }
             if isNew { try vault.save(credential, for: host) }
             return "Signed in on \(host)."
         }
     }
 
-    /// Waits for the sign-in card. `shutdown` gives up on it, so a stopped job never hangs.
-    private func askForCredential(_ host: String) async -> Credential? {
-        await withCheckedContinuation { continuation in
-            let answer: (Credential?) -> Void = { [weak self] credential in
-                guard let self, pendingAnswer != nil else { return }
-                pendingAnswer = nil
-                request = nil
-                continuation.resume(returning: credential)
+    private func handOver(_ reason: String) -> ToolJobs.Snapshot {
+        job("Handing you the browser") { [self] progress in try await byHand(reason, progress) }
+    }
+
+    /// Gives the person the browser and waits until they give it back.
+    private func byHand(
+        _ reason: String, _ progress: @escaping (ToolJobs.Status, String) -> Void
+    ) async throws -> String {
+        var screen = try await explorer.handOver()
+        while true {
+            progress(.waiting_for_person, reason)
+            let answer = await ask(abandonedAs: HandOverAnswer.done) { answer in
+                .takeOver(HandOver(
+                    reason: reason, screen: screen,
+                    openWindow: screen != nil && explorer.canUseWindow ? { answer(.openWindow) } : nil,
+                    resume: { answer(.done) }))
             }
-            pendingAnswer = answer
-            request = .signIn(host: host) { answer($0) }
+            guard answer == .openWindow else { break }
+            try await explorer.moveToWindow()
+            screen = nil
+        }
+        if Task.isCancelled {
+            await explorer.endHandOver()
+            throw CancellationError()
+        }
+        progress(.running, "Taking the browser back")
+        let page = try await explorer.handBack()
+        let state = page.signInForm ? "A sign-in form is still showing." : "No sign-in form is showing."
+        return "They handed the browser back. It is at \(page.url) (“\(page.title)”). \(state) Look before going on."
+    }
+
+    private enum HandOverAnswer: Sendable { case done, openWindow }
+
+    /// Puts something to the person in the conversation and waits. `shutdown` gives up on it, so a
+    /// stopped job never hangs.
+    private func ask<Answer: Sendable>(
+        abandonedAs fallback: Answer, _ make: (@escaping (Answer) -> Void) -> PersonRequest
+    ) async -> Answer {
+        await withCheckedContinuation { continuation in
+            var answered = false
+            let answer: (Answer) -> Void = { [weak self] value in
+                guard !answered else { return }
+                answered = true
+                self?.abandon = nil
+                self?.request = nil
+                continuation.resume(returning: value)
+            }
+            abandon = { answer(fallback) }
+            request = make(answer)
         }
     }
 
-    private var pendingAnswer: ((Credential?) -> Void)?
-    private var pendingResume: (() -> Void)?
+    private var abandon: (() -> Void)?
 
-    private func handOver(_ reason: String) -> ToolJobs.Snapshot {
-        job("Handing you the browser") { [self] progress in
-            try await explorer.handOver()
-            // Signing in started again from the beginning, so the saved password is filled once more.
-            if let host = try? await explorer.signInHost(), let credential = try vault.credential(for: host) {
-                _ = try await explorer.signIn(credential, host: host)
-            }
-            progress(.waiting_for_person, reason)
-            await withCheckedContinuation { continuation in
-                let resume = { [weak self] () -> Void in
-                    guard let self, pendingResume != nil else { return }
-                    pendingResume = nil
-                    request = nil
-                    continuation.resume()
-                }
-                pendingResume = resume
-                request = .takeOver(reason: reason) { resume() }
-            }
-            try Task.checkCancellation()
-            return "They pressed Continue. Look at the page to see where it is now."
+    private func mayClick(_ label: String, on site: String) async -> Bool {
+        await ask(abandonedAs: false, { .approve(action: label, site: site, answer: $0) })
+    }
+
+    /// A click, first asked about when it would be hard to take back.
+    private func click(_ target: ElementTarget) async throws -> ToolResult {
+        guard let label = explorer.riskyLabel(of: target) else {
+            return .json(try await explorer.perform(.click(target)))
         }
+        try refuseIfBusy()
+        let site = explorer.currentHost
+        return .json(job("Asking before “\(label)”") { [self] progress in
+            progress(.waiting_for_person, "Waiting for you to allow “\(label)”")
+            guard await mayClick(label, on: site) else {
+                throw StoryboardError.invalid("They did not allow clicking “\(label)”. Do not try to do it another way.")
+            }
+            progress(.running, "Clicking “\(label)”")
+            let page = try await explorer.perform(.click(target))
+            return String(decoding: try JSONEncoder().encode(page), as: UTF8.self)
+        })
     }
 
     // MARK: - Pages
@@ -667,6 +711,14 @@ final class StudioToolbox: ObservableObject {
         return job("Recording scene: \(script.name)") { [self] progress in
             // The take opens the same browser profile, which only one browser can hold.
             await explorer.close()
+            let risky = RiskyAction.labels(in: spec)
+            if !risky.isEmpty {
+                let what = risky.joined(separator: "”, “")
+                progress(.waiting_for_person, "Waiting for you to allow “\(what)”")
+                guard await mayClick(what, on: spec.startURL.host() ?? "this site") else {
+                    throw StoryboardError.invalid("They did not allow clicking “\(what)”. Leave that click out of the scene.")
+                }
+            }
             return try await keepTake(of: script.scene) { output, preview, narrationCache in
                 let video = try await producer.record(
                     spec, profile: store.browserProfile(id), pages: store.pagesFolder(id), preview: preview,

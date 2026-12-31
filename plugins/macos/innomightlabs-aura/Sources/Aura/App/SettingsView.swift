@@ -4,6 +4,7 @@ import SwiftUI
 /// The pages of the settings window. The sidebar is built from this list.
 enum SettingsPage: String, CaseIterable, Identifiable {
     case agent
+    case browser
     case voice
 
     var id: String { rawValue }
@@ -11,6 +12,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .agent: "Agent"
+        case .browser: "Browser"
         case .voice: "Voice"
         }
     }
@@ -18,6 +20,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .agent: "sparkles"
+        case .browser: "globe"
         case .voice: "waveform"
         }
     }
@@ -34,6 +37,7 @@ struct SettingsView: View {
     let voice: VoiceStudioViewModel
     let speech: SpeechEngineHub
     @StateObject private var agents = AgentPickerViewModel()
+    @StateObject private var browser = BrowserSettingsModel()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -43,6 +47,7 @@ struct SettingsView: View {
                 Group {
                     switch route.page {
                     case .agent: AgentSettingsPage(model: agents)
+                    case .browser: BrowserSettingsPage(model: browser)
                     case .voice:
                         VStack(alignment: .leading, spacing: AuraTheme.Space.lg) {
                             VoiceSettingsPage(model: voice, installer: voice.engine.installer)
