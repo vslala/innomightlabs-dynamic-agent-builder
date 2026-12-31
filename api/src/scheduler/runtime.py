@@ -81,7 +81,7 @@ class SchedulerRuntime:
                 replace_existing=True,
                 coalesce=True,
                 max_instances=1,
-                # Reapers fall due together and most scan DynamoDB on the loop, so one can start seconds late.
+                # Reapers fall due together and run on the loop, so one can start seconds late.
                 # APScheduler's default grace (1 s) skips such a run outright; a late sweep beats a missed one.
                 misfire_grace_time=interval_seconds,
             )

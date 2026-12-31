@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from botocore.exceptions import ClientError
-from boto3.dynamodb.conditions import Attr, Key
+from boto3.dynamodb.conditions import Key
 
 from src.config import settings
 from src.db import get_dynamodb_resource
-from src.dream.models import DreamActionLog, DreamCursor, DreamRun, DreamRunStatus, DreamSettings
+from src.dream.models import DREAM_RUN_RUNNING_INDEX_PK, DreamActionLog, DreamCursor, DreamRun, DreamRunStatus, DreamSettings
 
 
 class DreamRepository:
@@ -128,26 +128,27 @@ class DreamRepository:
         """
         completed_at = datetime.now(timezone.utc)
         failed = 0
-        for run in self._scan_running_runs():
+        for run in self._running_runs():
             if self._lease_is_current(run.agent_id, run.user_id, run.run_id):
                 continue
             if self._mark_failed_if_still_running(run, completed_at):
                 failed += 1
         return failed
 
-    def _scan_running_runs(self) -> list[DreamRun]:
-        scan_args: dict = {
-            "FilterExpression": Attr("entity_type").eq("DreamRun") & Attr("status").eq(DreamRunStatus.RUNNING.value)
+    def _running_runs(self) -> list[DreamRun]:
+        """Every run still marked running: only those carry the index keys
+        (see `DreamRun.to_dynamo_item`), so this never scans the table."""
+        query: dict = {
+            "IndexName": "gsi2",
+            "KeyConditionExpression": Key("gsi2_pk").eq(DREAM_RUN_RUNNING_INDEX_PK),
         }
-        items: list[dict] = []
+        runs: list[DreamRun] = []
         while True:
-            response = self.table.scan(**scan_args)
-            items.extend(response.get("Items", []))
-            last_evaluated_key = response.get("LastEvaluatedKey")
-            if not last_evaluated_key:
-                break
-            scan_args["ExclusiveStartKey"] = last_evaluated_key
-        return [DreamRun.from_dynamo_item(item) for item in items]
+            response = self.table.query(**query)
+            runs.extend(DreamRun.from_dynamo_item(item) for item in response.get("Items", []))
+            if "LastEvaluatedKey" not in response:
+                return runs
+            query["ExclusiveStartKey"] = response["LastEvaluatedKey"]
 
     def _lease_is_current(self, agent_id: str, user_id: str, run_id: str) -> bool:
         response = self.table.get_item(Key={"pk": f"Agent#{agent_id}#User#{user_id}", "sk": "DreamRunLease"})
@@ -160,7 +161,7 @@ class DreamRepository:
         try:
             self.table.update_item(
                 Key={"pk": run.pk, "sk": run.sk},
-                UpdateExpression="SET #status = :failed, #error = :error, completed_at = :completed_at",
+                UpdateExpression="SET #status = :failed, #error = :error, completed_at = :completed_at REMOVE gsi2_pk, gsi2_sk",
                 ConditionExpression="#status = :running",
                 ExpressionAttributeNames={"#status": "status", "#error": "error"},
                 ExpressionAttributeValues={

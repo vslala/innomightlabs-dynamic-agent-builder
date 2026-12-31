@@ -15,6 +15,7 @@ CrawlJob:
     - List jobs for KB: Query pk=KnowledgeBase#{kb_id}, sk begins_with CrawlJob#
     - Get job by ID: GetItem pk=KnowledgeBase#{kb_id}, sk=CrawlJob#{job_id}
     - Create/Update job: PutItem
+    - In progress, for the reaper: Query gsi2 gsi2_pk=CrawlJobInProgress (only in-progress jobs carry it)
 
 KnowledgePage:
     - List a KB's pages: Query pk=KnowledgeBase#{kb_id}, sk begins_with KnowledgePage#
@@ -46,7 +47,7 @@ from ..db import get_dynamodb_resource
 import base64
 import json
 from collections import Counter
-from boto3.dynamodb.conditions import Attr, Key
+from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -56,6 +57,7 @@ from src.config import settings
 from src.knowledge.models import (
     KnowledgeBase,
     KnowledgeBaseStatus,
+    CRAWL_JOB_IN_PROGRESS_INDEX_PK,
     CrawlJob,
     CrawlLease,
     KnowledgePage,
@@ -203,7 +205,8 @@ class CrawlJobRepository:
                     "sk": f"CrawlJob#{job_id}",
                 },
                 UpdateExpression=(
-                    "SET last_heartbeat_at = :heartbeat, updated_at = :heartbeat, progress = :progress"
+                    "SET last_heartbeat_at = :heartbeat, updated_at = :heartbeat, progress = :progress, "
+                    "gsi2_pk = :index_pk, gsi2_sk = :index_sk"
                 ),
                 ConditionExpression="#status = :in_progress",
                 ExpressionAttributeNames={"#status": "status"},
@@ -211,6 +214,9 @@ class CrawlJobRepository:
                     ":heartbeat": timestamp,
                     ":progress": progress,
                     ":in_progress": "in_progress",
+                    # Also indexes a job written before the reaper index existed.
+                    ":index_pk": CRAWL_JOB_IN_PROGRESS_INDEX_PK,
+                    ":index_sk": f"CrawlJob#{job_id}",
                 },
             )
             return True
@@ -220,23 +226,22 @@ class CrawlJobRepository:
             raise
 
     def find_in_progress(self) -> list[CrawlJob]:
-        """Return all running crawl jobs for the global stale-job reaper."""
-        scan_args: dict[str, Any] = {
-            "FilterExpression": (
-                Attr("entity_type").eq("CrawlJob") & Attr("status").eq("in_progress")
-            )
+        """Return all running crawl jobs for the global stale-job reaper.
+
+        Only in-progress jobs carry the index keys (see `CrawlJob.to_dynamo_item`),
+        so this reads the running jobs, not the whole table.
+        """
+        query: dict[str, Any] = {
+            "IndexName": "gsi2",
+            "KeyConditionExpression": Key("gsi2_pk").eq(CRAWL_JOB_IN_PROGRESS_INDEX_PK),
         }
-        items: list[dict] = []
-
+        jobs: list[CrawlJob] = []
         while True:
-            response = self.table.scan(**scan_args)
-            items.extend(response.get("Items", []))
-            last_evaluated_key = response.get("LastEvaluatedKey")
-            if not last_evaluated_key:
-                break
-            scan_args["ExclusiveStartKey"] = last_evaluated_key
-
-        return [CrawlJob.from_dynamo_item(item) for item in items]
+            response = self.table.query(**query)
+            jobs.extend(CrawlJob.from_dynamo_item(item) for item in response.get("Items", []))
+            if "LastEvaluatedKey" not in response:
+                return jobs
+            query["ExclusiveStartKey"] = response["LastEvaluatedKey"]
 
     def mark_failed_if_heartbeat_unchanged(
         self,
@@ -269,7 +274,8 @@ class CrawlJobRepository:
                 Key={"pk": job.pk, "sk": job.sk},
                 UpdateExpression=(
                     "SET #status = :failed, error_message = :error, "
-                    "updated_at = :failed_at, timing.completed_at = :failed_at"
+                    "updated_at = :failed_at, timing.completed_at = :failed_at "
+                    "REMOVE gsi2_pk, gsi2_sk"
                 ),
                 ConditionExpression=condition,
                 ExpressionAttributeNames={"#status": "status"},
@@ -336,7 +342,7 @@ class CrawlJobRepository:
                 },
                 UpdateExpression=(
                     "SET #status = :cancelled, updated_at = :cancelled_at, "
-                    "timing.completed_at = :cancelled_at"
+                    "timing.completed_at = :cancelled_at REMOVE gsi2_pk, gsi2_sk"
                 ),
                 ConditionExpression="#status IN (:pending, :in_progress)",
                 ExpressionAttributeNames={"#status": "status"},

@@ -1,19 +1,28 @@
+"""Tool jobs in DynamoDB. The job's own `gsi2` keys are spent on get-by-id,
+so the reaper finds unfinished jobs through a work-queue marker instead
+(`src/common/work_queue.py`): written with the job, deleted when it settles.
+"""
+
 from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
 from typing import Any
 
-from boto3.dynamodb.conditions import Attr, Key
+from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
 from src.agents.tool_runtime.jobs.models import STALE_JOB_ERROR, ToolJob, ToolJobStatus
 from src.artifacts.storage import ArtifactStorage, member_prefix
+from src.common import work_queue
 from src.config import settings
 from src.db import get_dynamodb_resource
 from src.utils.dynamodb import convert_floats_to_decimals
 
 
+
+#: The work queue unfinished tool jobs are in, for the reaper.
+TOOL_JOB_QUEUE = "ToolJob"
 
 #: A finished job's result stays on its DynamoDB item up to this size as JSON. A bigger one is kept in S3 instead,
 #: because DynamoDB refuses items over 400 KB: a large result (an invoked agent's research, a long script output)
@@ -51,10 +60,19 @@ class ToolJobRepository:
         self.results = results or ToolJobResultStore()
 
     def create(self, job: ToolJob) -> ToolJob:
-        self.table.put_item(
-            Item=job.to_dynamo_item(),
-            ConditionExpression="attribute_not_exists(pk) AND attribute_not_exists(sk)",
-        )
+        # The job and its reaper marker, all or nothing: an unfinished job with
+        # no marker would never be reaped if its process died.
+        writes: list[dict[str, Any]] = [
+            {"Put": {"TableName": self.table.name, "Item": job.to_dynamo_item(),
+                     "ConditionExpression": "attribute_not_exists(pk) AND attribute_not_exists(sk)"}},
+        ]
+        if job.status in {ToolJobStatus.QUEUED, ToolJobStatus.RUNNING}:
+            writes.append({"Put": {"TableName": self.table.name, "Item": work_queue.marker_item(
+                TOOL_JOB_QUEUE, job.job_id,
+                target_pk=job.pk, target_sk=job.sk,
+                queued_at=job.created_at.isoformat(), ttl=job.ttl,
+            )}})
+        self.table.meta.client.transact_write_items(TransactItems=writes)
         return job
 
     def find_by_id(self, job_id: str) -> ToolJob | None:
@@ -149,21 +167,19 @@ class ToolJobRepository:
         return failed
 
     def _find_unfinished(self) -> list[ToolJob]:
-        scan_args: dict[str, Any] = {
-            "FilterExpression": Attr("entity_type").eq("ToolJob")
-            & Attr("status").is_in([ToolJobStatus.QUEUED.value, ToolJobStatus.RUNNING.value])
-        }
-        items: list[dict[str, Any]] = []
-
-        while True:
-            response = self.table.scan(**scan_args)
-            items.extend(response.get("Items", []))
-            last_key = response.get("LastEvaluatedKey")
-            if not last_key:
-                break
-            scan_args["ExclusiveStartKey"] = last_key
-
-        return [ToolJob.from_dynamo_item(item) for item in items]
+        """Queued/running jobs, through their work-queue markers. A marker whose
+        job is gone or finished is an orphan and is deleted here."""
+        markers = work_queue.list_markers(self.table, TOOL_JOB_QUEUE)
+        targets = work_queue.get_targets(self.dynamodb, self.table.name, markers)
+        unfinished: list[ToolJob] = []
+        for marker in markers:
+            item = targets.get((marker["target_pk"], marker["target_sk"]))
+            job = ToolJob.from_dynamo_item(item) if item else None
+            if job is None or job.status not in {ToolJobStatus.QUEUED, ToolJobStatus.RUNNING}:
+                work_queue.delete_marker(self.table, TOOL_JOB_QUEUE, marker["marker_id"])
+                continue
+            unfinished.append(job)
+        return unfinished
 
     def _update_by_id(
         self,
@@ -193,6 +209,15 @@ class ToolJobRepository:
             if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
                 current = self.find_by_id(job_id)
                 if current:
+                    self._delete_marker_if_settled(current)
                     return current
             raise
-        return ToolJob.from_dynamo_item(response["Attributes"])
+        updated = ToolJob.from_dynamo_item(response["Attributes"])
+        self._delete_marker_if_settled(updated)
+        return updated
+
+    def _delete_marker_if_settled(self, job: ToolJob) -> None:
+        # Not in the same transaction as the update (it needs ALL_NEW back), so a
+        # crash here leaves an orphan marker; `_find_unfinished` deletes those.
+        if job.status not in {ToolJobStatus.QUEUED, ToolJobStatus.RUNNING}:
+            work_queue.delete_marker(self.table, TOOL_JOB_QUEUE, job.job_id)

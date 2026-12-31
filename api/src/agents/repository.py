@@ -150,23 +150,6 @@ class AgentRepository:
         return AgentPage(items=agents[:bounded_limit], cursor=exclusive_start_key)
 
     def find_agent2agent_enabled_by_id(self, agent_id: str) -> Optional[Agent]:
-        """Find a single A2A-enabled agent by id using the v1 scan-based discovery path."""
-        exclusive_start_key = None
-        while True:
-            scan_kwargs = {
-                "FilterExpression": Attr("entity_type").eq("Agent")
-                & Attr("is_agent2agent_enabled").eq(True)
-                & Attr("agent_id").eq(agent_id),
-                "Limit": 100,
-            }
-            if exclusive_start_key:
-                scan_kwargs["ExclusiveStartKey"] = exclusive_start_key
-
-            response = self.table.scan(**scan_kwargs)
-            items = response.get("Items", [])
-            if items:
-                return Agent.from_dynamo_item(items[0])
-
-            exclusive_start_key = response.get("LastEvaluatedKey")
-            if not exclusive_start_key:
-                return None
+        """A single A2A-enabled agent by id: the gsi2 id lookup, not a scan."""
+        agent = self.get(agent_id)
+        return agent if agent and agent.is_agent2agent_enabled else None

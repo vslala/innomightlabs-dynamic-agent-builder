@@ -2,7 +2,7 @@
 import logging
 import time
 from dataclasses import dataclass
-from typing import Optional, List
+from typing import Optional
 from enum import Enum
 
 from src.db import get_dynamodb_resource
@@ -113,40 +113,6 @@ class PendingEmailRepository:
         except Exception as e:
             log.error(f"Failed to get pending email {email_id}: {e}")
             return None
-
-    def list_all(self, limit: int = 100) -> List[PendingEmail]:
-        """
-        List all pending emails (for retry processing).
-
-        Args:
-            limit: Maximum number of emails to return
-
-        Returns:
-            List of PendingEmail instances
-        """
-        try:
-            # Scan for all pending emails
-            # Note: In production, consider using a GSI for more efficient querying
-            response = self.table.scan(
-                FilterExpression="begins_with(pk, :pk_prefix)",
-                ExpressionAttributeValues={":pk_prefix": "PENDING_EMAIL#"},
-                Limit=limit,
-            )
-
-            pending_emails = []
-            for item in response.get("Items", []):
-                try:
-                    pending_emails.append(PendingEmail.from_dynamodb_item(item))
-                except Exception as e:
-                    log.error(f"Failed to parse pending email item: {e}")
-                    continue
-
-            log.info(f"Found {len(pending_emails)} pending emails")
-            return pending_emails
-
-        except Exception as e:
-            log.error(f"Failed to list pending emails: {e}")
-            return []
 
     def delete(self, email_id: str) -> None:
         """

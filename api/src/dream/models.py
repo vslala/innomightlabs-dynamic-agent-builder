@@ -117,6 +117,11 @@ class DreamRunStatus(str, Enum):
     SKIPPED = "skipped"
 
 
+#: Only running dream runs are in this gsi2 partition, so the stale-run reaper
+#: queries it instead of scanning the whole table every five minutes.
+DREAM_RUN_RUNNING_INDEX_PK = "DreamRunRunning"
+
+
 class DreamRun(BaseModel):
     run_id: str
     agent_id: str
@@ -154,12 +159,16 @@ class DreamRun(BaseModel):
         return f"DreamRun#{self.started_at.isoformat()}#{self.run_id}"
 
     def to_dynamo_item(self) -> dict[str, Any]:
-        return {
+        item = {
             "pk": self.pk,
             "sk": self.sk,
             "entity_type": "DreamRun",
             **self.model_dump(mode="json"),
         }
+        if self.status == DreamRunStatus.RUNNING:
+            item["gsi2_pk"] = DREAM_RUN_RUNNING_INDEX_PK
+            item["gsi2_sk"] = f"DreamRun#{self.run_id}"
+        return item
 
     @classmethod
     def from_dynamo_item(cls, item: dict[str, Any]) -> "DreamRun":

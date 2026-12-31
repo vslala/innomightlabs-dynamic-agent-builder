@@ -45,7 +45,7 @@ flowchart TD
 | --- | --- | --- |
 | `DreamSettings` (per account) | `Account#{account_id}` | `DreamSettings` |
 | `DreamCursor` | `Agent#{agent_id}#User#{user_id}` | `DreamCursor` |
-| `DreamRun` | `Agent#{agent_id}#User#{user_id}` | `DreamRun#{started_at}#{run_id}` |
+| `DreamRun` | `Agent#{agent_id}#User#{user_id}` | `DreamRun#{started_at}#{run_id}`; while running also `gsi2_pk=DreamRunRunning`, `gsi2_sk=DreamRun#{run_id}` (the reaper queries it, never scans) |
 | run lease | `Agent#{agent_id}#User#{user_id}` | `DreamRunLease` |
 | `DreamActionLog` | `DreamRun#{run_id}` | `Action#{index:04d}` |
 
