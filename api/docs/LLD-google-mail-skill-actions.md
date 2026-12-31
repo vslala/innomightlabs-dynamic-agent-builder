@@ -4,8 +4,16 @@
 | --- | --- |
 | Status | ✅ Implemented |
 | Owner | InnomightLabs API |
-| Last reviewed | 2026-10-22 |
-| Depends on | Existing GoogleMail OAuth connection and `gmail.modify` scope |
+| Last reviewed | 2026-12-31 |
+| Depends on | Existing GoogleMail OAuth connection and `gmail.labels` scope |
+
+## Narrowed to labels (2026-12-31)
+
+The platform asks only for non-sensitive Google scopes, and for Gmail that is `gmail.labels`: label names and message
+counts, never a message. The `google_mail` skill is now "Gmail labels", with `list_labels`, `get_label`,
+`create_label`, `rename_label` and `delete_label`. Search, read, organise, draft and send moved to the `mail` skill over
+IMAP and SMTP ([design](../../docs/LLD-mail-imap-smtp-connector.md)). Everything below describes the removed message
+actions and is kept as history.
 
 ## Implementation notes
 

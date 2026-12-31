@@ -172,7 +172,7 @@ class _RecordingArchitecture(AgentArchitecture):
 async def test_an_agent_step_takes_only_the_actions_the_owner_ticked(dynamodb_table, monkeypatch):
     AgentRepository().save(Agent(agent_id="agent-1", agent_name="Writer", agent_architecture="recording",
                                  agent_provider="Bedrock", agent_persona="p", **agent_fields(TEST_USER_EMAIL)))
-    for skill_id, name in (("social_media", "Social media"), ("google_mail", "Gmail")):
+    for skill_id, name in (("social_media", "Social media"), ("mail", "Email")):
         AgentSkillRepository().save(AgentSkill(agent_id="agent-1", installed_skill_id=skill_id, skill_id=skill_id,
                                                namespace="x", skill_name=name, skill_description="", installed_by=TEST_USER_EMAIL))
     graph = _save(_agent_step())
@@ -181,8 +181,8 @@ async def test_an_agent_step_takes_only_the_actions_the_owner_ticked(dynamodb_ta
     [state] = service.consent.states(AUTOMATION_ID, graph.nodes)
     assert (state.kind, state.required, state.state) == ("agent", False, "missing")
     grants = next(block for block in state.blocks if block["kind"] == "grants")
-    publish, send = skill_key("social_media", "publish"), skill_key("google_mail", "send")
-    assert {item["key"] for item in grants["items"]} == {publish, send, skill_key("google_mail", "send_draft")}
+    publish, send = skill_key("social_media", "publish"), skill_key("mail", "send")
+    assert {item["key"] for item in grants["items"]} == {publish, send, skill_key("mail", "send_draft")}
 
     # An agent step without approval may still run: it just takes none of these actions
     _activate(service)
@@ -209,12 +209,12 @@ def _ticked(state) -> set[str]:
 def test_an_approved_agent_step_shows_the_actions_the_owner_ticked(dynamodb_table):
     AgentRepository().save(Agent(agent_id="agent-1", agent_name="Writer", agent_architecture="recording",
                                  agent_provider="Bedrock", agent_persona="p", **agent_fields(TEST_USER_EMAIL)))
-    for skill_id, name in (("social_media", "Social media"), ("google_mail", "Gmail")):
+    for skill_id, name in (("social_media", "Social media"), ("mail", "Email")):
         AgentSkillRepository().save(AgentSkill(agent_id="agent-1", installed_skill_id=skill_id, skill_id=skill_id,
                                                namespace="x", skill_name=name, skill_description="", installed_by=TEST_USER_EMAIL))
     graph = _save(_agent_step())
     service = AutomationService()
-    publish, send = skill_key("social_media", "publish"), skill_key("google_mail", "send")
+    publish, send = skill_key("social_media", "publish"), skill_key("mail", "send")
 
     [before] = service.consent.states(AUTOMATION_ID, graph.nodes)
     assert _ticked(before) == set(), "nothing is ticked until the owner chooses"

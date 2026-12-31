@@ -13,12 +13,13 @@ from __future__ import annotations
 import imaplib
 import logging
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from email import message_from_bytes, policy
 from email.message import EmailMessage
 from email.parser import BytesHeaderParser
-from typing import Any
+from typing import Any, cast
 
 from src.config import settings
 from src.connectors.mail import mutf7, refs
@@ -34,6 +35,8 @@ log = logging.getLogger(__name__)
 
 INBOX = "INBOX"
 HEADER_FIELDS = "SUBJECT FROM TO CC DATE MESSAGE-ID"
+METADATA = "(UID FLAGS INTERNALDATE RFC822.SIZE)"
+GONE = "That message no longer exists. Search again."
 
 #: What each RFC 6154 SPECIAL-USE flag means, as the role an agent can name
 SPECIAL_USE_ROLES = {
@@ -214,9 +217,10 @@ class MailSession:
 
     # -- selecting -----------------------------------------------------------------------------------------------
 
-    def _examine(self, folder: Folder) -> int:
-        """Open a folder read-only (nothing we do here may mark mail read) and return its UIDVALIDITY."""
-        status, _ = self._imap.select(_quote(folder.name), readonly=True)
+    def _select(self, folder: Folder, *, readonly: bool = True) -> int:
+        """Open a folder and return its UIDVALIDITY. Read-only unless the caller is about to change a message, so
+        nothing else can mark mail read."""
+        status, _ = self._imap.select(_quote(folder.name), readonly=readonly)
         if status != "OK":
             raise MailError(f"Couldn't open the folder '{folder.name}'.")
         _, values = self._imap.response("UIDVALIDITY")
@@ -225,10 +229,28 @@ class MailSession:
         except (TypeError, ValueError, IndexError):
             raise MailError("The server didn't say whether message ids are stable, so it can't be used.") from None
 
+    def _open(self, ref: MessageRef, *, readonly: bool = True) -> tuple[Folder, str]:
+        """Open the folder an id names, checking the message is still the one it named. Returns its attributes."""
+        folder = next((candidate for candidate in self.list_folders() if candidate.name == ref.folder), None)
+        if folder is None or self._select(folder, readonly=readonly) != ref.uidvalidity:
+            raise MailError(refs.OUT_OF_DATE)
+        status, data = self._imap.uid("FETCH", str(ref.uid), METADATA)
+        entries = _fetch_entries(data) if status == "OK" else []
+        if not entries:
+            raise MailError(GONE)
+        return folder, entries[0].attributes
+
+    def _body(self, ref: MessageRef, part: str = "") -> bytes:
+        status, data = self._imap.uid("FETCH", str(ref.uid), f"(BODY.PEEK[]{part})")
+        entries = _fetch_entries(data) if status == "OK" else []
+        if not entries or entries[0].literal is None:
+            raise MailError(GONE)
+        return entries[0].literal
+
     # -- search --------------------------------------------------------------------------------------------------
 
     def search(self, folder: Folder, search: MailSearch, *, page_size: int, before: MessageRef | None) -> SearchPage:
-        uidvalidity = self._examine(folder)
+        uidvalidity = self._select(folder)
         if before is not None and (before.folder != folder.name or before.uidvalidity != uidvalidity):
             raise MailError(refs.OUT_OF_DATE)
         query = self.provider.search.query(search)
@@ -264,27 +286,91 @@ class MailSession:
     # -- read ----------------------------------------------------------------------------------------------------
 
     def read(self, ref: MessageRef) -> MailMessage:
-        folder = next((candidate for candidate in self.list_folders() if candidate.name == ref.folder), None)
-        if folder is None:
-            raise MailError(refs.OUT_OF_DATE)
-        if self._examine(folder) != ref.uidvalidity:
-            raise MailError(refs.OUT_OF_DATE)
+        _, attributes = self._open(ref)
         limit = settings.mail_max_fetch_bytes
-        status, data = self._imap.uid("FETCH", str(ref.uid), "(UID FLAGS INTERNALDATE RFC822.SIZE)")
-        entries = _fetch_entries(data) if status == "OK" else []
-        if not entries:
-            raise MailError("That message no longer exists. Search again.")
-        size = int(_match(entries[0].attributes, r"RFC822\.SIZE (\d+)") or 0)
+        size = _size(attributes)
         truncated = size > limit
-        part = f"<0.{limit}>" if truncated else ""
-        status, data = self._imap.uid("FETCH", str(ref.uid), f"(BODY.PEEK[]{part})")
-        bodies = _fetch_entries(data) if status == "OK" else []
-        if not bodies or bodies[0].literal is None:
-            raise MailError("That message no longer exists. Search again.")
-        message = _parse_message(bodies[0].literal)
+        message = _parse_message(self._body(ref, f"<0.{limit}>" if truncated else ""))
         # The metadata fetch had no headers, so build the summary from the message itself
-        summary = _summary_from_message(message, ref, entries[0].attributes, size)
+        summary = _summary_from_message(message, ref, attributes, size)
         return MailMessage(summary, _body_text(message), _attachments(message), truncated)
+
+    # -- organise ------------------------------------------------------------------------------------------------
+
+    def set_read(self, ref: MessageRef, read: bool) -> None:
+        self._open(ref, readonly=False)
+        status, _ = self._imap.uid("STORE", str(ref.uid), "+FLAGS" if read else "-FLAGS", "(\\Seen)")
+        if status != "OK":
+            raise MailError("The server couldn't update that message.")
+
+    def archive(self, ref: MessageRef) -> None:
+        folder, _ = self._open(ref, readonly=False)
+        # Gmail has no archive folder: archiving is leaving the inbox, and the message stays in All Mail
+        if self.provider.archive_by_leaving_inbox:
+            if folder.role != "inbox":
+                raise MailError("Only a message in the inbox can be archived.")
+            destination = self.resolve_folder("all")
+        else:
+            destination = self.resolve_folder("archive")
+        if folder.name == destination.name:
+            raise MailError("That message is already archived.")
+        self._move(ref.uid, destination)
+
+    def trash(self, ref: MessageRef) -> None:
+        """Move to the trash. Nothing here deletes a message for good."""
+        folder, _ = self._open(ref, readonly=False)
+        destination = self.resolve_folder("trash")
+        if folder.name == destination.name:
+            raise MailError("That message is already in the trash.")
+        self._move(ref.uid, destination)
+
+    def _move(self, uid: int, destination: Folder) -> None:
+        """MOVE where the server has it. Otherwise copy, flag and expunge that one message: a plain EXPUNGE would also
+        remove whatever else was already flagged deleted, so without UIDPLUS we refuse."""
+        # Servers advertise more once signed in, and imaplib keeps what it saw before
+        _, data = self._imap.capability()
+        capabilities = set((data[0] or b"").decode("ascii", "replace").upper().split())
+        target = _quote(destination.name)
+        if "MOVE" in capabilities:
+            status, _ = self._imap.uid("MOVE", str(uid), target)
+        elif "UIDPLUS" in capabilities:
+            status, _ = self._imap.uid("COPY", str(uid), target)
+            if status == "OK":
+                self._imap.uid("STORE", str(uid), "+FLAGS", "(\\Deleted)")
+                status, _ = self._imap.uid("EXPUNGE", str(uid))
+        else:
+            raise MailError("This mail server can't move a single message safely.")
+        if status != "OK":
+            raise MailError("The server couldn't move that message.")
+
+    # -- drafts and copies ---------------------------------------------------------------------------------------
+
+    def draft(self, ref: MessageRef) -> EmailMessage:
+        """The draft an id names. Only the drafts folder counts, so no other message can be sent or replaced."""
+        folder, attributes = self._open(ref)
+        if folder.role != "drafts":
+            raise MailError("That id isn't a draft. Search the drafts folder.")
+        if _size(attributes) > settings.mail_max_fetch_bytes:
+            raise MailError("That draft is too large to use from here.")
+        return _parse_message(self._body(ref))
+
+    def save_draft(self, message: EmailMessage) -> MessageRef | None:
+        """The new draft's id, or None when the server doesn't say which it became."""
+        return self._append(self.resolve_folder("drafts"), "(\\Draft \\Seen)", message)
+
+    def save_sent(self, message: EmailMessage) -> None:
+        self._append(self.resolve_folder("sent"), "(\\Seen)", message)
+
+    def _append(self, folder: Folder, flags: str, message: EmailMessage) -> MessageRef | None:
+        # typeshed says `append` returns a string; it returns the usual (status, data) pair
+        status, data = cast(
+            tuple[str, list[Any]],
+            self._imap.append(_quote(folder.name), flags, imaplib.Time2Internaldate(time.time()), message.as_bytes()),
+        )
+        if status != "OK":
+            raise MailError(f"The server couldn't save the message to '{folder.name}'.")
+        found = re.search(rb"APPENDUID (\d+) (\d+)", b" ".join(item for item in data or [] if isinstance(item, bytes)))
+        return MessageRef(folder.name, int(found[1]), int(found[2])) if found else None
 
 
 # -- parsing fetch responses --------------------------------------------------------------------------------------
@@ -332,8 +418,12 @@ def _summary(entry: _FetchEntry, folder: Folder, uidvalidity: int) -> MessageSum
         cc=_text(headers["Cc"]),
         date=_text(headers["Date"]),
         unread="\\seen" not in flags,
-        size=int(_match(entry.attributes, r"RFC822\.SIZE (\d+)") or 0),
+        size=_size(entry.attributes),
     )
+
+
+def _size(attributes: str) -> int:
+    return int(_match(attributes, r"RFC822\.SIZE (\d+)") or 0)
 
 
 def _parse_message(raw: bytes) -> EmailMessage:

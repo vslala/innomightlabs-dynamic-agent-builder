@@ -95,7 +95,7 @@ Required string. Human-readable skill name shown in catalogs and installed skill
 Examples:
 
 ```yaml
-name: Gmail
+name: Google Drive
 name: Send Email
 name: Lead Capture
 ```
@@ -465,7 +465,7 @@ Optional list of strings, default `[]`.
 
 Aliases are accepted by the runtime when resolving an action.
 
-Example from `google_mail`:
+Example from `mail`:
 
 ```yaml
 aliases: [search_messages, search_email, search_emails]
@@ -494,7 +494,7 @@ Required string. Describes what the action does.
 Example:
 
 ```yaml
-description: Move multiple Gmail messages to trash in batches. This is not permanent deletion.
+description: Move several messages to the trash.
 ```
 
 Descriptions matter because agents use them to choose actions. Include important safety and scope details.
@@ -662,16 +662,16 @@ consent:
 A preview handler has the action handler's signature and gets the same arguments, config and context. It returns
 `{"blocks": [...]}`, built from `src/consent/preview.py`: `text`, `email`, `images` (by S3 key; the card gets URLs),
 `targets`, `fields`, `grants`, `code` and `warning`. It may also return `editable` to narrow the manifest's list for
-this call (Gmail drops `body` when there is an HTML body). It must not change anything, and if it raises, the card
+this call (Email drops `body` when there is an HTML body). It must not change anything, and if it raises, the card
 falls back to the default preview.
 
-Example from `google_mail.send`:
+Example from `mail.send`:
 
 ```yaml
   - name: send
     consent:
       title: Send an email
-      warning: It is sent from your Gmail as soon as you approve.
+      warning: It is sent from the connected mailbox as soon as you approve.
       editable: [subject, body]
       preview: actions:send_preview
 ```
@@ -944,17 +944,17 @@ Example from `google_mail`:
 ```yaml
 id: google_mail
 namespace: integrations.google
-name: Gmail
-description: Read and manage messages from the connected Gmail account.
+name: Gmail labels
+description: Organise the labels of a Gmail account connected with Google sign-in, and see message counts per label.
 requires_oauth: true
 oauth_provider_name: GoogleMail
 connectors:
   - connector_id: google_mail
     required: true
 actions:
-  - name: search
-    description: Search Gmail messages using text, time range, sender/recipient, labels, unread status, attachment filters, and pagination.
-    handler: actions:search
+  - name: list_labels
+    description: List the Gmail account's labels with their ids.
+    handler: actions:list_labels
 ```
 
 Action code should load credentials from `ProviderSettings` by `owner_email` and provider name. Do not put access tokens in the manifest form.
@@ -1128,7 +1128,7 @@ src.skills.<skill_folder>.actions.search
 Fully qualified:
 
 ```yaml
-handler: src.skills.google_mail.actions:search
+handler: src.skills.google_mail.actions:list_labels
 ```
 
 Prefer relative handlers inside a skill package.

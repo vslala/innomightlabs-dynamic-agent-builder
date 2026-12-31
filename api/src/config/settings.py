@@ -37,7 +37,6 @@ DEFAULT_OPENAI_API_IMAGE_MODELS = ["gpt-image-2"]
 DEFAULT_GROK_MODELS = ["grok-4.7", "grok-4.6", "grok-4.5"]
 DEFAULT_GROK_IMAGE_MODELS = ["grok-imagine-image-2.0"]
 
-
 class ConfigValidationError(Exception):
     """Raised when required configuration is missing or invalid."""
 
@@ -249,11 +248,18 @@ class Settings:
     google_client_secret: str = ""
     google_redirect_uri: str = ""
     google_drive_redirect_uri: str = ""
-    google_drive_oauth_scopes: str = "https://www.googleapis.com/auth/drive"
+    # The Google sign-in scopes are fixed, not configuration: only non-sensitive ones, so nobody sees an unverified-app
+    # warning and no security assessment is due. drive.file reaches the files InnoMight creates or the person picks;
+    # gmail.labels reaches label names and counts, never a message (the Mail connector does mail).
+    google_drive_oauth_scopes: str = "https://www.googleapis.com/auth/drive.file"
+    # Browser key for Google's file picker (public by design; restrict it to the app's own origins in Google Cloud)
+    google_picker_api_key: str = ""
     google_mail_redirect_uri: str = ""
-    google_mail_oauth_scopes: str = "https://www.googleapis.com/auth/gmail.modify"
+    google_mail_oauth_scopes: str = "https://www.googleapis.com/auth/gmail.labels"
     google_ads_redirect_uri: str = ""
-    google_ads_oauth_scopes: str = "https://www.googleapis.com/auth/adwords"
+    # Ads has only a sensitive scope, so its sign-in is off. Once Google verifies "https://www.googleapis.com/auth/adwords",
+    # setting it here turns the connector and skill back on.
+    google_ads_oauth_scopes: str = ""
     # Minor releases (v25.1, v25.2, ...) keep the major-version REST path.
     google_ads_api_version: str = "v25"
     openai_oauth_client_id: str = ""
@@ -690,20 +696,9 @@ class Settings:
             google_client_secret=google_client_secret,
             google_redirect_uri=f"{api_base_url}/auth/callback",
             google_drive_redirect_uri=os.getenv("GOOGLE_DRIVE_REDIRECT_URI", f"{api_base_url}/auth/google-drive/callback"),
-            google_drive_oauth_scopes=os.getenv(
-                "GOOGLE_DRIVE_OAUTH_SCOPES",
-                "https://www.googleapis.com/auth/drive",
-            ),
+            google_picker_api_key=os.getenv("GOOGLE_PICKER_API_KEY", ""),
             google_mail_redirect_uri=os.getenv("GOOGLE_MAIL_REDIRECT_URI", f"{api_base_url}/auth/google-mail/callback"),
-            google_mail_oauth_scopes=os.getenv(
-                "GOOGLE_MAIL_OAUTH_SCOPES",
-                "https://www.googleapis.com/auth/gmail.modify",
-            ),
             google_ads_redirect_uri=os.getenv("GOOGLE_ADS_REDIRECT_URI", f"{api_base_url}/auth/google-ads/callback"),
-            google_ads_oauth_scopes=os.getenv(
-                "GOOGLE_ADS_OAUTH_SCOPES",
-                "https://www.googleapis.com/auth/adwords",
-            ),
             google_ads_api_version=os.getenv("GOOGLE_ADS_API_VERSION", "v25"),
             openai_oauth_client_id=openai_oauth_client_id,
             openai_oauth_scopes=os.getenv("OPENAI_OAUTH_SCOPES", "openid profile email offline_access"),

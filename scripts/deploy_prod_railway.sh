@@ -350,9 +350,9 @@ set_railway_var "AWS_SESSION_TOKEN" "$(get_var 'AWS_SESSION_TOKEN')"
 set_railway_var "GOOGLE_CLIENT_ID" "$(get_var 'GOOGLE_CLIENT_ID')"
 set_railway_var "GOOGLE_CLIENT_SECRET" "$(get_var 'GOOGLE_CLIENT_SECRET')"
 set_railway_var "GOOGLE_DRIVE_REDIRECT_URI" "$(get_var_default 'GOOGLE_DRIVE_REDIRECT_URI' "$(url_for '/auth/google-drive/callback')")"
-set_railway_var "GOOGLE_DRIVE_OAUTH_SCOPES" "$(get_var_default 'GOOGLE_DRIVE_OAUTH_SCOPES' 'https://www.googleapis.com/auth/drive')"
+# Without it the Drive connector has no "Choose files" button
+set_railway_var "GOOGLE_PICKER_API_KEY" "$(get_var 'GOOGLE_PICKER_API_KEY')"
 set_railway_var "GOOGLE_MAIL_REDIRECT_URI" "$(get_var_default 'GOOGLE_MAIL_REDIRECT_URI' "$(url_for '/auth/google-mail/callback')")"
-set_railway_var "GOOGLE_MAIL_OAUTH_SCOPES" "$(get_var_default 'GOOGLE_MAIL_OAUTH_SCOPES' 'https://www.googleapis.com/auth/gmail.modify')"
 
 # Social connectors: one OAuth app per network, as SOCIAL_<APP>_CLIENT_ID / SOCIAL_<APP>_CLIENT_SECRET (and the
 # PROD_ forms of them). Plugging in a network is setting its pair; nothing here names one.

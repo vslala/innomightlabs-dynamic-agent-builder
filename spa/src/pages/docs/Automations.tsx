@@ -61,7 +61,7 @@ export function Automations() {
           <div className={styles.featureCard}>
             <div className={styles.featureIcon}>🧩</div>
             <h3>Skills as steps</h3>
-            <p>Send email, search Gmail or Drive, call a REST API, and more.</p>
+            <p>Send email, search your mailbox or Drive, call a REST API, and more.</p>
           </div>
           <div className={styles.featureCard}>
             <div className={styles.featureIcon}>🔀</div>
@@ -201,8 +201,9 @@ export function Automations() {
         />
 
         <div className={styles.tipBox}>
-          <strong>Why not Gmail?</strong> The Gmail skill can search, read, archive, and delete
-          messages, but it cannot send them. Use <strong>Send Email</strong> to send.
+          <strong>Send Email or your mailbox?</strong> <strong>Send Email</strong> sends from
+          InnoMight to the recipients you set up. The <strong>Email</strong> skill works in a
+          mailbox you connected: it reads, drafts and sends as you.
         </div>
 
         <div className={styles.steps}>
@@ -377,12 +378,12 @@ export function Automations() {
             <span>Send a subject and HTML body to the recipients you set up.</span>
           </div>
           <div className={styles.optionRow}>
-            <code>Gmail</code>
-            <span>Search, read, archive, mark read or unread, and delete. Needs Gmail connected.</span>
+            <code>Email (IMAP/SMTP)</code>
+            <span>Search, read, organise, draft and send. Needs a mailbox connected.</span>
           </div>
           <div className={styles.optionRow}>
             <code>Google Drive</code>
-            <span>Search, read, and delete files. Needs Google Drive connected.</span>
+            <span>Search, read, create, update and trash the files you chose. Needs Google Drive connected.</span>
           </div>
           <div className={styles.optionRow}>
             <code>REST Template</code>
@@ -637,7 +638,7 @@ export function Automations() {
           </div>
           <div className={styles.optionRow}>
             <code>Missing connected connectors: …</code>
-            <span>The skill needs an account connected, such as Gmail. Connect it, then try again.</span>
+            <span>The skill needs an account connected, such as a mailbox. Connect it, then try again.</span>
           </div>
           <div className={styles.optionRow}>
             <code>Required nodes are unreachable</code>

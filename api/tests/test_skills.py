@@ -73,7 +73,7 @@ def test_the_catalog_says_which_skills_can_be_shared_before_install(test_client,
     assert owner_only["wordpress_search"] is False
     # Only the owner: OAuth-backed, connector-backed, or reaching the owner's machine.
     assert owner_only["google_drive"] is True
-    assert owner_only["google_ads"] is True
+    assert owner_only["google_mail"] is True
     assert owner_only["python_code_execution"] is True
 
 

@@ -6,7 +6,9 @@ from typing import Optional
 
 import httpx
 
-from src.connectors.models import ConnectorDefinition, ConnectorStatus
+from src.auth.google_drive_oauth import GoogleDriveOAuthError, ensure_valid_google_drive_credentials
+from src.config import settings
+from src.connectors.models import ConnectorDefinition, ConnectorStatus, DrivePickerSession
 from src.crypto import decrypt
 from src.settings.repository import ProviderSettingsRepository, get_provider_settings_repository
 from src.skills.models import SkillConnectorStatus, SkillManifest
@@ -18,6 +20,8 @@ CONNECTORS: dict[str, ConnectorDefinition] = {
         provider_name="GoogleDrive",
         display_name="Google Drive",
         connect_path="/auth/google-drive/start",
+        is_available=lambda: settings.is_google_drive_oauth_configured(),
+        has_file_picker=lambda: bool(settings.google_picker_api_key) and settings.is_google_drive_oauth_configured(),
         icon="hard_drive",
     ),
     "google_mail": ConnectorDefinition(
@@ -25,6 +29,7 @@ CONNECTORS: dict[str, ConnectorDefinition] = {
         provider_name="GoogleMail",
         display_name="Gmail",
         connect_path="/auth/google-mail/start",
+        is_available=lambda: settings.is_google_mail_oauth_configured(),
         icon="mail",
     ),
     "google_ads": ConnectorDefinition(
@@ -32,6 +37,7 @@ CONNECTORS: dict[str, ConnectorDefinition] = {
         provider_name="GoogleAds",
         display_name="Google Ads",
         connect_path="/auth/google-ads/start",
+        is_available=lambda: settings.is_google_ads_oauth_configured(),
         icon="megaphone",
     ),
 }
@@ -43,6 +49,10 @@ PROVIDER_TO_CONNECTOR_ID = {
 GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 
 log = logging.getLogger(__name__)
+
+
+class DrivePickerError(Exception):
+    """Why files can't be chosen right now, in words for the person."""
 
 
 class ConnectorService:
@@ -97,9 +107,41 @@ class ConnectorService:
                 connected=self.is_connected(account_id, definition.connector_id),
                 connect_path=f"/connectors/{definition.connector_id}/start",
                 icon=definition.icon,
+                has_file_picker=definition.has_file_picker(),
             )
             for definition in CONNECTORS.values()
+            if definition.is_available()
         ]
+
+    async def drive_picker_session(self, account_id: str) -> DrivePickerSession:
+        """A short-lived token for Google's file picker. It goes to the browser, so it is only ever one limited to
+        the files picked or created: a connection made with wider access has to be reconnected first."""
+        definition = CONNECTORS["google_drive"]
+        if not definition.has_file_picker():
+            raise DrivePickerError("Choosing files isn't set up on this server.")
+        stored = self.provider_settings_repository.find_by_provider(account_id, definition.provider_name)
+        if stored is None:
+            raise DrivePickerError("Google Drive isn't connected.")
+        try:
+            credentials = await ensure_valid_google_drive_credentials(
+                stored, self.provider_settings_repository, refresh_buffer_seconds=600
+            )
+        except (GoogleDriveOAuthError, httpx.HTTPError) as error:
+            log.warning("Refreshing Drive access for the file picker failed: %s", type(error).__name__)
+            raise DrivePickerError("Google Drive's sign-in has expired. Reconnect it.") from error
+        if credentials.scope.split() != [settings.google_drive_oauth_scopes]:
+            raise DrivePickerError("This connection has older, wider access. Reconnect Google Drive to choose files.")
+        return DrivePickerSession(
+            access_token=credentials.access_token,
+            api_key=settings.google_picker_api_key,
+            # The Cloud project number, which starts the client id; picking grants the file to this project
+            app_id=settings.google_client_id.split("-", 1)[0],
+        )
+
+    def is_offered(self, manifest: SkillManifest) -> bool:
+        """Whether every connector the skill needs can be connected on this server."""
+        definitions = (self.get_definition(dependency.connector_id) for dependency in manifest.connectors if dependency.required)
+        return all(definition.is_available() for definition in definitions if definition)
 
     def is_connected(self, account_id: str, connector_id: str) -> bool:
         definition = self.get_definition(connector_id)

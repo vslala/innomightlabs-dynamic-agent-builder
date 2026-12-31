@@ -7,6 +7,7 @@ and token fields to `MailCredentials`, and nothing else changes.
 from __future__ import annotations
 
 import imaplib
+import smtplib
 from typing import Protocol
 
 from src.connectors.mail.models import MailCredentials
@@ -17,6 +18,8 @@ class MailAuth(Protocol):
 
     def imap_login(self, imap: imaplib.IMAP4, credentials: MailCredentials) -> None: ...
 
+    def smtp_login(self, smtp: smtplib.SMTP, credentials: MailCredentials) -> None: ...
+
 
 class PasswordAuth:
     """An app password, sent only over the connection the transport has already encrypted."""
@@ -25,6 +28,9 @@ class PasswordAuth:
 
     def imap_login(self, imap: imaplib.IMAP4, credentials: MailCredentials) -> None:
         imap.login(credentials.username, credentials.secret)
+
+    def smtp_login(self, smtp: smtplib.SMTP, credentials: MailCredentials) -> None:
+        smtp.login(credentials.username, credentials.secret)
 
 
 #: Every way to sign in. Add new methods here.

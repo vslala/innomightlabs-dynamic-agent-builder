@@ -4,6 +4,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
+from src.config import settings
 from src.crypto import encrypt
 from src.settings.models import ProviderSettings
 from src.settings.repository import ProviderSettingsRepository
@@ -33,6 +34,23 @@ def test_list_connectors_reports_status(test_client, auth_headers, dynamodb_tabl
     assert gmail["connected"] is True
 
 
+def test_a_connector_that_cannot_be_signed_into_is_not_offered(test_client, auth_headers, dynamodb_table):
+    """Ads has no non-sensitive scope, so it has none, even for an account that connected it before."""
+    connect("GoogleAds", {"refresh_token": "old"})
+
+    connectors = {item["connector_id"] for item in test_client.get("/connectors", headers=auth_headers).json()}
+    skills = {item["skill_id"] for item in test_client.get("/skills", headers=auth_headers).json()}
+
+    assert connectors == {"google_drive", "google_mail"}
+    assert "google_ads" not in skills and {"google_drive", "google_mail"} <= skills
+
+
+def test_google_sign_in_asks_only_for_non_sensitive_scopes():
+    assert settings.google_drive_oauth_scopes == "https://www.googleapis.com/auth/drive.file"
+    assert settings.google_mail_oauth_scopes == "https://www.googleapis.com/auth/gmail.labels"
+    assert settings.google_ads_oauth_scopes == ""
+
+
 def test_start_connector_oauth_does_not_require_agent(test_client, auth_headers, monkeypatch):
     monkeypatch.setattr("src.config.settings.is_google_mail_oauth_configured", lambda: True)
 
@@ -58,7 +76,7 @@ def connect(connector_provider: str, credentials: dict) -> None:
 
 def is_connected(test_client, auth_headers, connector_id: str) -> bool:
     listed = test_client.get("/connectors", headers=auth_headers).json()
-    return next(item for item in listed if item["connector_id"] == connector_id)["connected"]
+    return any(item["connector_id"] == connector_id and item["connected"] for item in listed)
 
 
 @pytest.fixture
@@ -134,3 +152,4 @@ def test_disconnecting_one_connector_leaves_the_others(test_client, auth_headers
 def test_disconnecting_what_is_not_connected_or_unknown_is_not_found(test_client, auth_headers, dynamodb_table):
     assert test_client.delete("/connectors/google_mail", headers=auth_headers).status_code == 404
     assert test_client.delete("/connectors/no_such_connector", headers=auth_headers).status_code == 404
+

@@ -3,6 +3,7 @@ import type {
   ConnectorStartRequest,
   ConnectorStartResponse,
   ConnectorStatus,
+  DrivePickerSession,
   AgentMCPConnection,
   CreateMCPConnectionRequest,
   MCPConnection,
@@ -40,6 +41,11 @@ class ConnectorApiService {
   /** Disconnect a Google account (Gmail, Drive, Ads) from the whole account; the API revokes the grant first. */
   async disconnectConnector(connectorId: string): Promise<void> {
     await httpClient.delete<void>(`/connectors/${connectorId}`);
+  }
+
+  /** A short-lived token for choosing which Drive files agents may reach. */
+  async getDrivePickerSession(): Promise<DrivePickerSession> {
+    return httpClient.get<DrivePickerSession>("/connectors/google_drive/picker");
   }
 
   async listMCPConnections(): Promise<MCPConnection[]> {

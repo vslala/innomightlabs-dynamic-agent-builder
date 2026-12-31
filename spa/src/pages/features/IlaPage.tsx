@@ -52,8 +52,8 @@ const GOALS: { label: string; question: string; plan: readonly PlanItem[] }[] = 
   ] },
 ];
 const NEED_PLAN: readonly PlanItem[] = [
-  ['automation', 'Morning summary', 'Reads supplier emails, adds leads'],
-  ['connector', 'Gmail + CRM', 'Waiting for your sign-in and key'],
+  ['automation', 'Morning summary', 'Reads supplier price lists, adds leads'],
+  ['connector', 'Drive + CRM', 'Waiting for your sign-in and key'],
 ];
 const PIECES: readonly (readonly [Kind, string, number])[] = [
   ['agent', 'Maple Concierge', 1], ['knowledge', 'maplebakery.com', 1],
@@ -250,7 +250,7 @@ function NeedsDemo() {
     <div className={cx('win rv')}><WindowBar>Plan · Morning summary</WindowBar><div className={cx('pad')}>
       <div className={cx('needs')}>
         <div className={cx('need', google && 'done')}>
-          <div className={cx('ic')}><StoryIcon name="mail" /></div><div><b>Connect your Gmail</b><small>To read supplier emails</small></div>
+          <div className={cx('ic')}><StoryIcon name="mail" /></div><div><b>Connect Google Drive</b><small>To read supplier price lists</small></div>
           <div className={cx('needAction')}><span className={cx('actionSizer')} aria-hidden="true">Sign in with Google</span>
           {google ? <span className={cx('connected')} role="status">✓ Connected</span> :
             <Dialog.Root open={googleOpen} onOpenChange={setGoogleOpen}>
@@ -258,7 +258,7 @@ function NeedsDemo() {
               <Dialog.Overlay className={cx('dialogOverlay')} />
               <Dialog.Content className={cx('googlePopup')}>
                 <Dialog.Title>Sign in with Google</Dialog.Title>
-                <Dialog.Description>Maple &amp; Co. wants to read your supplier emails.</Dialog.Description>
+                <Dialog.Description>Maple &amp; Co. wants to read the files you choose.</Dialog.Description>
                 <p className={cx('demoNotice')}>Illustrative demo only. No account is connected.</p>
                 <button type="button" onClick={() => { setGoogle(true); setGoogleOpen(false); }}>Allow</button>
                 <Dialog.Close asChild><button type="button">Cancel</button></Dialog.Close>

@@ -31,8 +31,8 @@ export function Privacy() {
               information when you use our AI-agent platform, websites, tools, workflows, and
               optional integrations.
             </p>
-            <time className={styles.updated} dateTime="2026-11-02">
-              Effective November 2, 2026
+            <time className={styles.updated} dateTime="2026-12-31">
+              Effective December 31, 2026
             </time>
           </header>
 
@@ -128,32 +128,40 @@ export function Privacy() {
 
                 <h3 id="connected-accounts">Connected accounts</h3>
                 <p>
-                  You can connect Google Drive, Gmail and social accounts so that your agents and
-                  automations can work with them. Each is optional, and we ask for its permissions in
-                  context, only when you connect the skill or account that needs them. You connect it
-                  by signing in to the provider and approving the permissions it shows, and we never
-                  see or store your
-                  password for that service. We do not access a connected account's data before you
-                  authorize the connection.
+                  You can connect Google Drive, Gmail, email mailboxes and social accounts so that
+                  your agents and automations can work with them. Each is optional, and we ask for
+                  its permissions in context, only when you connect the skill or account that needs
+                  them. For Google and social accounts you sign in with the provider and approve the
+                  permissions it shows, and we never see or store your password for that service. An
+                  email mailbox is different: you give us an app password, described below. We do
+                  not access a connected account's data before you authorize the connection.
                 </p>
 
                 <p id="google-workspace-data">
                   <strong>Google Drive.</strong> The Google Drive integration uses the{' '}
-                  <code>https://www.googleapis.com/auth/drive</code> scope. It allows an authorized
-                  agent or workflow to search and list existing files and folders, read or export
-                  supported file content, and move a specifically identified file to trash when you
-                  request or configure that action. Access to existing files is required because
-                  the service may need to find files that were not created by InnoMight Labs. We do
-                  not use this access as a general backup or content-distribution service.
+                  <code>https://www.googleapis.com/auth/drive.file</code> scope. It only allows
+                  access to files InnoMight Labs creates for you and files you choose with
+                  Google&rsquo;s file picker. It does not allow searching or reading the rest of
+                  your Drive, and choosing a folder does not include the files inside it. An
+                  authorized agent or workflow can search, read or export supported content,
+                  update, and move to trash those files when you request or configure that action.
                 </p>
                 <p>
-                  <strong>Gmail.</strong> The Gmail integration uses the{' '}
-                  <code>https://www.googleapis.com/auth/gmail.modify</code> scope. It allows an
-                  authorized agent or workflow to search and list messages, read message headers
-                  and bodies, archive messages, mark messages read or unread, and move selected
-                  messages to trash when you request or configure those actions. It does not
-                  permanently delete messages, and InnoMight Labs does not currently use this
-                  integration to compose or send email.
+                  <strong>Gmail sign-in.</strong> Signing in with Google for Gmail uses the{' '}
+                  <code>https://www.googleapis.com/auth/gmail.labels</code> scope. It allows an
+                  authorized agent or workflow to list, create, rename and delete your Gmail
+                  labels, and to see how many messages each one holds. It cannot read, send,
+                  change or delete any message.
+                </p>
+                <p>
+                  <strong>Email mailboxes.</strong> You can also connect a mailbox, including a
+                  Gmail mailbox, over IMAP and SMTP with an app password you create with your
+                  provider. We store that password encrypted until you disconnect the mailbox. An
+                  authorized agent or workflow can search and read messages, mark them read or
+                  unread, archive them, move them to trash, save drafts and send email when you
+                  request or configure those actions. It asks for your approval before sending,
+                  and it does not permanently delete messages. You can revoke the app password with
+                  your provider at any time.
                 </p>
 
                 <p id="social-accounts">
@@ -353,7 +361,7 @@ export function Privacy() {
                   transmission or storage system can be guaranteed to be completely secure.
                 </p>
                 <p id="google-data-storage">
-                  We do not copy or synchronize an entire Google Drive or Gmail account. Relevant
+                  We do not copy or synchronize an entire Google Drive or email account. Relevant
                   content returned for a request may be processed temporarily and may appear in the
                   conversation history, tool-execution record, or output saved for you.
                 </p>
@@ -397,8 +405,9 @@ export function Privacy() {
                     described in this policy.
                   </li>
                   <li>
-                    Google OAuth credentials remain until you disconnect the integration, delete
-                    your account, or the authorization expires or is revoked.
+                    Google OAuth credentials and mailbox app passwords remain until you
+                    disconnect the account, delete your account, or the authorization expires or
+                    is revoked.
                   </li>
                   <li>
                     Social account credentials and details remain until you disconnect the account,
