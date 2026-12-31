@@ -154,6 +154,17 @@ export function Privacy() {
                   change or delete any message.
                 </p>
                 <p>
+                  <strong>Gmail with your own Google client.</strong> You can instead connect Gmail
+                  through an OAuth client you create in your own Google Cloud project, which asks
+                  for the{' '}
+                  <code>https://www.googleapis.com/auth/gmail.modify</code> scope. An authorized
+                  agent or workflow can then search and read messages, mark them read or unread,
+                  archive them, move them to trash, save drafts and send email when you request or
+                  configure those actions. It asks for your approval before sending, and it does
+                  not permanently delete messages. We store your client ID and client secret
+                  encrypted with the connection until you disconnect it.
+                </p>
+                <p>
                   <strong>Email mailboxes.</strong> You can also connect a mailbox, including a
                   Gmail mailbox, over IMAP and SMTP with an app password you create with your
                   provider. We store that password encrypted until you disconnect the mailbox. An

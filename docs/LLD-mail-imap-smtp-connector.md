@@ -70,9 +70,10 @@ Manage, compose and send, the Email tab and the Privacy page section are built. 
 - **Production cannot send yet.** Railway allows outbound SMTP only on its Pro plan and above. Checked from the
   production container on 2026-12-30: `smtp.gmail.com` 465 and 587 are blocked, `imap.gmail.com` 993 is reachable.
   Until the plan changes, `send` and `send_draft` answer that nothing was sent and suggest `create_draft`.
-- **The Gmail sign-in skill stays, limited to labels.** `google_mail` now asks only for `gmail.labels`, which reads no
-  mail; its message actions were removed. Reading, organising, drafting and sending are this skill's job. This settles
-  "The Gmail OAuth skill" under "Rollout".
+- **The Gmail sign-in skill stays.** InnomightLabs' Google client asks only for `gmail.labels`, which reads no mail.
+  Its message actions work when the person connects with an OAuth client of their own
+  ([design](../api/docs/LLD-google-mail-skill-actions.md)); otherwise reading, organising, drafting and sending are
+  this skill's job. This settles "The Gmail OAuth skill" under "Rollout".
 
 Not built yet: Phase 5 (Microsoft OAuth).
 
@@ -850,11 +851,11 @@ Phases ship separately. Each one ends with its tests passing and is usable on it
 **Railway egress.** Outbound SMTP needs Railway's Pro plan or above; IMAP on 993 works on the current plan (see
 "Implementation notes"). Sending needs the plan changed or a relay.
 
-**The Gmail OAuth skill.** Decided 2026-12-31: Google sign-in stays for Gmail, with the non-sensitive `gmail.labels`
-scope only, so it needs no verification or CASA assessment. Agents that used its message actions add the Email skill and
-connect the mailbox with an app password. In Google Cloud, remove the restricted scopes from the consent screen and
-reply to Google's verification email to cancel that request. Grants made before the change keep their old access until
-the person disconnects.
+**The Gmail OAuth skill.** Decided 2026-12-31: Google sign-in stays for Gmail. InnomightLabs' client asks only for the
+non-sensitive `gmail.labels` scope, so it needs no verification or CASA assessment. Agents that used its message actions
+either reconnect Gmail with an OAuth client from the person's own Google Cloud project, which keeps those actions, or add
+the Email skill and connect the mailbox with an app password. In Google Cloud, remove the restricted scopes from the
+consent screen and reply to Google's verification email to cancel that request.
 
 **App passwords and their limits.**
 

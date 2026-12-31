@@ -1,8 +1,43 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from pydantic import BaseModel
+
+from src.settings.models import ProviderSettings
+from src.settings.repository import ProviderSettingsRepository
+
+
+class FilePickerError(Exception):
+    """Why files can't be chosen right now, in words for the person."""
+
+
+class FilePickerSession(BaseModel):
+    """What Google's file picker needs in the browser."""
+
+    access_token: str
+    api_key: str
+    app_id: str
+
+
+class FilePicker(BaseModel):
+    """For a sign-in that reaches only chosen files: how the person hands them over."""
+
+    is_available: Callable[[], bool]
+    open_session: Callable[[ProviderSettings, ProviderSettingsRepository], Awaitable[FilePickerSession]]
+
+
+class OwnClientSignIn(BaseModel):
+    """Signing in with the person's own OAuth client, for access ours doesn't ask for (`own_client.py`)."""
+
+    #: The Google API their project has to enable, by name and by id
+    api_name: str
+    api_id: str
+    redirect_uri: Callable[[], str]
+    #: The catalog card: what each kind of connection gives, and the button for our own sign-in
+    summary: str
+    summary_in_use: str
+    plain_sign_in_label: str
 
 
 class ConnectorDefinition(BaseModel):
@@ -13,8 +48,14 @@ class ConnectorDefinition(BaseModel):
     icon: str
     #: Whether signing in can work on this server; a connector that can't is not offered
     is_available: Callable[[], bool]
-    #: Whether the person can hand over files with a picker (needed where sign-in reaches only chosen files)
-    has_file_picker: Callable[[], bool] = lambda: False
+    file_picker: FilePicker | None = None
+    own_client: OwnClientSignIn | None = None
+
+
+class OwnClientStatus(BaseModel):
+    in_use: bool
+    summary: str
+    plain_sign_in_label: str
 
 
 class ConnectorStatus(BaseModel):
@@ -25,11 +66,5 @@ class ConnectorStatus(BaseModel):
     connect_path: str
     icon: str
     has_file_picker: bool = False
-
-
-class DrivePickerSession(BaseModel):
-    """What Google's file picker needs in the browser."""
-
-    access_token: str
-    api_key: str
-    app_id: str
+    #: Set when the person can also sign in with their own OAuth client
+    own_client: OwnClientStatus | None = None

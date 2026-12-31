@@ -3,7 +3,7 @@ import type {
   ConnectorStartRequest,
   ConnectorStartResponse,
   ConnectorStatus,
-  DrivePickerSession,
+  FilePickerSession,
   AgentMCPConnection,
   CreateMCPConnectionRequest,
   MCPConnection,
@@ -43,9 +43,21 @@ class ConnectorApiService {
     await httpClient.delete<void>(`/connectors/${connectorId}`);
   }
 
-  /** A short-lived token for choosing which Drive files agents may reach. */
-  async getDrivePickerSession(): Promise<DrivePickerSession> {
-    return httpClient.get<DrivePickerSession>("/connectors/google_drive/picker");
+  /** The fields for signing in with the person's own Google Cloud client. */
+  async getOwnClientForm(connectorId: string): Promise<FormSchema> {
+    return httpClient.get<FormSchema>(`/connectors/${connectorId}/client/form`);
+  }
+
+  async startWithOwnClient(
+    connectorId: string,
+    payload: ConnectorStartRequest & { values: Record<string, string> }
+  ): Promise<ConnectorStartResponse> {
+    return httpClient.post<ConnectorStartResponse>(`/connectors/${connectorId}/client/start`, payload);
+  }
+
+  /** A short-lived token for choosing which files agents may reach. */
+  async getFilePickerSession(connectorId: string): Promise<FilePickerSession> {
+    return httpClient.get<FilePickerSession>(`/connectors/${connectorId}/picker`);
   }
 
   async listMCPConnections(): Promise<MCPConnection[]> {

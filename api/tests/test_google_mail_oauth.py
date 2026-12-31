@@ -69,7 +69,7 @@ class TestGoogleMailOAuth:
         test_client: TestClient,
         monkeypatch,
     ):
-        async def mock_build_credentials(code: str):
+        async def mock_build_credentials(code: str, session):
             assert code == "test-code"
             return GoogleMailCredentials(
                 access_token="mail-access-token",

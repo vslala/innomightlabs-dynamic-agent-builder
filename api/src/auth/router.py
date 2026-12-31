@@ -140,7 +140,7 @@ def _google_skill_oauth_flows() -> dict[str, GoogleSkillOAuthFlow]:
             encode_state_session=encode_google_drive_state_session,
             decode_state_session=decode_google_drive_state_session,
             build_authorization_url=build_google_drive_authorization_url,
-            build_credentials_from_auth_code=build_google_drive_credentials_from_auth_code,
+            build_credentials_from_auth_code=lambda code, session: build_google_drive_credentials_from_auth_code(code),
             save_credentials=save_google_drive_credentials,
             error_type=GoogleDriveOAuthError,
         ),
@@ -170,7 +170,7 @@ def _google_skill_oauth_flows() -> dict[str, GoogleSkillOAuthFlow]:
             encode_state_session=encode_google_ads_state_session,
             decode_state_session=decode_google_ads_state_session,
             build_authorization_url=build_google_ads_authorization_url,
-            build_credentials_from_auth_code=build_google_ads_credentials_from_auth_code,
+            build_credentials_from_auth_code=lambda code, session: build_google_ads_credentials_from_auth_code(code),
             save_credentials=save_google_ads_credentials,
             error_type=GoogleAdsOAuthError,
         ),
@@ -470,7 +470,7 @@ async def complete_google_skill_oauth(
         return {**failure, "reason": "missing_code"}
 
     try:
-        credentials = await flow.build_credentials_from_auth_code(code)
+        credentials = await flow.build_credentials_from_auth_code(code, session)
         provider_settings = ProviderSettings(
             account_id=session.account_id,
             provider_name=flow.provider_name,

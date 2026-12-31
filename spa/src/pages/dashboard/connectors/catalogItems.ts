@@ -36,6 +36,11 @@ function connectionNeedsAttention(connection: MCPConnection): boolean {
   return connection.auth_type === "oauth" && !connection.oauth_connected;
 }
 
+function googleDescription(connector: ConnectorStatus): string {
+  if (connector.has_file_picker) return "Agents work with the files they create and the ones you choose.";
+  return connector.own_client?.summary ?? "Lets agents and automations use your Google account.";
+}
+
 export function buildCatalog(
   providers: MCPProvider[],
   google: ConnectorStatus[],
@@ -63,9 +68,7 @@ export function buildCatalog(
       key: `google:${connector.connector_id}`,
       kind: "google",
       name: connector.display_name,
-      description: connector.has_file_picker
-        ? "Agents work with the files they create and the ones you choose."
-        : "Lets agents and automations use your Google account.",
+      description: googleDescription(connector),
       icon: connector.icon,
       category: "productivity",
       featured: true,

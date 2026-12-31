@@ -9,6 +9,7 @@ import {
   DialogTitle,
   LoadingState,
 } from "../../../components/ui";
+import { MarkdownRenderer } from "../../../components/ui/markdown-renderer";
 import type { FormSchema, FormValue } from "../../../types/form";
 
 interface SchemaFormDialogProps {
@@ -52,11 +53,16 @@ export function SchemaFormDialog({ title, description, submitLabel, loadSchema, 
 
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-      <DialogContent style={{ maxWidth: "36rem" }}>
+      <DialogContent style={{ maxWidth: "36rem", maxHeight: "90vh", overflowY: "auto" }}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
+        {schema?.instructions && (
+          <div style={{ fontSize: "0.875rem" }}>
+            <MarkdownRenderer content={schema.instructions} />
+          </div>
+        )}
         {schema ? (
           <SchemaForm
             schema={schema}

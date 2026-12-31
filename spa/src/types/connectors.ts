@@ -9,10 +9,12 @@ export interface ConnectorStatus {
   icon: string;
   /** Sign-in reaches only the files the person picks, and this server can show Google's picker. */
   has_file_picker?: boolean;
+  /** Set when the person can also sign in with an OAuth client of their own, with the wording for it. */
+  own_client?: { in_use: boolean; summary: string; plain_sign_in_label: string } | null;
 }
 
-/** What Google's file picker needs (`GET /connectors/google_drive/picker`). */
-export interface DrivePickerSession {
+/** What Google's file picker needs (`GET /connectors/{id}/picker`). */
+export interface FilePickerSession {
   access_token: string;
   api_key: string;
   app_id: string;

@@ -1,6 +1,6 @@
 # Connectors Contribution Guide
 
-`connectors/` owns what an account has connected to the outside world. The top level is the small set of Google OAuth connectors that skills depend on (Drive, Gmail labels, Ads). `social/` holds the social accounts agents post to (see its own `CONTRIBUTION.md`). `mail/` holds mailboxes connected over IMAP, used through the `mail` skill (see its own `CONTRIBUTION.md`). `mcp/` is the larger half: MCP (Model Context Protocol) servers an account installs, links to agents, shares, and calls on an agent's behalf. Connections belong to the account; admins manage them, any member may list them.
+`connectors/` owns what an account has connected to the outside world. The top level is the small set of Google OAuth connectors that skills depend on (Drive, Gmail, Ads). `social/` holds the social accounts agents post to (see its own `CONTRIBUTION.md`). `mail/` holds mailboxes connected over IMAP, used through the `mail` skill (see its own `CONTRIBUTION.md`). `mcp/` is the larger half: MCP (Model Context Protocol) servers an account installs, links to agents, shares, and calls on an agent's behalf. Connections belong to the account; admins manage them, any member may list them.
 
 ## Layout
 
@@ -53,11 +53,22 @@ src/connectors/
 
 Disconnecting a Google connector (`ConnectorService.disconnect`, admins only) revokes the refresh token at Google, best effort, then deletes the `ProviderSettings` record; skills that depend on it answer "not connected" afterwards. A revoke that fails never blocks the removal.
 
-**Scopes are fixed in `config/settings.py`, and only non-sensitive ones** (`drive.file`, `gmail.labels`), so no Google
+**Scopes our client asks for are fixed in `config/settings.py`, and only non-sensitive ones** (`drive.file`,
+`gmail.labels`), so no Google
 verification or security assessment is due. A connector whose scope is empty (Ads) is not available: it is left out of
 the list, and skills that need it are left out of the catalog. Because `drive.file` reaches only created or chosen
 files, Drive has a file picker: `GET /connectors/google_drive/picker` hands an admin's browser a short-lived token,
 and only when the grant is exactly `drive.file`.
+
+**What a connector can do is declared on its `ConnectorDefinition`**, never checked by id:
+
+- `own_client` (`OwnClientSignIn`): the person may sign in with their own Google Cloud client. `own_client.py` keeps the
+  client and builds the form with its setup steps; `GET /connectors/{id}/client/form` and
+  `POST /connectors/{id}/client/start` serve it. Its OAuth flow takes `client` when creating the state session. Gmail
+  declares it, and asks such a client for `gmail.modify` (`api/docs/LLD-google-mail-skill-actions.md`).
+- `file_picker` (`FilePicker`): `GET /connectors/{id}/picker`. Drive declares it (`drive_picker.py`).
+
+The SPA shows what `ConnectorStatus` says, including the wording.
 
 New OAuth token-delivery style: add a class implementing `OAuthDelivery` in `delivery.py`. New Google connector: add to `CONNECTORS` in `service.py` and a flow in `auth/router.py`.
 

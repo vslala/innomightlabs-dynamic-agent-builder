@@ -55,16 +55,19 @@ class ComposeRequest(BaseModel):
         return self
 
 
-def build_message(request: ComposeRequest, *, sender: str) -> EmailMessage:
-    """Bcc stays in the message so a draft keeps it; SMTP leaves that header out of what it transmits."""
+def build_message(request: ComposeRequest, *, sender: str | None) -> EmailMessage:
+    """Bcc stays in the message so a draft keeps it; SMTP leaves that header out of what it transmits. Without a
+    sender, the headers that name one are left for the server to add."""
     message = EmailMessage(policy=policy.SMTP)
-    message["From"] = sender
+    if sender:
+        message["From"] = sender
     for header, recipients in (("To", request.to), ("Cc", request.cc), ("Bcc", request.bcc)):
         if recipients:
             message[header] = ", ".join(recipients)
     message["Subject"] = request.subject
-    message["Date"] = formatdate(localtime=False)
-    message["Message-ID"] = make_msgid(domain=sender.rsplit("@", 1)[-1])
+    if sender:
+        message["Date"] = formatdate(localtime=False)
+        message["Message-ID"] = make_msgid(domain=sender.rsplit("@", 1)[-1])
     message.set_content(request.body)
     if request.html_body is not None:
         message.add_alternative(request.html_body, subtype="html")

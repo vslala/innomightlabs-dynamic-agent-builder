@@ -944,8 +944,8 @@ Example from `google_mail`:
 ```yaml
 id: google_mail
 namespace: integrations.google
-name: Gmail labels
-description: Organise the labels of a Gmail account connected with Google sign-in, and see message counts per label.
+name: Gmail
+description: Work with a connected Gmail account. Labels work with Google sign-in; reading and sending need your own Google client.
 requires_oauth: true
 oauth_provider_name: GoogleMail
 connectors:

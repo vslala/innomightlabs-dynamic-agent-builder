@@ -83,4 +83,6 @@ export interface FormSchema {
   form_name: string;
   submit_path: string;
   form_inputs: FormInput[];
+  /** Markdown shown above the fields, such as setup steps. */
+  instructions?: string | null;
 }

@@ -1,4 +1,4 @@
-import type { DrivePickerSession } from "../../../types/connectors";
+import type { FilePickerSession } from "../../../types/connectors";
 
 const GOOGLE_API_SCRIPT = "https://apis.google.com/js/api.js";
 const PICKER_FAILED = "Google's file picker didn't load. Check your connection or ad blocker, then try again.";
@@ -63,7 +63,7 @@ function loadPickerApi(): Promise<PickerApi> {
  * this resolves with how many were chosen, 0 when the person closed it.
  */
 export async function chooseDriveFiles(
-  session: DrivePickerSession,
+  session: FilePickerSession,
   load: () => Promise<PickerApi> = loadPickerApi
 ): Promise<number> {
   const api = await load();

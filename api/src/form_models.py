@@ -137,5 +137,6 @@ class Form(BaseModel):
     form_name: str
     submit_path: str
     form_inputs: list[FormInput]
+    instructions: str | None = Field(default=None, description="Markdown shown above the fields, such as setup steps.")
     
     

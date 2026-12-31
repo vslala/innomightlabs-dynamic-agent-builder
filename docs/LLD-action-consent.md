@@ -24,10 +24,10 @@
 > - **Enforcement.** The skill registry refuses to run a consent-required action without a recorded
 >   grant, so no path can skip the gate.
 
-## Email actions moved (2026-12-31)
+## Email actions (2026-12-31)
 
-`google_mail.send` and `send_draft` are now `mail.send` and `mail.send_draft` (the Gmail sign-in skill manages labels
-only). The consent blocks, previews and rules below apply to the `mail` actions unchanged.
+`mail.send` and `mail.send_draft` joined `google_mail.send` and `send_draft`, which now run only on a Gmail connection
+made with the person's own Google client. The consent blocks, previews and rules below apply to both skills.
 
 ## Implementation notes (2026-10-26)
 
