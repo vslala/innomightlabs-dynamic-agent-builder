@@ -1,10 +1,13 @@
 id: google_drive
 namespace: integrations.google
 name: Google Drive
-description: Search, read, create, update, and trash files in the connected Google Drive account.
+description: Create Google Drive files, and search, read, update and trash the ones it created or you chose.
 system_prompt: |
   Use this skill to inspect or manage files in Google Drive.
   Always load the skill first, then call the most specific action.
+  This is not the whole Drive: only files InnoMight created, or ones the person chose with Choose files on the
+  Connectors page, can be seen. Choosing a folder does not include the files inside it. When a file the person
+  names is not found, say that and ask them to choose it there; never conclude that it does not exist.
   Prefer `search` with structured filters when the user is trying to browse folders or narrow to a specific file.
 
   Example usages:

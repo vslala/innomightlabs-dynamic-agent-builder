@@ -4,10 +4,36 @@
 | --- | --- |
 | Status | ✅ Implemented (live Google write verification pending) |
 | Owner | InnomightLabs API |
-| Last reviewed | 2026-10-22 |
+| Last reviewed | 2026-12-31 |
 | Depends on | Existing GoogleDrive OAuth connection, Drive v3 API, skill registry |
 
 Original design date: 2026-03-16.
+
+## Chosen files only (2026-12-31)
+
+The sign-in scope is now `drive.file`, fixed in `config/settings.py` (`GOOGLE_DRIVE_OAUTH_SCOPES` is no longer read), so
+no Google verification or security assessment is due. The skill reaches only files InnoMight created and files the
+person chose. Choosing a folder does not include what is inside it.
+
+An admin chooses files with Google's picker (**Choose files** on the Drive connector, web only):
+
+```mermaid
+sequenceDiagram
+    participant Admin
+    participant SPA
+    participant API
+    participant Google
+    Admin->>SPA: Choose files
+    SPA->>API: GET /connectors/google_drive/picker
+    API-->>SPA: short-lived access token, picker key, project number
+    SPA->>Google: open the picker
+    Admin->>Google: choose files
+    Note over Google: drive.file now covers those files
+```
+
+The token is handed out only to an admin, and only when the grant is exactly `drive.file`; a connection made with wider
+access is asked to reconnect. The picker needs `GOOGLE_PICKER_API_KEY` (a browser key with the Google Picker API
+enabled, restricted to the app's origins); without it the button is hidden.
 
 ## Implementation notes (2026-10-22)
 

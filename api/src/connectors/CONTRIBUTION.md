@@ -1,6 +1,6 @@
 # Connectors Contribution Guide
 
-`connectors/` owns what an account has connected to the outside world. The top level is the small set of Google OAuth connectors that skills depend on (Drive, Gmail, Ads). `social/` holds the social accounts agents post to (see its own `CONTRIBUTION.md`). `mail/` holds mailboxes connected over IMAP, read through the `mail` skill (see its own `CONTRIBUTION.md`). `mcp/` is the larger half: MCP (Model Context Protocol) servers an account installs, links to agents, shares, and calls on an agent's behalf. Connections belong to the account; admins manage them, any member may list them.
+`connectors/` owns what an account has connected to the outside world. The top level is the small set of Google OAuth connectors that skills depend on (Drive, Gmail labels, Ads). `social/` holds the social accounts agents post to (see its own `CONTRIBUTION.md`). `mail/` holds mailboxes connected over IMAP, used through the `mail` skill (see its own `CONTRIBUTION.md`). `mcp/` is the larger half: MCP (Model Context Protocol) servers an account installs, links to agents, shares, and calls on an agent's behalf. Connections belong to the account; admins manage them, any member may list them.
 
 ## Layout
 
@@ -52,6 +52,12 @@ src/connectors/
 4. Add a case to `tests/test_mcp_providers.py`.
 
 Disconnecting a Google connector (`ConnectorService.disconnect`, admins only) revokes the refresh token at Google, best effort, then deletes the `ProviderSettings` record; skills that depend on it answer "not connected" afterwards. A revoke that fails never blocks the removal.
+
+**Scopes are fixed in `config/settings.py`, and only non-sensitive ones** (`drive.file`, `gmail.labels`), so no Google
+verification or security assessment is due. A connector whose scope is empty (Ads) is not available: it is left out of
+the list, and skills that need it are left out of the catalog. Because `drive.file` reaches only created or chosen
+files, Drive has a file picker: `GET /connectors/google_drive/picker` hands an admin's browser a short-lived token,
+and only when the grant is exactly `drive.file`.
 
 New OAuth token-delivery style: add a class implementing `OAuthDelivery` in `delivery.py`. New Google connector: add to `CONNECTORS` in `service.py` and a flow in `auth/router.py`.
 

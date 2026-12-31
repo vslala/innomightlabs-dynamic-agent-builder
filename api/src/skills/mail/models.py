@@ -4,16 +4,19 @@ import re
 from datetime import date, datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from src.connectors.mail import refs
+from src.connectors.mail.compose import ComposeRequest
 from src.connectors.mail.providers.base import MailSearch
 from src.connectors.mail.refs import MessageRef
 
 MAX_PAGE_SIZE = 50
 DEFAULT_PAGE_SIZE = 10
+MAX_BATCH_SIZE = 100
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True)]
+Id = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 _RELATIVE = re.compile(r"^\d{1,4}[dmy]$")
 
 
@@ -67,10 +70,35 @@ class SearchRequest(BaseModel):
         return refs.decode(self.page_token) if self.page_token else None
 
 
-class ReadRequest(BaseModel):
+class MessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    message_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    message_id: Id
 
     def ref(self) -> MessageRef:
         return refs.decode(self.message_id)
+
+
+class BatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    message_ids: list[Id] = Field(min_length=1, max_length=MAX_BATCH_SIZE)
+
+    def refs(self) -> list[MessageRef]:
+        return [refs.decode(value) for value in dict.fromkeys(self.message_ids)]
+
+
+class DraftRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    draft_id: Id
+
+    def ref(self) -> MessageRef:
+        return refs.decode(self.draft_id)
+
+
+class UpdateDraftRequest(ComposeRequest):
+    draft_id: Id
+
+    def ref(self) -> MessageRef:
+        return refs.decode(self.draft_id)

@@ -3,8 +3,8 @@ apiVersion: innomight/v2
 kind: Blueprint
 metadata:
   name: inbox-helper
-  title: Gmail inbox helper
-  description: An assistant in your dashboard that reads your Gmail, summarises what needs you, and archives or marks the rest. Needs your Google account connected first.
+  title: Email inbox helper
+  description: An assistant in your dashboard that reads your email, summarises what needs you, and archives or marks the rest. Works with Gmail and most other providers; you connect your mailbox with an app password.
 
 params:
   provider:
@@ -20,11 +20,11 @@ resources:
     name: Inbox helper
     provider: "{{ params.provider }}"
     instructions: |
-      You help the person stay on top of their Gmail. When asked, search the inbox, summarise what needs a reply or a
+      You help the person stay on top of their email. When asked, search the inbox, summarise what needs a reply or a
       decision, and group the rest. Archive or mark messages read only after the person agrees. Never delete
-      anything unless they ask for that exact message.
+      anything unless they ask for that exact message. When a reply is needed, save it as a draft for them to check.
     skills:
-      - id: google_mail
+      - id: mail
 
 outputs:
   agent_id:

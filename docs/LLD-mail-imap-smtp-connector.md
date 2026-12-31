@@ -2,9 +2,9 @@
 
 | Field | Value |
 | --- | --- |
-| Status | 🚧 In progress (Phase 1, Gmail only, built and tested locally 2026-12-14; real-mailbox checks and deploy pending; start at "Implementation notes") |
+| Status | 🚧 In progress (Phases 1 to 4 built and tested locally, Gmail only; sending is blocked by the current Railway plan; real-mailbox checks and deploy pending; start at "Implementation notes") |
 | Owner | vslala |
-| Last reviewed | 2026-12-14 |
+| Last reviewed | 2026-12-31 |
 | Depends on | [Social cross-posting](LLD-social-cross-posting.md) (the connector shape this copies), [Action consent](LLD-action-consent.md), [Shared accounts and IAM](LLD-shared-accounts-and-iam.md), [Gmail skill actions](../api/docs/LLD-google-mail-skill-actions.md) |
 | Scope | `api/src/connectors/mail/` (new), `api/src/skills/mail/` (new), `api/src/skills/google_mail/` (shared compose code moves out), `api/src/form_options.py`, `api/src/config/settings.py`, `api/lambdas/account_deletion_handler/`, `scripts/deploy_prod_railway.sh`, `spa/src/pages/dashboard/connectors/` |
 | Tracker | - |
@@ -57,8 +57,24 @@ Phase 1 (connect and read, **Gmail only**) is built. What was built departs from
 - **Settings and deploy:** `MAIL_SOCKET_TIMEOUT_SECONDS`, `MAIL_MAX_FETCH_BYTES`, `MAIL_PROVIDERS_DISABLED` in
   `settings.py`, `deploy_prod_railway.sh` (from `PROD_*` values only) and `deploy_local.sh`.
 
-Not built yet, in order: Phase 2 (manage), Phase 3 (compose and send; first check that Railway allows outbound SMTP),
-Phase 4 (SPA tab and Privacy page), Phase 5 (Microsoft OAuth).
+### Phases 2 to 4 (2026-12-31)
+
+Manage, compose and send, the Email tab and the Privacy page section are built. Departures from the design:
+
+- **SMTP is implicit TLS on 465 only.** There is no `PublicSMTP` (STARTTLS) until a provider needs 587.
+- **The connect check still signs in over IMAP only.** SMTP can't be reached from production (below), so requiring it
+  would refuse every mailbox.
+- **`send` lives in `connectors/mail/sender.py`**, not on the session, since it needs no IMAP connection. The Sent copy
+  and the draft clean-up run afterwards in a session, and their failures never make a sent email read as unsent.
+- **The compose rules moved** from `google_mail` to `connectors/mail/compose.py`.
+- **Production cannot send yet.** Railway allows outbound SMTP only on its Pro plan and above. Checked from the
+  production container on 2026-12-30: `smtp.gmail.com` 465 and 587 are blocked, `imap.gmail.com` 993 is reachable.
+  Until the plan changes, `send` and `send_draft` answer that nothing was sent and suggest `create_draft`.
+- **The Gmail sign-in skill stays, limited to labels.** `google_mail` now asks only for `gmail.labels`, which reads no
+  mail; its message actions were removed. Reading, organising, drafting and sending are this skill's job. This settles
+  "The Gmail OAuth skill" under "Rollout".
+
+Not built yet: Phase 5 (Microsoft OAuth).
 
 ## Context and problem
 
@@ -831,19 +847,14 @@ Phases ship separately. Each one ends with its tests passing and is usable on it
    its own app registration and token refresh. No change outside `auth.py`, one provider file and the connect flow's
    OAuth branch.
 
-**Railway egress, before Phase 3.** Confirm the production plan allows outbound SMTP on ports 465 and 587, and IMAP
-on 993. Some hosts block outbound SMTP on lower plans. If it's blocked, Phase 3 needs the plan changed or a relay. I
-haven't checked this.
+**Railway egress.** Outbound SMTP needs Railway's Pro plan or above; IMAP on 993 works on the current plan (see
+"Implementation notes"). Sending needs the plan changed or a relay.
 
-**The Gmail OAuth skill.** It stays as it is while this ships. When Phase 3 is live, decide:
-
-- **Keep it.** One-click "Sign in with Google" for people who prefer it. The CASA assessment stays a yearly cost.
-- **Retire it.** Hide it from the catalog, point existing installs at the Email connector, then reply to Google's
-  verification email to cancel the restricted-scope request (or narrow the requested scopes in the Cloud Console).
-  Installed agents keep working until their owner reconnects through IMAP.
-
-This LLD doesn't decide that. It only makes the second option possible before 2027-02-13 if Phases 1 to 3 are done
-by then.
+**The Gmail OAuth skill.** Decided 2026-12-31: Google sign-in stays for Gmail, with the non-sensitive `gmail.labels`
+scope only, so it needs no verification or CASA assessment. Agents that used its message actions add the Email skill and
+connect the mailbox with an app password. In Google Cloud, remove the restricted scopes from the consent screen and
+reply to Google's verification email to cancel that request. Grants made before the change keep their old access until
+the person disconnects.
 
 **App passwords and their limits.**
 

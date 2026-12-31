@@ -4,6 +4,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
+from src.config import settings
 from src.crypto import encrypt
 from src.settings.models import ProviderSettings
 from src.settings.repository import ProviderSettingsRepository
@@ -15,9 +16,9 @@ def test_list_connectors_reports_status(test_client, auth_headers, dynamodb_tabl
 
     assert response.status_code == 200
     payload = response.json()
-    # Gmail/Ads platform OAuth is off: hidden until an account already has a connection to disconnect.
-    assert "google_mail" not in {item["connector_id"] for item in payload}
-    assert "google_ads" not in {item["connector_id"] for item in payload}
+    gmail = next(item for item in payload if item["connector_id"] == "google_mail")
+    assert gmail["connected"] is False
+    assert gmail["connect_path"] == "/connectors/google_mail/start"
 
     ProviderSettingsRepository().save(
         ProviderSettings(
@@ -31,6 +32,23 @@ def test_list_connectors_reports_status(test_client, auth_headers, dynamodb_tabl
     response = test_client.get("/connectors", headers=auth_headers)
     gmail = next(item for item in response.json() if item["connector_id"] == "google_mail")
     assert gmail["connected"] is True
+
+
+def test_a_connector_that_cannot_be_signed_into_is_not_offered(test_client, auth_headers, dynamodb_table):
+    """Ads has no non-sensitive scope, so it has none, even for an account that connected it before."""
+    connect("GoogleAds", {"refresh_token": "old"})
+
+    connectors = {item["connector_id"] for item in test_client.get("/connectors", headers=auth_headers).json()}
+    skills = {item["skill_id"] for item in test_client.get("/skills", headers=auth_headers).json()}
+
+    assert connectors == {"google_drive", "google_mail"}
+    assert "google_ads" not in skills and {"google_drive", "google_mail"} <= skills
+
+
+def test_google_sign_in_asks_only_for_non_sensitive_scopes():
+    assert settings.google_drive_oauth_scopes == "https://www.googleapis.com/auth/drive.file"
+    assert settings.google_mail_oauth_scopes == "https://www.googleapis.com/auth/gmail.labels"
+    assert settings.google_ads_oauth_scopes == ""
 
 
 def test_start_connector_oauth_does_not_require_agent(test_client, auth_headers, monkeypatch):
@@ -135,10 +153,3 @@ def test_disconnecting_what_is_not_connected_or_unknown_is_not_found(test_client
     assert test_client.delete("/connectors/google_mail", headers=auth_headers).status_code == 404
     assert test_client.delete("/connectors/no_such_connector", headers=auth_headers).status_code == 404
 
-
-def test_removed_google_scopes_are_dropped_from_old_env():
-    from src.config.settings import GOOGLE_DRIVE_OAUTH_SCOPES, google_oauth_scopes
-
-    assert google_oauth_scopes("https://www.googleapis.com/auth/drive", GOOGLE_DRIVE_OAUTH_SCOPES) == GOOGLE_DRIVE_OAUTH_SCOPES
-    assert google_oauth_scopes("https://www.googleapis.com/auth/gmail.modify") == ""
-    assert google_oauth_scopes("https://www.googleapis.com/auth/adwords") == ""

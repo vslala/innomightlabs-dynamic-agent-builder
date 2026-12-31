@@ -1,7 +1,7 @@
 # Mail connector Contribution Guide
 
-`connectors/mail/` owns the mailboxes an InnomightLabs account has connected over IMAP (and, from Phase 3, SMTP), so
-agents can read and send mail without any Google OAuth scope. Design:
+`connectors/mail/` owns the mailboxes an InnomightLabs account has connected over IMAP and SMTP, so agents can read,
+organise, draft and send mail without any Google OAuth scope. Design:
 [docs/LLD-mail-imap-smtp-connector.md](../../../../docs/LLD-mail-imap-smtp-connector.md). The agent-facing side is the
 `mail` skill, `src/skills/mail/`.
 
@@ -13,8 +13,10 @@ src/connectors/mail/
   repository.py    MailAccountRepository: list_all/list_usable/get/get_usable, save (new or reconnect), update, mark_needs_reconnect, delete
   connect.py       parse_form, verify_sign_in, connect_mail_account; MailConnectError carries fixed, secret-free messages
   router.py        /connectors/mail/* (providers, form, test, accounts)
-  session.py       MailSession: one signed-in IMAP connection per action (folders, search, read); MailError, MailAuthError
-  transport.py     Public-only, verified-TLS IMAP sockets (reuses common/outbound.py)
+  session.py       MailSession: one signed-in IMAP connection per action (folders, search, read, organise, drafts)
+  compose.py       ComposeRequest and build_message: what a draft or an email may contain
+  sender.py        send_message over SMTP, with fixed messages for "not sent" and "outcome unknown"
+  transport.py     Public-only, verified-TLS IMAP and SMTP sockets (reuses common/outbound.py)
   refs.py          Opaque message ids: folder + UIDVALIDITY + UID
   mutf7.py         IMAP's modified UTF-7 folder names
   auth.py          MailAuth strategies (app password now), AUTH_METHODS, auth_for
@@ -49,6 +51,12 @@ src/connectors/mail/
   `skills/mail/actions.py`).
 - **Read-only unless the action changes mail.** Folders are opened with EXAMINE (`readonly=True`) and bodies fetched
   with `BODY.PEEK`, so reading never marks anything read.
+- **Never a plain EXPUNGE.** A move uses `MOVE`, or `COPY` then `UID EXPUNGE` of that one message; a server offering
+  neither gets a refusal. Nothing is deleted for good.
+- **A send is never retried.** Once the message has left, a later failure (filing the sent copy, trashing the draft)
+  is reported as a note on a successful send, so nobody sends it twice.
+- **The host must allow outbound SMTP** on port 465. Railway does so only on its Pro plan and above; until then `send`
+  answers that nothing was sent and suggests saving a draft.
 - **Message ids** carry the folder's UIDVALIDITY; every action checks it and answers "out of date" rather than touch
   whichever message now has that UID.
 - Settings are in `config/settings.py` (`MAIL_*`) and set by `scripts/deploy_prod_railway.sh` from `PROD_*` values only.

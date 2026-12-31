@@ -30,7 +30,7 @@ const features = [
     icon: Puzzle,
     title: 'Skills and tools',
     description:
-      'Email, Gmail, Google Drive, forms, scheduling, web search and more, plus MCP tools you connect once for every agent.',
+      'Email (Gmail included), Google Drive, forms, scheduling, web search and more, plus MCP tools you connect once for every agent.',
   },
   {
     icon: Brain,

@@ -84,6 +84,8 @@ class SkillService:
             manifest_for_status = loaded.manifest.model_copy(
                 update={"connectors": connector_dependencies}
             )
+            if not self.connector_service.is_offered(manifest_for_status):
+                continue
             requirements = requirement_statuses(loaded.manifest, account_id)
             requirements_unmet = any(not status.met for status in requirements)
             oauth_connected: bool | None = None

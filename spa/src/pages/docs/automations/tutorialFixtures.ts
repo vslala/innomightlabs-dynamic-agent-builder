@@ -134,30 +134,28 @@ export function installedSendEmail(installedSkillId: string): AutomationActionCa
   };
 }
 
-const GMAIL_SEARCH: AutomationActionCatalogItem = {
+const EMAIL_SEARCH: AutomationActionCatalogItem = {
   action_type: "skill_action",
-  skill_id: "google_mail",
+  skill_id: "mail",
   installed_skill_id: null,
-  skill_name: "Gmail",
+  skill_name: "Email (IMAP/SMTP)",
   action: "search",
-  label: "Gmail: search",
-  description: "Search the connected Gmail inbox.",
+  label: "Email: search",
+  description: "Search the connected mailbox.",
   input_schema: { type: "object", properties: {} },
   action_form: null,
   available: false,
   configured: false,
   enabled: false,
-  disabled_reason: "Missing connected connectors: GoogleMail",
-  connectors: [
-    { connector_id: "google_mail", provider_name: "GoogleMail", required: true, connected: false },
-  ],
+  disabled_reason: "Skill requires configuration before use",
+  connectors: [],
 };
 
 export function tutorialCatalog(emailInstalled: boolean): AutomationActionCatalogItem[] {
   return [
     INVOKE_AGENT,
     emailInstalled ? installedSendEmail(SEND_EMAIL_INSTALLED_ID) : SEND_EMAIL_NEEDS_SETUP,
-    GMAIL_SEARCH,
+    EMAIL_SEARCH,
   ];
 }
 

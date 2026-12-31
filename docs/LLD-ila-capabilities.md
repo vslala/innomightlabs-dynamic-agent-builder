@@ -223,7 +223,7 @@ The `settings` tier is built end to end:
   | Data and report studio | `python_code_execution`, `html_canvas`, `upload_file` |
   | Creative image studio | `image_generation`, `html_canvas` |
   | Personal follow-up assistant | `scheduler`, `send_email` |
-  | Gmail inbox helper | `google_mail` (account tier) |
+  | Email inbox helper | `mail` (settings tier: the person picks the mailbox) |
 
   - Recipes leave skill settings out, as Ila does, so the system asks for them. The examples test accepts
     only validation issues the validator marks as the person's (`IssueOwner.PERSON`).

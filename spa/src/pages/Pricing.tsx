@@ -22,7 +22,7 @@ const INCLUDED: ReadonlyArray<readonly [LucideIcon, string, string]> = [
   [Magnet, 'Leads captured in conversation', 'One easy question at a time, with consent, saved the moment the lead is complete.'],
   [Zap, 'Automations that do the follow-up', 'On a schedule, on a new lead or on demand, with IF / ELSE, tests and a record of every run.'],
   [Globe, 'Everywhere your customers are', 'A chat widget in one snippet, a public API, agent-to-agent and a WordPress plugin.'],
-  [Plug, 'Your existing tools', 'Gmail, Google Drive, Slack, HubSpot, Stripe, Notion, LinkedIn and more.'],
+  [Plug, 'Your existing tools', 'Email, Google Drive, Slack, HubSpot, Stripe, Notion, LinkedIn and more.'],
   [ShieldCheck, 'Safe by design', 'Nothing changes without your yes, every build can be undone, and secrets stay in a vault.'],
 ];
 
