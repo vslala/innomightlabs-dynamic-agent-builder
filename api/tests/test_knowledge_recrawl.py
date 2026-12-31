@@ -2,6 +2,7 @@
 
 import pytest
 
+from src.config import settings
 from src.automations.models import AutomationTriggerType
 from src.automations.repository import AutomationRepository
 from src.blueprints import service as blueprints_service
@@ -108,7 +109,8 @@ async def test_the_skill_action_runs_as_the_automations_owner(launched):
     assert result["started"] is True and launched == [result["job_id"]]
 
 
-def test_a_blueprint_schedules_the_knowledge_base_it_builds(launched):
+def test_a_blueprint_schedules_the_knowledge_base_it_builds(launched, monkeypatch):
+    monkeypatch.setattr(settings, "require_pinecone", lambda: None)  # or websites can't be read at all
     ProviderSettingsRepository().save(
         ProviderSettings(account_id=account_for(TEST_USER_EMAIL), provider_name="Bedrock", encrypted_credentials="{}")
     )

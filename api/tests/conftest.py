@@ -18,6 +18,7 @@ os.environ["GOOGLE_CLIENT_ID"] = "test-google-client-id"
 os.environ["GOOGLE_CLIENT_SECRET"] = "test-google-client-secret"
 os.environ.pop("DYNAMODB_ENDPOINT", None)
 
+import tests.hide_live_services  # noqa: F401  (before anything loads settings)
 import pytest
 import boto3
 from moto import mock_aws
@@ -36,6 +37,13 @@ from tests.mock_data import (
 #: Moto otherwise drops boto3's default session as each mock starts, and every test reloads the AWS service models.
 #: The session holds no mocked data: that lives in moto's backends, which are still reset for each test.
 KEEP_BOTO3_SESSION: DefaultConfig = {"core": {"reset_boto3_session": False}}
+
+
+@pytest.fixture(autouse=True)
+def fresh_vector_clients(monkeypatch):
+    """The knowledge base service and the Pinecone client are kept for the process; one test's must not be another's."""
+    monkeypatch.setattr("src.knowledge.service._service", None)
+    monkeypatch.setattr("src.vectorstore.pinecone_client._pinecone_client", None)
 
 
 @pytest.fixture(autouse=True)

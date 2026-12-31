@@ -17,6 +17,7 @@ from src.knowledge.models import (
 from src.knowledge.repository import CrawlJobRepository, KnowledgeBaseRepository
 from src.knowledge.run_state import CrawlJobStateService, CrawlJobStoppedError
 from src.crawler.worker import CrawlerWorker
+from tests.crawler.fakes import FakeIndex
 from tests.mock_data import TEST_USER_EMAIL, kb_fields
 
 
@@ -220,6 +221,7 @@ async def test_retrying_failed_job_clears_stale_error_message(dynamodb_table, mo
 
     monkeypatch.setattr(CrawlerWorker, "_discover_urls", AsyncMock(return_value=None))
     monkeypatch.setattr(CrawlerWorker, "_process_urls", AsyncMock(return_value=None))
+    monkeypatch.setattr("src.vectorstore.get_pinecone_client", lambda validate=True: FakeIndex())
 
     await CrawlerWorker().run(job.job_id, kb.kb_id, kb.account_id)
 

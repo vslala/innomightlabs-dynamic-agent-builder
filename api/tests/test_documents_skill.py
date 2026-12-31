@@ -6,7 +6,7 @@ import pytest
 import src.tools.native.handlers  # noqa: F401
 from src.agents.models import Agent
 from src.agents.repository import AgentRepository
-from src.documents.models import DocumentOwner, OutlineEntry, OwnerKind, ParsedDocument, ParsedPage, ParsedTable
+from src.documents.models import DocumentOwner, DocumentStatus, OutlineEntry, OwnerKind, ParsedDocument, ParsedPage, ParsedTable
 from src.documents.repository import DocumentRepository
 from src.documents.service import DocumentService
 from src.documents.storage import DocumentStorage
@@ -14,6 +14,7 @@ from src.knowledge.documents import owner_of
 from src.knowledge.models import KnowledgeBase
 from src.knowledge.repository import AgentKnowledgeBaseRepository, KnowledgeBaseRepository
 from src.skills.documents import actions
+from tests.crawler.fakes import CountingEmbeddings, FakeIndex
 from tests.documents_support import create_documents_bucket
 from tests.mock_data import TEST_USER_EMAIL, agent_fields, kb_fields, user_id_for
 
@@ -115,10 +116,14 @@ async def test_view_page_asks_the_vision_model_about_the_pages_image(setting, mo
         await actions.view_page({"document_id": document_id, "page": 2}, {}, context)
 
 
-async def test_a_linked_knowledge_bases_documents_are_readable(setting):
+async def test_a_linked_knowledge_bases_documents_are_readable(setting, monkeypatch):
     service, agent, context = setting
+    index = FakeIndex()
+    monkeypatch.setattr("src.vectorstore.get_embeddings_service", CountingEmbeddings)
+    monkeypatch.setattr("src.vectorstore.get_pinecone_client", lambda validate=True: index)
     kb = KnowledgeBaseRepository().save(KnowledgeBase(name="Payslips", **kb_fields(TEST_USER_EMAIL)))
-    await stored(service, owner_of(kb), "june.pdf")
+    document_id = await stored(service, owner_of(kb), "june.pdf")
+    assert service.get(owner_of(kb), document_id).status == DocumentStatus.READY and index.vectors
 
     with pytest.raises(ValueError, match="isn't linked"):
         await actions.list_documents({"knowledge_base_id": kb.kb_id}, {}, context)
