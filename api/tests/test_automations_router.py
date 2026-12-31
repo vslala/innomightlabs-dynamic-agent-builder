@@ -225,7 +225,7 @@ def test_automation_skills_and_action_catalog(test_client, auth_headers, dynamod
         headers=auth_headers,
     )
     catalog = catalog_response.json()
-    assert any(item["skill_id"] == "google_mail" and item["action"] == "search" for item in catalog["actions"])
+    assert any(item["skill_id"] == "google_mail" and item["action"] == "list_labels" for item in catalog["actions"])
     assert any(item["skill_id"] == "google_drive" and item["action"] == "search" for item in catalog["actions"])
 
     enable_response = test_client.post(
@@ -241,8 +241,7 @@ def test_automation_skills_and_action_catalog(test_client, auth_headers, dynamod
         headers=auth_headers,
     )
     catalog = catalog_response.json()
-    gmail_search = next(item for item in catalog["actions"] if item["skill_id"] == "google_mail" and item["action"] == "search")
-    assert gmail_search["action_form"]["form_name"] == "Gmail Search"
+    assert any(item["skill_id"] == "google_mail" and item["action"] == "list_labels" for item in catalog["actions"])
 
 
 def test_action_catalog_shows_config_required_skills_disabled(test_client, auth_headers, dynamodb_table):

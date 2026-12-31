@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
-from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
 
@@ -106,7 +105,10 @@ class TestGoogleAdsOAuth:
         assert params["skill_oauth"] == ["error"]
         assert params["google_ads_oauth"] == ["error"]
 
-    def test_catalog_offers_google_ads_through_its_oauth_connector(self, test_client: TestClient, auth_headers: dict):
+    def test_catalog_offers_google_ads_through_its_oauth_connector(
+        self, test_client: TestClient, auth_headers: dict, monkeypatch
+    ):
+        monkeypatch.setattr(settings, "google_ads_oauth_scopes", "https://www.googleapis.com/auth/adwords")
         catalog = test_client.get("/skills", headers=auth_headers).json()
         google_ads = next(item for item in catalog if item["skill_id"] == "google_ads")
         assert google_ads["requires_oauth"] is True

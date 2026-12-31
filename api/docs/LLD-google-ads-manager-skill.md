@@ -21,6 +21,12 @@
 
 ---
 
+## Sign-in is off (2026-12-31)
+
+`adwords` is a sensitive scope and the platform asks only for non-sensitive ones until it is verified, so
+`google_ads_oauth_scopes` is empty: the connector and the skill are not offered. Setting the scope in
+`config/settings.py` turns both back on. The code is unchanged.
+
 ## 1. Where the proposal changes, and why
 
 The original proposal: the skill exposes only a `search` action at load time, and the agent searches to reveal

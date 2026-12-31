@@ -63,7 +63,9 @@ export function buildCatalog(
       key: `google:${connector.connector_id}`,
       kind: "google",
       name: connector.display_name,
-      description: "Lets agents and automations use your Google account.",
+      description: connector.has_file_picker
+        ? "Agents work with the files they create and the ones you choose."
+        : "Lets agents and automations use your Google account.",
       icon: connector.icon,
       category: "productivity",
       featured: true,

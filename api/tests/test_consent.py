@@ -162,7 +162,7 @@ def test_the_real_skills_that_act_for_the_person_ask_first():
         for action in skill.manifest.actions
         if action.consent
     }
-    assert {("social_media", "publish"), ("google_mail", "send"), ("google_mail", "send_draft")} <= asking
+    assert {("social_media", "publish"), ("mail", "send"), ("mail", "send_draft")} <= asking
 
 
 # --- the gate ----------------------------------------------------------------------------------

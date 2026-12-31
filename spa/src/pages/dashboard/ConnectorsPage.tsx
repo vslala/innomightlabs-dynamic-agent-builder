@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle, RefreshCw, Unplug } from "lucide-react";
+import { CheckCircle, FolderOpen, RefreshCw, Unplug } from "lucide-react";
 
 import { Button, ErrorState, LoadingState, Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui";
 import { useCanManageSettings } from "../../hooks/useCanManageSettings";
@@ -10,6 +10,7 @@ import { ConnectorCatalog } from "./connectors/ConnectorCatalog";
 import styles from "./connectors/ConnectorCatalog.module.css";
 import { ConnectorDetailsDialog } from "./connectors/ConnectorDetailsDialog";
 import { CustomMCPDialog } from "./connectors/CustomMCPDialog";
+import { chooseDriveFiles } from "./connectors/drivePicker";
 import { connectorsTabFromSearch, returnToConnectors, type ConnectorsTab } from "./connectors/connectorUrls";
 import { platform } from "../../platform";
 import { connectionIcon } from "./connectors/connectionIcon";
@@ -55,11 +56,11 @@ export function ConnectorsPage() {
       setConnectors(googleData);
       setMCPConnections(mcpData);
       setProviders(providerData);
-      return mcpData;
+      return { connectors: googleData, connections: mcpData };
     } catch (err) {
       console.error("Error loading connectors:", err);
       setError("Failed to load connectors. Please try again.");
-      return [];
+      return { connectors: [], connections: [] };
     } finally {
       setLoading(false);
     }
@@ -73,8 +74,12 @@ export function ConnectorsPage() {
     // Runs once on mount; the OAuth return parameters are read from the URL a single time.
   }, []);
 
-  const handleOAuthReturn = async (loaded: MCPConnection[]) => {
+  const handleOAuthReturn = async (loaded: { connectors: ConnectorStatus[]; connections: MCPConnection[] }) => {
     const params = new URLSearchParams(window.location.search);
+    // A new Drive connection reaches nothing until files are chosen, so say where that happens
+    if (params.get("google_drive_oauth") === "success" && loaded.connectors.some((item) => item.has_file_picker)) {
+      setMCPNotice("Google Drive is connected. Open it and use Choose files to pick what agents can reach.");
+    }
     const outcome = params.get("mcp_oauth");
     if (!outcome) return;
     window.history.replaceState(null, "", window.location.pathname);
@@ -82,7 +87,7 @@ export function ConnectorsPage() {
       setMCPError(`Sign-in did not complete: ${params.get("reason") ?? "unknown error"}`);
       return;
     }
-    const connection = loaded.find((item) => item.mcp_id === params.get("mcp_id"));
+    const connection = loaded.connections.find((item) => item.mcp_id === params.get("mcp_id"));
     setMCPNotice(connection ? `${connection.name} is connected.` : "Sign-in complete.");
     // Hosted servers read credentials at start, so start one now with the new sign-in.
     if (connection?.transport === "stdio") {
@@ -131,6 +136,25 @@ export function ConnectorsPage() {
     } catch (err) {
       console.error("Error disconnecting connector:", err);
       setError(err instanceof Error ? err.message : `Failed to disconnect ${connector.display_name}.`);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const chooseFiles = async (item: CatalogItem) => {
+    setBusyKey(item.key);
+    setError(null);
+    setMCPNotice(null);
+    try {
+      const session = await connectorApiService.getDrivePickerSession();
+      // The open dialog would swallow every click on Google's picker
+      setDetails(null);
+      const chosen = await chooseDriveFiles(session);
+      if (chosen) setMCPNotice(`Agents can now reach ${chosen} more ${chosen === 1 ? "file" : "files"}.`);
+    } catch (err) {
+      console.error("Error choosing Drive files:", err);
+      setDetails(null);
+      setError(err instanceof Error ? err.message : "Failed to open Google's file picker.");
     } finally {
       setBusyKey(null);
     }
@@ -292,6 +316,12 @@ export function ConnectorsPage() {
           footer={
             canManage && (
               <div className={styles.actions}>
+                {detailsItem.google?.has_file_picker && platform().kind === "web" && (
+                  <Button onClick={() => void chooseFiles(detailsItem)} disabled={busyKey === detailsItem.key}>
+                    <FolderOpen className="h-4 w-4" />
+                    Choose files
+                  </Button>
+                )}
                 {detailsItem.google && (
                   <Button variant="outline" onClick={() => install(detailsItem)} disabled={busyKey === detailsItem.key}>
                     <RefreshCw className="h-4 w-4" />

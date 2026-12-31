@@ -243,12 +243,12 @@ def test_validate_skill_action_requires_enabled_automation_skill(dynamodb_table)
         automation_id="auto-1",
         node_id="action",
         type="action",
-        name="Search Mail",
+        name="List labels",
         config={
             "action_type": "skill_action",
             "skill_id": "google_mail",
-            "action": "search",
-            "arguments": {"recent_20": True},
+            "action": "list_labels",
+            "arguments": {},
         },
     )
     final = AutomationNode(automation_id="auto-1", node_id="final", type=AutomationNodeType.FINAL, name="Done")
@@ -288,12 +288,12 @@ def test_validate_skill_action_accepts_enabled_skill_with_connector(dynamodb_tab
         automation_id=automation.automation_id,
         node_id="action",
         type="action",
-        name="Search Mail",
+        name="List labels",
         config={
             "action_type": "skill_action",
             "skill_id": "google_mail",
-            "action": "search",
-            "arguments": {"recent_20": True},
+            "action": "list_labels",
+            "arguments": {},
         },
     )
     final = AutomationNode(automation_id=automation.automation_id, node_id="final", type=AutomationNodeType.FINAL, name="Done")

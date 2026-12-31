@@ -7,6 +7,15 @@ export interface ConnectorStatus {
   connected: boolean;
   connect_path: string;
   icon: string;
+  /** Sign-in reaches only the files the person picks, and this server can show Google's picker. */
+  has_file_picker?: boolean;
+}
+
+/** What Google's file picker needs (`GET /connectors/google_drive/picker`). */
+export interface DrivePickerSession {
+  access_token: string;
+  api_key: string;
+  app_id: string;
 }
 
 export interface ConnectorStartRequest {

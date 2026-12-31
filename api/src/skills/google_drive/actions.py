@@ -39,6 +39,12 @@ TEXT_LIKE_EXACT_MIME_TYPES = {
     "application/sql",
 }
 PDF_MIME_TYPE = "application/pdf"
+# The sign-in reaches only these files (drive.file), so a missing one is usually one nobody has chosen
+REACH_HINT = (
+    "Only files InnoMight created, or ones chosen with Choose files on the Connectors page, can be reached. "
+    "Choosing a folder does not include what is inside it."
+)
+NOTHING_FOUND = f"No Google Drive files found for those filters. {REACH_HINT}"
 SHORTCUT_MIME_TYPE = "application/vnd.google-apps.shortcut"
 ALLOWED_ORDER_BY = {
     "modifiedTime desc",
@@ -127,7 +133,8 @@ async def _fetch_file_metadata(client: httpx.AsyncClient, file_id: str, access_t
         headers=_headers(access_token),
     )
     if not response.is_success:
-        raise RuntimeError(f"Google Drive metadata request failed ({response.status_code}): {response.text[:400]}")
+        hint = f" {REACH_HINT}" if response.status_code == 404 else ""
+        raise RuntimeError(f"Google Drive metadata request failed ({response.status_code}).{hint} {response.text[:400]}")
     payload = response.json()
     return payload if isinstance(payload, dict) else {}
 
@@ -456,8 +463,8 @@ async def search(arguments: dict[str, Any], config: dict[str, Any], context: dic
             max_depth=max_depth,
         )
         if diagnostic_lines:
-            return "\n".join(["No Google Drive files found for those filters.", *diagnostic_lines])
-        return "No Google Drive files found for those filters."
+            return "\n".join([NOTHING_FOUND, *diagnostic_lines])
+        return NOTHING_FOUND
 
     heading = "Google Drive results:"
     if mode == "children":

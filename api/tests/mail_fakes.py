@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import imaplib
 import re
+import smtplib
 from dataclasses import dataclass, field
 from email.message import EmailMessage
 
@@ -67,7 +68,9 @@ class FakeImap:
         password: str = "good-app-password",
         list_lines: list[bytes] | None = None,
         attributes_after_literal: bool = True,
+        capabilities: str = "IMAP4REV1 UIDPLUS MOVE",
     ):
+        self.capabilities_line = capabilities
         self.folders = folders if folders is not None else {"INBOX": FakeFolder()}
         self.password = password
         self.list_lines = list_lines if list_lines is not None else GMAIL_FOLDER_LINES
@@ -89,6 +92,18 @@ class FakeImap:
         self.logged_out = True
         return "BYE", [b"bye"]
 
+    def capability(self):
+        return "OK", [self.capabilities_line.encode()]
+
+    def append(self, mailbox: str, flags: str, date_time: str, message: bytes):
+        name = mutf7.decode(re.sub(r"\\(.)", r"\1", mailbox[1:-1]))
+        self.calls.append(("append", name, flags))
+        folder = self.folders.setdefault(name, FakeFolder())
+        uid = max(folder.messages, default=0) + 1
+        folder.messages[uid] = message
+        folder.flags[uid] = flags.strip("()")
+        return "OK", [f"[APPENDUID {folder.uidvalidity} {uid}] (Success)".encode()]
+
     def list(self):
         self.calls.append(("list",))
         return "OK", list(self.list_lines)
@@ -109,6 +124,23 @@ class FakeImap:
         folder = self.folders[self.selected or ""]
         literal, self.literal = self.literal, None
         self.calls.append(("uid", command, args, literal))
+        if command == "STORE":
+            uid, operation, flag = int(args[0]), args[1], args[2].strip("()")
+            flags = set(folder.flags.get(uid, "").split())
+            folder.flags[uid] = " ".join(flags | {flag} if operation == "+FLAGS" else flags - {flag})
+            return "OK", [None]
+        if command in ("MOVE", "COPY"):
+            uid = int(args[0])
+            target = self.folders.setdefault(mutf7.decode(re.sub(r"\\(.)", r"\1", args[1][1:-1])), FakeFolder())
+            new_uid = max(target.messages, default=0) + 1
+            target.messages[new_uid] = folder.messages[uid]
+            target.flags[new_uid] = folder.flags.get(uid, "")
+            if command == "MOVE":
+                del folder.messages[uid]
+            return "OK", [None]
+        if command == "EXPUNGE":
+            del folder.messages[int(args[0])]
+            return "OK", [None]
         if command == "SEARCH":
             return "OK", [" ".join(str(uid) for uid in sorted(folder.messages)).encode()]
         assert command == "FETCH"
@@ -145,6 +177,29 @@ def gmail_inbox(*messages: bytes, seen: set[int] | None = None) -> FakeImap:
         flags={uid: "\\Seen" for uid in (seen or set())},
     )
     return FakeImap({"INBOX": inbox, "[Gmail]/Sent Mail": FakeFolder(), "[Gmail]/All Mail": FakeFolder()})
+
+
+class FakeSmtp:
+    """Stands in for `smtplib.SMTP_SSL`, keeping what it was asked to send."""
+
+    def __init__(self, *, password: str = "good-app-password", send_error: Exception | None = None):
+        self.password = password
+        self.send_error = send_error
+        self.sent: list[tuple[EmailMessage, str, list[str]]] = []
+        self.quit_called = False
+
+    def login(self, user: str, password: str):
+        if password != self.password:
+            raise smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted")
+
+    def send_message(self, message: EmailMessage, from_addr: str, to_addrs: list[str]):
+        if self.send_error:
+            raise self.send_error
+        self.sent.append((message, from_addr, to_addrs))
+        return {}
+
+    def quit(self):
+        self.quit_called = True
 
 
 def as_(email: str = TEST_USER_EMAIL, account: str | None = None) -> dict[str, str]:

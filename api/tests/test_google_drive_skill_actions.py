@@ -4,7 +4,7 @@ import asyncio
 import sys
 import types
 
-from src.skills.google_drive.actions import delete, read, search
+from src.skills.google_drive.actions import NOTHING_FOUND, delete, read, search
 from tests.mock_data import user_id_for, account_for
 
 
@@ -251,7 +251,7 @@ def test_google_drive_search_children_ignores_parent_metadata_404_after_empty_li
         )
     )
 
-    assert result == "No Google Drive files found for those filters."
+    assert result == NOTHING_FOUND
 
 
 def test_google_drive_search_children_recursive_finds_nested_files(monkeypatch):
