@@ -53,7 +53,9 @@ class DocumentRepository:
     def _sync_unsent_marker(self, document: Document) -> None:
         """The unsent marker exists exactly while the document waits to be sent."""
         queue = unsent_queue(document.owner_kind)
-        if document.unsent and document.status != DocumentStatus.DELETING:
+        # Even while deleting: if the delete half-fails, the unsent sweep is
+        # what retries it, and it finds the document through this marker.
+        if document.unsent:
             work_queue.put_marker(
                 self.table, queue, document.document_id,
                 target_pk=document.pk, target_sk=document.sk,

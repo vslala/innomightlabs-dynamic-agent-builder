@@ -185,6 +185,15 @@ def test_document_delete_removes_the_unsent_marker(dynamodb_table):
     assert repository.unsent(OwnerKind.CONVERSATION) == []
 
 
+def test_deleting_unsent_document_keeps_its_marker_for_the_sweep_to_retry(dynamodb_table):
+    repository = DocumentRepository()
+    document = _document(status=DocumentStatus.DELETING)
+    repository.save(document)
+
+    assert [d.document_id for d in repository.unsent(OwnerKind.CONVERSATION)] == [document.document_id]
+    assert repository.in_flight() == []
+
+
 def test_unsent_orphan_marker_is_cleaned_up(dynamodb_table):
     repository = DocumentRepository()
     work_queue.put_marker(

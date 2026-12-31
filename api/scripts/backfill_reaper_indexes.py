@@ -87,7 +87,7 @@ def writes_for(item: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
                 queued_at=str(item.get("created_at") or ""),
                 ttl=int(item["ttl"]) if item.get("ttl") else None,
             )))
-    if entity_type == "Document" and item.get("attached_at") == 0 and status != "deleting":
+    if entity_type == "Document" and item.get("attached_at") == 0:
         writes.append(("marker", work_queue.marker_item(
             unsent_queue(OwnerKind(item["owner_kind"])), item["document_id"],
             target_pk=item["pk"], target_sk=item["sk"],
