@@ -19,13 +19,16 @@ enum PersonRequest: Identifiable {
     case signIn(SignInForm, answer: (SignInAnswer) -> Void)
     /// The browser is the person's, to do what only they can.
     case takeOver(HandOver)
-    /// A click that would be hard to take back.
-    case approve(action: String, site: String, answer: (Bool) -> Void)
+    /// A one-time code the page is asking for.
+    case code(CodeForm, answer: (CodeAnswer) -> Void)
+    /// A click that spends money or destroys something.
+    case approve(action: String, site: String, answer: (ClickAnswer) -> Void)
 
     var id: String {
         switch self {
         case .signIn(let form, _): "sign-in \(form.host)"
-        case .takeOver(let handOver): "take-over \(handOver.screen == nil ? "window" : "inside") \(handOver.reason)"
+        case .code(let form, _): "code \(form.host)"
+        case .takeOver(let handOver): "take-over \(handOver.reason)"
         case .approve(let action, let site, _): "approve \(action) \(site)"
         }
     }
@@ -34,10 +37,11 @@ enum PersonRequest: Identifiable {
 /// The person has the browser until they give it back.
 struct HandOver {
     let reason: String
-    /// The page as they use it inside Aura, or nil when they have a window of their own.
-    var screen: BrowserScreen? = nil
-    /// Moves them to a window of their own, for a page that will not work inside Aura.
-    var openWindow: (() -> Void)? = nil
+    /// The page as they use it inside Aura.
+    let screen: BrowserScreen
+    /// Set when the browser has a window that can be brought out, for what only shows there.
+    var windowName: String? = nil
+    var showWindow: () -> Void = {}
     let resume: () -> Void
 }
 
@@ -74,7 +78,7 @@ struct VideoProducer {
                          options: ReplayOptions(narration: narration, pagesDirectory: pages, preview: preview))
         defer {
             ask(nil)
-            if let preview { try? FileManager.default.removeItem(at: preview) }
+            if let preview { LiveBrowser.forget(preview) }
         }
         var asked: String?
         var byHand = false
@@ -148,7 +152,8 @@ extension BrowserEngineInstaller {
         }
         return PlaywrightBrowserHost(
             nodeURL: nodeURL, scriptURL: script, workingDirectory: workingDirectory,
-            browserURL: choice?.executable ?? chromiumURL, personal: choice != nil
+            browserURL: choice?.executable ?? chromiumURL,
+            personalExtension: try choice.map { _ in try BrowserExtension.bundled() }
         )
     }
 }

@@ -29,8 +29,18 @@ targets:
       - path: Sources/Aura
         excludes:
           - Resources/aura-browser-host.mjs
+          - Resources/aura-extension-link.mjs
+          - Resources/aura-native-host.mjs
+          - Resources/extension
           - Resources/stage
       - path: Sources/Aura/Resources/aura-browser-host.mjs
+        buildPhase: resources
+      - path: Sources/Aura/Resources/aura-extension-link.mjs
+        buildPhase: resources
+      - path: Sources/Aura/Resources/aura-native-host.mjs
+        buildPhase: resources
+      - path: Sources/Aura/Resources/extension
+        type: folder
         buildPhase: resources
       # A folder reference, so the renderer's modules keep the paths they import each other by.
       - path: Sources/Aura/Resources/stage

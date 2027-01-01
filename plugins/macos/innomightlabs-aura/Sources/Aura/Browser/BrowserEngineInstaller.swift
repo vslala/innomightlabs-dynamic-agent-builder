@@ -79,7 +79,7 @@ final class BrowserEngineInstaller: ObservableObject {
         refreshAvailability()
     }
 
-    static var defaultDirectory: URL {
+    nonisolated static var defaultDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Aura/Engines/browser", isDirectory: true)
     }
@@ -87,7 +87,7 @@ final class BrowserEngineInstaller: ObservableObject {
     var workingDirectory: URL { engineDirectory.appendingPathComponent(bundle.revision, isDirectory: true) }
     var nodeURL: URL { workingDirectory.appendingPathComponent("node/bin/node") }
     var chromiumURL: URL { workingDirectory.appendingPathComponent(Self.chromiumPath) }
-    nonisolated private static let chromiumPath =
+    nonisolated static let chromiumPath =
         "chromium/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
     var isReady: Bool { state == .ready }
     var acceptance: BrowserEngineAcceptance? {

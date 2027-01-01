@@ -5,6 +5,7 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
+import { ExtensionTransport, registerNativeHost, startBrowser, stopBrowser } from './aura-extension-link.mjs';
 
 
 export const MAX_LINE = 2 * 1024 * 1024;
@@ -30,6 +31,11 @@ export function origin(raw) {
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) fail('invalidURL');
   return url.origin;
 }
+const absolute = path => text(path, 8192) && path.startsWith('/');
+function validExtension({ directory, script, bridgeDir, hostDirs, window }) {
+  return [directory, script, bridgeDir].every(absolute) && Array.isArray(hostDirs) && hostDirs.length <= 8 && hostDirs.every(absolute) &&
+    (window == null || ['left', 'top'].every(key => Number.isInteger(window[key]) && bounded(window[key], -20000, 20000)));
+}
 export function validateLaunch(c) {
   if (!text(c.profileDir, 8192) || !c.profileDir.startsWith('/') || !c.window ||
       !text(c.executablePath, 8192) || !c.executablePath.startsWith('/') ||
@@ -37,6 +43,7 @@ export function validateLaunch(c) {
       !Number.isInteger(c.window.height) || !bounded(c.window.height, 240, 4320) ||
       !Array.isArray(c.allowedOrigins) || !bounded(c.allowedOrigins.length, 1, 64) ||
       (c.scale != null && !bounded(c.scale, 1, 4))) fail('invalidLaunch');
+  if (c.extension != null && !validExtension(c.extension)) fail('invalidLaunch');
   const allowed = c.allowedOrigins.map(raw => {
     if (!text(raw)) fail('invalidOrigin');
     const result = origin(raw), u = new URL(raw);
@@ -207,7 +214,7 @@ export function inspectPage(inputIdentity, limit) {
     headings: [...document.querySelectorAll('h1,h2,h3')].filter(visible).map(h => clean(h.innerText).slice(0, 100)).filter(Boolean).slice(0, 20),
     text: clean((document.querySelector('main') ?? document.body)?.innerText).slice(0, 1500),
     elements,
-    signInForm: [...document.querySelectorAll('input[type=password]')].some(visible),
+    signInForm: [...document.querySelectorAll('input[type=password]:not([aria-hidden=true])')].some(visible),
     scrollY: Math.round(scrollY),
     maxScrollY: Math.max(0, document.documentElement.scrollHeight - innerHeight),
   };
@@ -249,8 +256,8 @@ export function latestEvery(ms, deliver) {
   return push;
 }
 
-// The small picture of the page for the person to watch.
-const PREVIEW = { format: 'jpeg', quality: 60, maxWidth: 960, maxHeight: 540 };
+// The picture of the page for the person to watch.
+const PREVIEW = { format: 'jpeg', quality: 70, maxWidth: 1440, maxHeight: 810 };
 // The keys a person can send to a page besides what they type.
 const STEER_KEY = /^(?:(?:Meta|Control|Alt|Shift)\+)*(?:Enter|Escape|Tab|Backspace|Delete|Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown|a|z)$/;
 
@@ -265,21 +272,6 @@ export async function whenSettled(read, attempts = 100) {
       await delay(100);
     }
   }
-}
-
-// Where the person was: the address of the tab in front, or else of the last one a site is on.
-async function tabInFront(tabs) {
-  let found = null;
-  for (const tab of tabs) {
-    const url = tab.url();
-    if (!secureForSignIn(url) || isPage(url)) continue;
-    found = url;
-    // A tab not yet loaded does not answer.
-    const shown = await Promise.race([tab.evaluate(() => document.visibilityState === 'visible').catch(() => false),
-      delay(500).then(() => false)]);
-    if (shown) break;
-  }
-  return found;
 }
 
 // Where a username goes, most specific first. A plain text box only counts if nothing else does.
@@ -299,7 +291,8 @@ export function describeSignInFields(anchor) {
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden';
   };
   const clean = s => (s ?? '').replace(/\s+/g, ' ').trim();
-  const fields = [...scope.querySelectorAll('input')].filter(el => visible(el) && !el.disabled && !el.readOnly &&
+  // Some forms carry a hidden password field of their own, for the browser to fill.
+  const fields = [...scope.querySelectorAll('input:not([aria-hidden=true])')].filter(el => visible(el) && !el.disabled && !el.readOnly &&
     ['text', 'email', 'tel', 'number', 'password'].includes((el.getAttribute('type') || 'text').toLowerCase())).slice(0, 6);
   return fields.map((el, index) => {
     el.setAttribute('data-aura-field', String(index));
@@ -312,6 +305,14 @@ export function describeSignInFields(anchor) {
         : type === 'email' || /user|e-?mail|log.?in|phone/i.test(hint) ? 'username' : 'text';
     return { index, kind, label };
   });
+}
+
+// Whether a field is asking for a one-time code. "Postal code", "promo code" and their like are not.
+export function isCodeField(info) {
+  const words = [info.name, info.id, info.label, info.placeholder, info.autocomplete].filter(Boolean).join(' ');
+  if (/one-time-code/i.test(info.autocomplete ?? '')) return true;
+  if (/postal|post.?code|zip|promo|coupon|discount|voucher|gift|referral|invite|country|area.?code|dial|sort.?code/i.test(words)) return false;
+  return /\botp\b|one.?time|2fa|mfa|totp|(verification|security|authenticator|authentication|confirmation|sms|login|sign.?in|device).{0,16}(code|pin)|(code|pin).{0,16}(sent|texted|emailed)|(\d|six|four)[- ]?digit.{0,12}(code|pin)/i.test(words);
 }
 
 // Passwords are typed only over https, or to this machine, which nothing else can listen in on.
@@ -354,13 +355,16 @@ export class BrowserHost {
     this.pointer = { x: 0, y: 0 }; this.chromePid = null; this.scale = null; this.window = null; this.screencast = null;
     this.opener = null; this.refusedAt = null;
     this.preview = null; this.onFrame = null; this.watching = null; this.filming = false;
-    this.steering = false; this.viewport = null;
+    this.steering = false; this.viewport = null; this.browserProcess = null; this.personal = false;
+    this.choosing = null; this.chooser = null;
     this.showPreview = latestEvery(150, data => {
       try {
         writeFileSync(`${this.preview}.tmp`, data);
         renameSync(`${this.preview}.tmp`, this.preview);
       } catch { /* Nobody to show it to. */ }
+      void this.describePreview().catch(() => {});
     });
+    this.described = '';
     this.showFrame = latestEvery(40, ({ data, url }) => this.emit({ event: 'frame', data: data.toString('base64'), url }));
   }
   async guard({ allowBlank = false, allowNavigation = false } = {}) {
@@ -383,11 +387,19 @@ export class BrowserHost {
   // closes. One at a time: a second one is closed.
   async adopt(popup) {
     if (popup === this.page) return;
+    // With no request routing to stop it first, a window on its way somewhere refused is closed here.
+    if (this.personal && !['', 'about:blank'].includes(popup.url()) && !navigationAllowed(popup.url(), this.allowed)) {
+      this.emit({ event: 'navigationRefused', url: this.safeURL(popup.url()) });
+      await popup.close();
+      return;
+    }
     const refused = this.refusedAt && Date.now() - this.refusedAt < 5000;
     this.refusedAt = null;
     if (this.opener || refused) { await popup.close(); return; }
     this.opener = this.page;
     this.page = popup;
+    this.watchChoosers(popup);
+    this.emit({ event: 'popup' });
     popup.on('close', () => {
       if (this.page !== popup) return;
       this.page = this.opener;
@@ -397,6 +409,26 @@ export class BrowserHost {
     // It may close before the guard is in place; the route rules have applied from its first request.
     await this.guardDocuments(popup).catch(error => { if (!popup.isClosed()) throw error; });
     if (this.steering && !popup.isClosed()) await this.follow().catch(() => {});
+  }
+  // A file picker would open in the browser's own window. It never does: the person is asked in Aura,
+  // and while the agent has the page nothing is chosen.
+  watchChoosers(page) {
+    page.on('filechooser', chooser => {
+      if (!this.steering) return;
+      this.chooser = chooser;
+      this.emit({ event: 'files', multiple: chooser.isMultiple() });
+    });
+  }
+  // A drop-down list also opens in the browser's window, so Aura shows its choices instead.
+  async listAt(x, y) {
+    try {
+      const handle = await this.page.evaluateHandle(([x, y]) => document.elementFromPoint(x, y)?.closest('select:not([multiple]):not(:disabled)') ?? null, [x, y]);
+      const element = handle.asElement();
+      if (!element) return null;
+      const list = await element.evaluate(select => ({ selected: select.selectedIndex,
+        options: [...select.options].slice(0, 500).map(option => option.label.slice(0, 200)) }));
+      return { element, ...list };
+    } catch { return null; /* The page is on its way somewhere. */ }
   }
   // A window that was only going somewhere refused is closed, not left blank. Its first request can
   // come before it is a page, which `adopt` then hears of.
@@ -415,29 +447,15 @@ export class BrowserHost {
     const engineRequire = createRequire(resolve(process.cwd(), 'package.json'));
     const { chromium } = engineRequire('playwright-core');
     await quietPreferences(c.profileDir);
-    // With a scale the browser is filmed: hidden, and drawing that many pixels per point whatever
-    // the screen is. Both the flag and the context need it for the screencast to be that size.
+    // With a scale the browser draws that many pixels per point, whatever the screen is.
     this.scale = c.scale ?? null; this.window = c.window; this.pagesDir = c.pagesDir ?? null;
-    const hidden = this.scale !== null;
-    // The person's own browser, with a profile they signed into by hand: cookies are under the
-    // real keychain, which the automation library otherwise swaps for a mock one.
-    const personal = c.personal === true;
-    this.personal = personal; this.keep = Array.isArray(c.keep) ? c.keep : []; this.startURL = c.startURL;
+    // The person's own browser with Aura's profile, driven through the extension.
+    this.personal = !!c.extension; this.keep = Array.isArray(c.keep) ? c.keep : []; this.startURL = c.startURL;
     // A take that records sound lets the browser play it, without waiting for a click; Aura takes
     // the browser's audio itself, so it never reaches the speakers.
     const sound = c.sound === true;
-    this.context = await chromium.launchPersistentContext(c.profileDir, {
-      executablePath: c.executablePath, headless: hidden, serviceWorkers: 'block',
-      viewport: { width: c.window.width, height: c.window.height },
-      ...(hidden ? { deviceScaleFactor: this.scale } : {}),
-      // A dedicated profile can retain an unclean-exit marker after cancellation or a crash, and
-      // Chrome's restore bubble would cover the page.
-      args: ['--hide-crash-restore-bubble', ...(hidden ? [`--force-device-scale-factor=${this.scale}`] : []),
-        ...(sound ? ['--autoplay-policy=no-user-gesture-required'] : []),
-        ...(personal ? ['--no-first-run', '--no-default-browser-check'] : [])],
-      ignoreDefaultArgs: ['--enable-automation', ...(sound ? ['--mute-audio'] : []),
-        ...(personal ? ['--use-mock-keychain', '--password-store=basic'] : [])], timeout: 30000,
-    });
+    if (this.personal) await this.openPersonal(c, chromium, sound);
+    else await this.openTestBrowser(c, chromium, sound);
     // A silent, always-running output, so there is an audio stream to capture before the page makes
     // its first sound.
     if (sound) await this.context.addInitScript(() => {
@@ -451,33 +469,14 @@ export class BrowserHost {
     });
     this.context.setDefaultTimeout(10000);
     this.context.setDefaultNavigationTimeout(20000);
-    let restored = null;
-    if (personal) {
-      // The person's browser brings back the tabs it had, which is also what keeps short-lived
-      // sign-ins. Work starts on a blank page of its own, and they are closed before any rules apply.
-      restored = await tabInFront(this.context.pages());
-      this.page = await this.context.newPage();
-      for (const tab of this.context.pages()) if (tab !== this.page) await tab.close();
-    } else this.page = this.context.pages()[0] ?? await this.context.newPage();
-    if (hidden) {
-      // Sites may turn away a browser that says it is headless.
-      const agent = await this.page.evaluate(() => navigator.userAgent);
-      const identity = await this.context.newCDPSession(this.page);
-      await identity.send('Network.setUserAgentOverride', { userAgent: agent.replace('HeadlessChrome', 'Chrome') });
-      // A real browser's hidden window makes room for its own toolbar, so the page area is set
-      // exactly, or a take comes out short of its 4K frame.
-      if (personal) {
-        const { windowId } = await identity.send('Browser.getWindowForTarget');
-        await identity.send('Browser.setContentsSize', { windowId, width: c.window.width, height: c.window.height })
-          .catch(() => { /* A browser too old for it films what its window holds. */ });
-      }
-    }
-    // Before a popup's first response Playwright may have no Frame at all. Unknown documents are
-    // treated as top-level ones, never subframes.
-    await this.context.route('**/*', async route => {
+    // Request routing and the document guard cannot share the extension's one debugging session, and
+    // the person's browser has no pages of Aura's to serve: there the guard alone holds the rules.
+    if (!this.personal) await this.context.route('**/*', async route => {
       const request = route.request();
       if (request.isNavigationRequest()) {
         let frame;
+        // Before a popup's first response Playwright may have no Frame at all. Unknown documents are
+        // treated as top-level ones, never subframes.
         try { frame = request.frame(); } catch { /* Initial popup request has no Frame yet. */ }
         const main = !frame || frame.parentFrame() === null;
         // Sign-in windows are pages too, held to the same rules about where they may go.
@@ -492,6 +491,7 @@ export class BrowserHost {
       else await route.continue();
     });
     await this.guardDocuments(this.page);
+    this.watchChoosers(this.page);
     this.context.on('page', popup => { void this.adopt(popup).catch(() => popup.close().catch(() => {})); });
     for (const extra of this.context.pages()) if (extra !== this.page) await extra.close();
     this.page.on('framenavigated', frame => {
@@ -513,8 +513,7 @@ export class BrowserHost {
     });
     this.page.on('close', () => this.emit({ event: 'closed', reason: 'pageClosed' }));
     this.context.on('close', () => this.emit({ event: 'closed', reason: 'browserClosed' }));
-    const children = processTree();
-    const chrome = children.find(p => p.ppid === process.pid && p.name === c.executablePath);
+    const chrome = this.browserProcess ?? processTree().find(p => p.ppid === process.pid && p.name === c.executablePath);
     if (!chrome) fail('chromePIDUnavailable');
     this.chromePid = chrome.pid;
     // Playwright starts persistent contexts at about:blank. ReplayEngine owns all site navigation.
@@ -524,7 +523,59 @@ export class BrowserHost {
     if (this.preview) {
       await this.watch(PREVIEW, data => this.writePreview(data));
     }
-    return { chromePid: this.chromePid, ...(restored ? { restored } : {}) };
+    return { chromePid: this.chromePid };
+  }
+  // The test browser: Playwright starts it, hidden when it is filmed or explored.
+  async openTestBrowser(c, chromium, sound) {
+    const hidden = this.scale !== null;
+    this.context = await chromium.launchPersistentContext(c.profileDir, {
+      executablePath: c.executablePath, headless: hidden, serviceWorkers: 'block',
+      viewport: { width: c.window.width, height: c.window.height },
+      ...(hidden ? { deviceScaleFactor: this.scale } : {}),
+      // A dedicated profile can retain an unclean-exit marker after cancellation or a crash, and
+      // Chrome's restore bubble would cover the page.
+      args: ['--hide-crash-restore-bubble', ...(hidden ? [`--force-device-scale-factor=${this.scale}`] : []),
+        ...(sound ? ['--autoplay-policy=no-user-gesture-required'] : [])],
+      ignoreDefaultArgs: ['--enable-automation', ...(sound ? ['--mute-audio'] : [])], timeout: 30000,
+    });
+    this.page = this.context.pages()[0] ?? await this.context.newPage();
+    if (hidden) {
+      // Sites may turn away a browser that says it is headless.
+      const agent = await this.page.evaluate(() => navigator.userAgent);
+      const identity = await this.context.newCDPSession(this.page);
+      await identity.send('Network.setUserAgentOverride', { userAgent: agent.replace('HeadlessChrome', 'Chrome') });
+    }
+  }
+  // The person's browser, started as it normally is, with Aura's extension to reach it by. Its window
+  // stays behind Aura; the page is sized apart from it, so takes come out at their full size.
+  async openPersonal(c, chromium, sound) {
+    const { directory, script, bridgeDir, hostDirs, window } = c.extension;
+    await registerNativeHost({ bridgeDir, script, hostDirs: [join(c.profileDir, 'NativeMessagingHosts'), ...hostDirs] });
+    let started;
+    try {
+      started = await startBrowser({ executable: c.executablePath, args: [
+        `--user-data-dir=${c.profileDir}`, `--load-extension=${directory}`, '--no-first-run', '--no-default-browser-check',
+        '--hide-crash-restore-bubble',
+        // Behind another window it must go on drawing.
+        '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
+        ...(this.scale > 1 ? [`--force-device-scale-factor=${this.scale}`] : []),
+        ...(sound ? ['--autoplay-policy=no-user-gesture-required'] : []),
+      ] });
+    } catch (error) { fail(['browserExited', 'extensionNotLoaded'].includes(error.message) ? error.message : 'browserFailure'); }
+    this.browserProcess = started.child;
+    const transport = new ExtensionTransport(started.socket);
+    const room = await transport.open({ left: window?.left ?? 40, top: window?.top ?? 40, page: c.window });
+    // A take of a page the screen cannot hold would come out cut off.
+    if (this.scale > 1 && (room.width < c.window.width || room.height < c.window.height)) fail('screenTooSmall');
+    const browser = await chromium.connectOverCDP(transport);
+    this.context = browser.contexts()[0];
+    this.page = this.context.pages()[0];
+    const view = await this.context.newCDPSession(this.page);
+    await view.send('Emulation.setDeviceMetricsOverride',
+      { width: c.window.width, height: c.window.height, deviceScaleFactor: this.scale ?? 1, mobile: false });
+    // A site's service worker would answer its pages without the document guard seeing them.
+    await view.send('Network.enable');
+    await view.send('Network.setBypassServiceWorker', { bypass: true });
   }
   // The whole address, query included, for Aura to reopen. Events and the agent's view of a page
   // leave the query out, since it can carry codes and tokens.
@@ -584,7 +635,7 @@ export class BrowserHost {
     catch { return 'about:blank'; }
   }
   async loginFields() {
-    const password = this.page.locator('input[type=password]').filter({ visible: true });
+    const password = this.page.locator('input[type=password]:not([aria-hidden=true])').filter({ visible: true });
     for (const selector of USERNAME_FIELDS) {
       const username = this.page.locator(selector).filter({ visible: true });
       if (await username.count() === 1) return { username, password };
@@ -611,12 +662,56 @@ export class BrowserHost {
     const anchor = await password.count() === 1 ? password : username;
     return anchor ? anchor.evaluate(describeSignInFields) : [];
   }
+  // The field a one-time code goes in: one that says so, or the first of a row of one-character boxes.
+  async codeField() {
+    const fields = this.page.locator('input:not([type=hidden]):not([type=password]):not([type=checkbox]):not([type=radio]):not([aria-hidden=true])')
+      .filter({ visible: true });
+    const count = Math.min(await fields.count(), 24);
+    const boxes = [];
+    for (let i = 0; i < count; i++) {
+      const field = fields.nth(i);
+      const info = await field.evaluate(inputIdentity);
+      if (isCodeField(info)) return { field, label: info.accessibleName || info.placeholder || 'Code' };
+      if (await field.evaluate(el => el.maxLength === 1)) boxes.push(field);
+    }
+    return boxes.length >= 4 && boxes.length <= 10 ? { field: boxes[0], label: 'Code' } : null;
+  }
+  // Only a secure page of a real site is asked for, as with a password.
+  async codeForm() {
+    await this.guard();
+    if (!secureForSignIn(this.page.url()) || isPage(this.page.url())) return {};
+    const found = await whenSettled(() => this.codeField());
+    return found ? { host: new URL(this.page.url()).host, label: found.label.slice(0, 80) } : {};
+  }
+  async enterCode({ code, host }) {
+    await this.guard();
+    if (!text(code, 32) || !/^[A-Za-z0-9 -]+$/.test(code) || !text(host, 512)) fail('invalidCode');
+    const stillThere = () => {
+      if (!secureForSignIn(this.page.url()) || isPage(this.page.url()) || new URL(this.page.url()).host !== host) fail('signInHostChanged');
+    };
+    stillThere();
+    const found = await this.codeField();
+    if (!found) fail('codeFieldNotFound');
+    await found.field.fill('');
+    await found.field.click();
+    stillThere();
+    // Typed, not filled: a row of boxes moves along as each is typed into.
+    await this.page.keyboard.type(code.replaceAll(/[ -]/g, ''), { delay: 40 });
+    await delay(700);
+    // Many pages send a complete code by themselves.
+    const url = this.page.url();
+    if (this.page.url() === url && await found.field.isVisible().catch(() => false)) {
+      stillThere();
+      await this.submitSignIn(found.field);
+    }
+    return {};
+  }
   // The form's own button, as a person would press; Enter when it is not clear which that is.
   async submitSignIn(password) {
     let button = password.locator('xpath=ancestor::form[1]')
       .locator('button[type=submit], input[type=submit], button:not([type])').filter({ visible: true });
     if (await button.count() !== 1) {
-      button = this.page.getByRole('button', { name: /^\s*(sign ?in|log ?in|continue|next|submit)\s*$/i }).filter({ visible: true });
+      button = this.page.getByRole('button', { name: /^\s*(sign ?in|log ?in|continue|next|submit|verify|confirm)\s*$/i }).filter({ visible: true });
     }
     if (await button.count() === 1 && await button.isEnabled()) {
       await button.click({ timeout: 5000 }).catch(() => password.press('Enter'));
@@ -654,18 +749,19 @@ export class BrowserHost {
     return {};
   }
   // The profile is the person's and shared, so only the site being worked on is signed out, and
-  // never one Aura could not sign back into.
+  // never one Aura could not sign back into. Cookies are removed one by one, leaving the rest as they are.
   async clearSite() {
     const at = secureForSignIn(this.page.url()) && !isPage(this.page.url()) ? this.page.url() : this.startURL;
     const { hostname, origin: site } = new URL(at);
     const related = domain => hostname === domain || hostname.endsWith(`.${domain}`) || domain.endsWith(`.${hostname}`);
     const kept = domain => this.keep.some(k => domain === k || domain.endsWith(`.${k}`));
-    for (const cookie of await this.context.cookies()) {
-      const domain = cookie.domain.replace(/^\./, '');
-      if (related(domain) && !kept(domain)) await this.context.clearCookies({ domain: cookie.domain });
-    }
-    if (kept(hostname)) return {};
     const session = await this.context.newCDPSession(this.page);
+    const { cookies } = await session.send('Network.getAllCookies');
+    for (const { name, domain: held, path, partitionKey } of cookies) {
+      const domain = held.replace(/^\./, '');
+      if (related(domain) && !kept(domain)) await session.send('Network.deleteCookies', { name, domain: held, path, partitionKey });
+    }
+    if (kept(hostname)) return session.detach().then(() => ({}));
     await session.send('Storage.clearDataForOrigin', { origin: site,
       storageTypes: 'local_storage,indexeddb,service_workers,cache_storage' });
     await session.detach();
@@ -899,6 +995,15 @@ export class BrowserHost {
     await old.detach().catch(() => {});
     await this.watch(this.watching, this.onFrame);
   }
+  // The tab's title and address, for the frame Aura draws around the picture.
+  async describePreview() {
+    if (!this.page) return;
+    const description = JSON.stringify({ title: (await this.page.title()).slice(0, 200), url: this.safeURL(this.page.url()) });
+    if (description === this.described) return;
+    this.described = description;
+    writeFileSync(`${this.preview}.json.tmp`, description);
+    renameSync(`${this.preview}.json.tmp`, `${this.preview}.json`);
+  }
   writePreview(data) {
     if (this.preview) this.showPreview(data);
   }
@@ -908,6 +1013,7 @@ export class BrowserHost {
     if (!this.page || this.page.isClosed()) fail('notRunning');
     if (this.filming) fail('busy');
     this.steering = on === true;
+    this.choosing = null; this.chooser = null;
     this.showFrame.cancel(); this.showPreview.cancel();
     if (this.steering) {
       await this.watch({ format: 'jpeg', quality: 80, maxWidth: this.window.width, maxHeight: this.window.height },
@@ -927,7 +1033,16 @@ export class BrowserHost {
     switch (i?.kind) {
       case 'move': case 'down': case 'up': case 'wheel': {
         if (!this.viewport || !bounded(i.x, 0, 1) || !bounded(i.y, 0, 1)) return;
-        await mouse.move(i.x * this.viewport.width, i.y * this.viewport.height);
+        const at = [i.x * this.viewport.width, i.y * this.viewport.height];
+        if (i.kind === 'down' && i.button !== 'right') {
+          const list = await this.listAt(...at);
+          if (list) {
+            this.choosing = list.element;
+            this.emit({ event: 'choose', options: list.options, selected: list.selected, x: i.x, y: i.y });
+            return;
+          }
+        }
+        await mouse.move(...at);
         const press = { button: i.button === 'right' ? 'right' : 'left', clickCount: bounded(i.clicks, 1, 3) ? i.clicks : 1 };
         if (i.kind === 'down') await mouse.down(press);
         else if (i.kind === 'up') await mouse.up(press);
@@ -943,7 +1058,18 @@ export class BrowserHost {
         if (currentIndex > 0 && entries[currentIndex - 1].url !== 'about:blank') await this.page.goBack({ waitUntil: 'commit' });
         return;
       }
+      case 'forward': await this.page.goForward({ waitUntil: 'commit' }); return;
       case 'reload': await this.page.reload({ waitUntil: 'commit' }); return;
+      case 'choose': {
+        const list = this.choosing; this.choosing = null;
+        if (list && Number.isInteger(i.index) && bounded(i.index, 0, 499)) await list.selectOption({ index: i.index });
+        return;
+      }
+      case 'files': {
+        const chooser = this.chooser; this.chooser = null;
+        if (chooser && Array.isArray(i.paths) && i.paths.length <= 20 && i.paths.every(absolute)) await chooser.setFiles(i.paths);
+        return;
+      }
     }
   }
   async inspect() {
@@ -988,6 +1114,8 @@ export class BrowserHost {
       case 'drawing': return this.drawing();
       case 'signInForm': return this.signInForm();
       case 'signIn': return this.signIn(c);
+      case 'codeForm': return this.codeForm();
+      case 'enterCode': return this.enterCode(c);
       case 'clearSession': return this.clearSession();
       case 'steer': return this.steer(c);
       case 'inspect': return this.inspect();
@@ -1000,7 +1128,10 @@ export class BrowserHost {
   async close() {
     const context = this.context; this.context = null; this.page = null; this.opener = null; this.screencast = null;
     this.filming = false; this.steering = false; this.onFrame = null; this.showPreview.cancel(); this.showFrame.cancel();
-    if (context) await context.close();
+    const child = this.browserProcess; this.browserProcess = null;
+    if (!child) return context?.close();
+    await context?.browser()?.close().catch(() => {});
+    await stopBrowser(child);
 
   }
 }
@@ -1028,7 +1159,8 @@ export function runStdio() {
   const shutdown = () => {
     if (stopping) return; stopping = true;
     // A wedged Playwright close must not leave the dedicated Chrome profile/process alive.
-    const timer = setTimeout(() => { killChildren(); process.exit(0); }, 1000);
+    // The person's browser is given time to write what they signed into.
+    const timer = setTimeout(() => { killChildren(); process.exit(0); }, host.browserProcess ? 5000 : 1000);
     void host.close().catch(() => {}).finally(() => { clearTimeout(timer); killChildren(); process.exit(0); });
   };
   process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown); process.on('disconnect', shutdown);

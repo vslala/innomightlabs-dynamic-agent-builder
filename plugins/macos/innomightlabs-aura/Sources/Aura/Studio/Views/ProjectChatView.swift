@@ -55,6 +55,7 @@ struct ProjectChatView: View {
                         }
                         .id(item.id)
                     }
+                    if session.browserIsOpen { BrowserChatCard(session: session, live: session.live) }
                     if session.isWorking {
                         HStack(spacing: AuraTheme.Space.sm) {
                             ProgressView().controlSize(.small)
@@ -258,6 +259,35 @@ private struct FileChip: View {
     }
 }
 
+/// The agent's browser in the conversation: a small picture of it, and the way to it.
+private struct BrowserChatCard: View {
+    @ObservedObject var session: ProjectSession
+    @ObservedObject var live: LiveBrowser
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AuraTheme.Space.sm) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Browser").font(.system(size: 13, weight: .semibold))
+                    Text(live.page?.url.host() ?? "Open").font(.system(size: 11)).foregroundStyle(AuraTheme.textSecondary)
+                }
+            } icon: {
+                Image(systemName: "globe")
+            }
+            if let picture = live.picture {
+                Image(nsImage: picture).resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: AuraTheme.Radius.md))
+            }
+            if !session.isBrowsing {
+                Button { session.showsBrowser = true } label: { Text("Open Browser").frame(maxWidth: .infinity) }
+            }
+        }
+        .padding(AuraTheme.Space.md)
+        .frame(maxWidth: 280, alignment: .leading)
+        .background(AuraTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: AuraTheme.Radius.md))
+    }
+}
+
 private struct ChatRow: View {
     let item: ChatItem
 
@@ -287,6 +317,18 @@ private struct ChatRow: View {
             Label(text, systemImage: "exclamationmark.circle")
                 .font(.system(size: 12))
                 .foregroundStyle(.orange)
+        case .signedIn(let host):
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Signed in to \(host)").font(.system(size: 13, weight: .semibold))
+                    Text("With the sign-in in your Keychain. The agent never saw it.")
+                        .font(.system(size: 11)).foregroundStyle(AuraTheme.textSecondary)
+                }
+            } icon: {
+                Image(systemName: "checkmark.shield.fill").foregroundStyle(.green)
+            }
+            .padding(AuraTheme.Space.md)
+            .background(AuraTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: AuraTheme.Radius.md))
         }
     }
 }

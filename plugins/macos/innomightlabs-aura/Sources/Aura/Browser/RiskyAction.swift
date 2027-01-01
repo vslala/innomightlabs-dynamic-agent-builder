@@ -1,12 +1,11 @@
 import Foundation
 
-/// Clicks that do something hard to take back on a site the person may be signed into. Aura asks
+/// Clicks that spend money or destroy something on a site the person may be signed into. Aura asks
 /// before one. It goes by what the button says, so it is a safeguard and not a guarantee.
 enum RiskyAction {
     /// What a button says first.
     private static let verbs: Set<String> = [
-        "send", "delete", "remove", "erase", "discard", "pay", "buy", "purchase", "checkout", "transfer", "publish",
-        "post", "unsubscribe", "deactivate", "revoke",
+        "delete", "remove", "erase", "discard", "pay", "buy", "purchase", "checkout", "transfer",
     ]
     private static let phrases = ["place order", "submit order", "confirm order", "confirm payment", "complete purchase", "empty trash"]
 
@@ -30,4 +29,28 @@ enum RiskyAction {
             return target.candidates.lazy.compactMap { label(of: $0) }.first
         }
     }
+}
+
+/// What the person answered when asked about a click.
+enum ClickAnswer: Sendable {
+    case once, always, refused
+}
+
+/// The clicks the person said to stop asking about, by site and by what the button says.
+struct AllowedClicks {
+    static let preference = "Aura.allowedClicks"
+    var defaults: UserDefaults = .standard
+
+    private var entries: [String] { defaults.stringArray(forKey: Self.preference) ?? [] }
+    private func entry(_ label: String, _ site: String) -> String { "\(site) \(label.lowercased())" }
+
+    var isEmpty: Bool { entries.isEmpty }
+    func contains(_ label: String, on site: String) -> Bool { entries.contains(entry(label, site)) }
+
+    func allow(_ label: String, on site: String) {
+        guard !contains(label, on: site) else { return }
+        defaults.set(entries + [entry(label, site)], forKey: Self.preference)
+    }
+
+    func forget() { defaults.removeObject(forKey: Self.preference) }
 }

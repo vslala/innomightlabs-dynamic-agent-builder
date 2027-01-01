@@ -49,8 +49,6 @@ struct BrowserLaunch: Codable, Equatable, Sendable {
 
 struct BrowserSession: Codable, Equatable, Sendable {
     let chromeProcessID: Int32
-    /// Where the person's browser was last, when its own tabs came back.
-    var restored: URL? = nil
 }
 
 struct ActionPacing: Codable, Equatable, Sendable {
@@ -82,6 +80,36 @@ enum BrowserEvent: Equatable, Sendable {
     case closed(reason: String)
 }
 
+/// The files by which Aura's extension in the person's browser reaches the browser host.
+struct BrowserExtension: Encodable, Equatable, Sendable {
+    /// Where its window goes, from the top left of the main screen.
+    struct Place: Encodable, Equatable, Sendable {
+        var left: Int
+        var top: Int
+    }
+
+    var directory: String
+    var script: String
+    var bridgeDir: String
+    /// Folders the browser reads native messaging manifests from, besides its profile.
+    var hostDirs: [String]
+    var window: Place? = nil
+
+    static func bundled(in bundle: Bundle = .main) throws -> BrowserExtension {
+        guard let source = bundle.url(forResource: "extension", withExtension: nil),
+              let script = bundle.url(forResource: "aura-native-host", withExtension: "mjs") else {
+            throw BrowserHostError.unavailable
+        }
+        try AuraExtension.publish(from: source)
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return BrowserExtension(
+            directory: AuraExtension.folder.path, script: script.path,
+            bridgeDir: support.appendingPathComponent("Aura/Bridge").path,
+            // Brave reads Google Chrome's folder rather than one of its own.
+            hostDirs: [support.appendingPathComponent("Google/Chrome/NativeMessagingHosts").path])
+    }
+}
+
 enum BrowserHostError: Error, LocalizedError, Equatable {
     case unavailable, notRunning, busy, timedOut, terminated, invalidResponse
     case refused(String)
@@ -94,6 +122,13 @@ enum BrowserHostError: Error, LocalizedError, Equatable {
         case .timedOut: "The browser command timed out; the browser was closed."
         case .terminated: "The browser host stopped."
         case .invalidResponse: "The browser host returned an invalid response."
+        case .refused("extensionNotLoaded"):
+            "Aura's extension did not load in the browser. Add it in Settings, under Browser, or quit any window of "
+                + "Aura's browser profile and try again."
+        case .refused("browserExited"):
+            "The browser closed as it started, which happens when Aura's profile is already open. Close it and try again."
+        case .refused("screenTooSmall"):
+            "This screen is too small to film the page whole. Use a larger display, or a lower resolution setting for it."
         case .refused(let code): "The browser refused the command (\(code))."
         }
     }
@@ -108,6 +143,29 @@ protocol BrowserExploring: BrowserDriving, BrowserSteering {
     /// agent never sees and without which many addresses are broken.
     func address() async throws -> URL
     func screenshot() async throws -> Data
+    /// Where the page is asking for a one-time code, or nil when it is not.
+    func codeForm() async throws -> CodeForm?
+    /// Types the code there, refusing if the page has moved off `host`.
+    func enterCode(_ code: String, host: String) async throws
+}
+
+extension BrowserExploring {
+    func codeForm() async throws -> CodeForm? { nil }
+    func enterCode(_ code: String, host: String) async throws {}
+}
+
+/// A page asking for a code sent by text or email, or made by an authenticator.
+struct CodeForm: Equatable, Sendable {
+    var host: String
+    var label: String
+}
+
+/// What the person did with a request for a code.
+enum CodeAnswer: Sendable {
+    case entered(String)
+    /// They would rather type it on the page themselves.
+    case byHand
+    case cancelled
 }
 
 struct PageDrawing: Codable, Equatable, Sendable {

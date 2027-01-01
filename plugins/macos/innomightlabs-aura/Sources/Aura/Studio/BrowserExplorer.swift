@@ -1,39 +1,29 @@
-import Foundation
+import AppKit
 
-/// Whether the person wants to see the browser the agent explores with. Off unless they ask: a
-/// window taking the screen stops them doing anything else, and Aura shows a live view instead.
-enum BrowserWindow {
-    static let preference = "Aura.showsBrowserWindow"
-}
-
-/// The browser the agent explores a site with: hidden unless the person asked to see it, and kept
-/// apart from the recorder's, which opens its own on the same profile once this one is closed.
+/// The browser the agent explores a site with, kept apart from the recorder's, which opens its own
+/// on the same profile once this one is closed.
 ///
-/// When the person has to do something themselves, they use its page inside Aura. Where a site will
-/// not accept a driven browser, it steps aside for a window of their own browser with nothing driving
-/// it, and takes the profile back afterwards. Either way the agent cannot look or act meanwhile.
+/// When the person has to do something themselves, or chooses to, they use its page inside Aura,
+/// and the agent can neither look nor act meanwhile.
 @MainActor
 final class BrowserExplorer {
     private let makeBrowser: () throws -> any BrowserExploring
     private let profileURL: () -> URL
-    /// The browser to open for the person to use, or nil when there is only the test browser.
+    /// The person's own browser, or nil when there is only the test browser.
     private let personalBrowser: () -> WebBrowser?
-    private let makePlainWindow: (WebBrowser) -> any PlainWindow
     private let leases: ProfileLeases
     private var lease: (profile: URL, id: UUID)?
-    private var plainWindow: (any PlainWindow)?
     private var screen: BrowserScreen?
+    private var process: Int32?
     /// Commands under way: the browser is not given up to someone else while there are any.
     private var working = 0
     /// What the page showed when last looked at, to know a button by its name.
     private var seen: [PageInspection.Element] = []
     private let pages: URL
     private let preview: URL?
-    private let showsWindow: () -> Bool
     private var browser: (any BrowserExploring)?
-    private var isVisible = false
     /// The person has the browser.
-    private var isHandedOver = false
+    private(set) var isHandedOver = false
     private var lastURL: URL?
     private var signInPage: URL?
     /// Called with each site visited.
@@ -45,76 +35,49 @@ final class BrowserExplorer {
     private static let settle: Duration = .milliseconds(1_200)
 
     init(profile: @autoclosure @escaping () -> URL, pages: URL, preview: URL? = nil,
-         showsWindow: @escaping () -> Bool = { UserDefaults.standard.bool(forKey: BrowserWindow.preference) },
          personalBrowser: @escaping () -> WebBrowser? = { nil },
-         makePlainWindow: @escaping (WebBrowser) -> any PlainWindow = { PlainBrowserWindow(browser: $0) },
          leases: ProfileLeases = .shared,
          makeBrowser: @escaping () throws -> any BrowserExploring) {
         profileURL = profile
         self.personalBrowser = personalBrowser
-        self.makePlainWindow = makePlainWindow
         self.leases = leases
         self.pages = pages
         self.preview = preview
-        self.showsWindow = showsWindow
         self.makeBrowser = makeBrowser
     }
 
     func open(_ url: URL) async throws -> PageInspection {
-        try await open(url, resuming: false)
-    }
-
-    /// - Parameter resuming: go to wherever their browser was last instead, when it says.
-    private func open(_ url: URL, resuming: Bool) async throws -> PageInspection {
         try refuseWhileHandedOver()
-        var destination = url
         let origin = try DemoSpec.origin(of: url)
-        if browser != nil, isVisible != showsWindow() { await shut() }
         if browser == nil {
             let profile = profileURL()
             try await claim(profile)
             let created = try makeBrowser()
-            let visible = showsWindow()
             working += 1
             defer { working -= 1 }
+            // One pixel per point is enough to explore with, and keeps screenshots small.
             let session = try await created.launch(BrowserLaunch(
                 profileDirectory: profile, startURL: url, window: SceneScript.window,
-                allowedOrigins: [origin], openWeb: true,
-                // One pixel per point is enough to explore with, and keeps screenshots small.
-                scale: visible ? nil : 1, pagesDirectory: pages, preview: preview
+                allowedOrigins: [origin], openWeb: true, scale: 1, pagesDirectory: pages, preview: preview
             ))
             browser = created
-            isVisible = visible
-            if resuming, let restored = session.restored { destination = restored }
+            process = session.chromeProcessID
         }
-        return try await perform(.goto(destination))
+        return try await perform(.goto(url))
     }
 
-    /// Reopens at the same page after the person changed whether they want the window.
-    func apply() async throws {
-        guard browser != nil, !isHandedOver, isVisible != showsWindow(), let lastURL else { return }
-        _ = try await open(lastURL)
-    }
-
-    /// Whether there is a browser of their own to give them a window of.
-    var canUseWindow: Bool { personalBrowser() != nil }
-
-    /// Gives the person the page: inside Aura as it stands, or in a window of their own where the
-    /// site accepts nothing else.
-    /// - Returns: what to show them inside Aura, or nil when they have a window.
-    func handOver() async throws -> BrowserScreen? {
-        guard let page = signInPage ?? lastURL else {
-            throw StoryboardError.invalid("No page is open. Call browser_open first.")
+    /// Gives the person the page, inside Aura, as it stands.
+    func handOver() async throws -> BrowserScreen {
+        if browser == nil {
+            guard let page = signInPage ?? lastURL else {
+                throw StoryboardError.invalid("No page is open. Call browser_open first.")
+            }
+            _ = try await open(page)
         }
-        guard !SignInPolicy.byHandOnly(currentHost) else {
-            try await moveToWindow()
-            return nil
-        }
-        if browser == nil { _ = try await open(page) }
         guard let browser else { throw StoryboardError.invalid("The browser was closed. Call browser_open again.") }
         isHandedOver = true
         do {
-            let screen = BrowserScreen(frames: try await browser.startSteering()) { await browser.steer($0) }
+            let screen = BrowserScreen(events: try await browser.startSteering()) { await browser.steer($0) }
             self.screen = screen
             return screen
         } catch {
@@ -123,35 +86,20 @@ final class BrowserExplorer {
         }
     }
 
-    /// A window of their own browser with nothing driving it. It starts the page afresh: a
-    /// half-finished sign-in does not survive the move.
-    func moveToWindow() async throws {
-        guard let page = signInPage ?? lastURL else {
-            throw StoryboardError.invalid("No page is open. Call browser_open first.")
-        }
-        guard let personal = personalBrowser() else {
-            throw StoryboardError.invalid("\(page.host() ?? "This site") only accepts a sign-in in a normal browser. "
-                                          + "Ask them to choose Brave, Chrome or Edge in Settings, under Browser, then try again.")
-        }
-        await shut()
-        try await claim(profileURL())
-        let window = makePlainWindow(personal)
-        try window.open(page)
-        plainWindow = window
-        isHandedOver = true
+    /// The name of the person's browser while it is open, for when they need its window: a passkey
+    /// prompt or a file picker shows there and not on the page.
+    var windowName: String? { browser == nil ? nil : personalBrowser()?.name }
+
+    func showWindow() {
+        guard let process, let app = NSRunningApplication(processIdentifier: process) else { return }
+        NSApp.yieldActivation(to: app)
+        app.activate()
     }
 
     /// The person is done: the agent carries on from where they are.
     func handBack() async throws -> PageInspection {
-        guard let page = signInPage ?? lastURL else {
-            throw StoryboardError.invalid("No page is open. Call browser_open first.")
-        }
         isHandedOver = false
         signInPage = nil
-        if plainWindow != nil {
-            await shut()
-            return try await open(page, resuming: true)
-        }
         if screen != nil {
             screen?.close()
             screen = nil
@@ -189,6 +137,17 @@ final class BrowserExplorer {
         try await guarded { try await $0.signInForm() }
     }
 
+    func codeForm() async throws -> CodeForm? {
+        try await guarded { try await $0.codeForm() }
+    }
+
+    /// Types the code and gives the page a moment to move on.
+    func enterCode(_ code: String, host: String) async throws {
+        try await guarded { try await $0.enterCode(code, host: host) }
+        try await Task.sleep(for: .seconds(3))
+        _ = try await look()
+    }
+
     /// What the button says, when clicking it should be asked about first.
     func riskyLabel(of target: ElementTarget) -> String? {
         guard lastURL?.absoluteString.hasPrefix(Pages.origin) != true else { return nil }
@@ -211,7 +170,7 @@ final class BrowserExplorer {
         return false
     }
 
-    /// A window put on screen for the person does not stay there after the agent has finished.
+    /// A browser the person was given does not stay theirs after the agent has finished.
     func endHandOver() async {
         if isHandedOver { await close() }
     }
@@ -244,18 +203,17 @@ final class BrowserExplorer {
     private func shut() async {
         screen?.close()
         screen = nil
-        await plainWindow?.close()
-        plainWindow = nil
         await browser?.close()
         browser = nil
+        process = nil
         releaseProfile()
-        if let preview { try? FileManager.default.removeItem(at: preview) }
+        if let preview { LiveBrowser.forget(preview) }
     }
 
     /// While the person has the browser, what is on it is theirs: the agent may not so much as look.
     private func refuseWhileHandedOver() throws {
         if isHandedOver {
-            throw StoryboardError.invalid("They have the browser. Wait with job_status until they hand it back.")
+            throw StoryboardError.invalid("They have the browser. Wait until they hand it back.")
         }
     }
 

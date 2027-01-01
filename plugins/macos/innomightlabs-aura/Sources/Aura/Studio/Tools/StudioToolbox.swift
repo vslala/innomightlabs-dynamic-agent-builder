@@ -13,6 +13,8 @@ final class StudioToolbox: ObservableObject {
     var onScenesChanged: (String?) -> Void = { _ in }
     var onExport: (URL) -> Void = { _ in }
     var onLibraryChanged: () -> Void = {}
+    /// The agent's browser was signed into a site, with the person's saved sign-in.
+    var onSignedIn: (String) -> Void = { _ in }
     /// Puts questions to the person, in the conversation.
     var onQuestions: (QuestionSet) -> Void = { _ in }
     var hasAsked: () -> Bool = { false }
@@ -31,12 +33,14 @@ final class StudioToolbox: ObservableObject {
     private let timeline: SharedTimeline
     private var takes: TakeLibrary { timeline.takes }
     private let pronunciations: PronunciationStore
+    private let allowedClicks: AllowedClicks
     private let jobs = ToolJobs()
 
     init(
         project: @escaping () -> StudioProject, store: ProjectStore, producer: VideoProducer,
         vault: any CredentialStoring, explorer: BrowserExplorer, timeline: SharedTimeline,
-        animator: AnimationProducer, pronunciations: PronunciationStore = PronunciationStore()
+        animator: AnimationProducer, pronunciations: PronunciationStore = PronunciationStore(),
+        allowedClicks: AllowedClicks = AllowedClicks()
     ) {
         self.project = project
         self.store = store
@@ -46,6 +50,7 @@ final class StudioToolbox: ObservableObject {
         self.explorer = explorer
         self.timeline = timeline
         self.pronunciations = pronunciations
+        self.allowedClicks = allowedClicks
         log = ActivityLog(file: store.folder(project().id).appendingPathComponent("activity.json"))
         explorer.onVisit = { [weak self] origin in
             self?.onProjectChange { project in
@@ -108,14 +113,9 @@ final class StudioToolbox: ObservableObject {
 
     /// The agent has finished answering.
     func turnEnded() async {
-        guard !jobs.isBusy else { return }
+        // What the person took for themselves is theirs until they give it back.
+        guard !jobs.isBusy, request == nil else { return }
         await explorer.endHandOver()
-    }
-
-    /// The person changed whether they want to see the browser.
-    func browserPreferenceChanged() async {
-        guard !jobs.isBusy else { return }
-        try? await explorer.apply()
     }
 
     /// Logs a call for the action panel, and returns what to do with its result. Waiting on a job
@@ -138,12 +138,12 @@ final class StudioToolbox: ObservableObject {
     }
 
     private static let jobTools: Set<String> = [
-        "browser_sign_in", "browser_hand_over", "record_scene", "record_animation", "video_edit", "export_video",
+        "browser_sign_in", "browser_enter_code", "browser_hand_over", "record_scene", "record_animation", "video_edit", "export_video",
     ]
     private static let titles = [
         "browser_open": "Open page", "browser_look": "Look at the page", "browser_click": "Click",
         "browser_type": "Type", "browser_press": "Press key", "browser_scroll": "Scroll",
-        "browser_sign_in": "Sign in", "browser_hand_over": "Hand you the browser", "browser_sign_out": "Sign out", "list_scenes": "Read the scene list",
+        "browser_sign_in": "Sign in", "browser_enter_code": "Enter a code", "browser_hand_over": "Hand you the browser", "browser_sign_out": "Sign out", "list_scenes": "Read the scene list",
         "record_scene": "Record scene", "get_script": "Read a script", "reorder_scenes": "Reorder scenes",
         "delete_scene": "Delete a scene", "video_timeline": "Read the timeline", "video_edit": "Edit video",
         "export_video": "Export video", "write_page": "Write a page", "read_page": "Read a page",
@@ -215,6 +215,11 @@ final class StudioToolbox: ObservableObject {
                      + "(Aura asks them if there is none). Returns a job.") { [unowned self] _ in
                 .json(signIn())
             },
+            AuraTool("browser_enter_code", "When the page asks for a one-time code (sent by text or email, or from "
+                     + "an authenticator), Aura asks the person for it and types it in. Returns a job.") { [unowned self] _ in
+                try refuseIfBusy()
+                return .json(enterCode())
+            },
             AuraTool("browser_hand_over", "Give the person the browser to do what only they can, such as entering "
                      + "a one-time code or solving a CAPTCHA. You cannot use it until they hand it back. Returns a job.",
                      properties: ["reason": ["type": "string", "description": "What they need to do, in one sentence."]],
@@ -241,9 +246,6 @@ final class StudioToolbox: ObservableObject {
         job("Signing in") { [self] progress in
             let form = try await explorer.signInForm()
             let host = form.host
-            if SignInPolicy.byHandOnly(host) {
-                return try await byHand("Sign in to \(host), then hand the browser back.", progress)
-            }
             var credential = form.needsSomethingNew ? nil : try vault.credential(for: host)
             var isNew = false
             if credential == nil {
@@ -256,14 +258,52 @@ final class StudioToolbox: ObservableObject {
             }
             guard let credential else { throw ProductionError.stopped }
             progress(.running, "Signing in on \(host)")
-            guard try await explorer.signIn(credential, host: host) else {
+            let signedIn = try await explorer.signIn(credential, host: host)
+            // A page asking for a code has taken the password; the code is still to come.
+            if let code = try await explorer.codeForm() {
+                if isNew { try vault.save(credential, for: host) }
+                let after = try await giveCode(code, progress)
+                onSignedIn(host)
+                return after
+            }
+            guard signedIn else {
                 if !isNew { try vault.forget(host: host) }
                 // Once only: trying again by itself could lock the account.
                 return try await byHand(
                     "The sign-in to \(host) did not go through. Sign in yourself, then hand the browser back.", progress)
             }
             if isNew { try vault.save(credential, for: host) }
+            onSignedIn(host)
             return "Signed in on \(host)."
+        }
+    }
+
+    private func enterCode() -> ToolJobs.Snapshot {
+        job("Entering a code") { [self] progress in
+            guard let form = try await explorer.codeForm() else {
+                throw StoryboardError.invalid("This page is not asking for a code. Look at it again.")
+            }
+            return try await giveCode(form, progress)
+        }
+    }
+
+    /// Asks the person for the code and types it. It goes to the page and nowhere else.
+    private func giveCode(
+        _ form: CodeForm, _ progress: @escaping (ToolJobs.Status, String) -> Void
+    ) async throws -> String {
+        progress(.waiting_for_person, "Waiting for the code for \(form.host)")
+        switch await ask(abandonedAs: CodeAnswer.cancelled, { .code(form, answer: $0) }) {
+        case .entered(let code):
+            progress(.running, "Entering the code")
+            try await explorer.enterCode(code, host: form.host)
+            if try await explorer.codeForm() != nil {
+                return "The code was entered and the page still asks for one. Look at it before trying again."
+            }
+            return "The code was entered on \(form.host). Look at the page."
+        case .byHand:
+            return try await byHand("Enter the code on \(form.host), then hand the browser back.", progress)
+        case .cancelled:
+            throw ProductionError.stopped
         }
     }
 
@@ -275,19 +315,9 @@ final class StudioToolbox: ObservableObject {
     private func byHand(
         _ reason: String, _ progress: @escaping (ToolJobs.Status, String) -> Void
     ) async throws -> String {
-        var screen = try await explorer.handOver()
-        while true {
-            progress(.waiting_for_person, reason)
-            let answer = await ask(abandonedAs: HandOverAnswer.done) { answer in
-                .takeOver(HandOver(
-                    reason: reason, screen: screen,
-                    openWindow: screen != nil && explorer.canUseWindow ? { answer(.openWindow) } : nil,
-                    resume: { answer(.done) }))
-            }
-            guard answer == .openWindow else { break }
-            try await explorer.moveToWindow()
-            screen = nil
-        }
+        let screen = try await explorer.handOver()
+        progress(.waiting_for_person, reason)
+        await waitForHandBack(of: screen, reason)
         if Task.isCancelled {
             await explorer.endHandOver()
             throw CancellationError()
@@ -298,7 +328,26 @@ final class StudioToolbox: ObservableObject {
         return "They handed the browser back. It is at \(page.url) (“\(page.title)”). \(state) Look before going on."
     }
 
-    private enum HandOverAnswer: Sendable { case done, openWindow }
+    private func waitForHandBack(of screen: BrowserScreen, _ reason: String) async {
+        let windowName = explorer.windowName
+        await ask(abandonedAs: ()) { answer in
+            .takeOver(HandOver(
+                reason: reason, screen: screen, windowName: windowName,
+                showWindow: { [weak self] in self?.explorer.showWindow() }, resume: { answer(()) }))
+        }
+    }
+
+    /// The person takes the browser without being asked, and gives it back when they like.
+    func takeOver() async {
+        guard request == nil, !jobs.isBusy else { return }
+        do {
+            let screen = try await explorer.handOver()
+            await waitForHandBack(of: screen, "You have the browser.")
+            _ = try await explorer.handBack()
+        } catch {
+            await explorer.endHandOver()
+        }
+    }
 
     /// Puts something to the person in the conversation and waits. `shutdown` gives up on it, so a
     /// stopped job never hangs.
@@ -321,20 +370,26 @@ final class StudioToolbox: ObservableObject {
 
     private var abandon: (() -> Void)?
 
-    private func mayClick(_ label: String, on site: String) async -> Bool {
-        await ask(abandonedAs: false, { .approve(action: label, site: site, answer: $0) })
+    /// Asks about the clicks the person has not already said always to allow.
+    private func mayClick(_ labels: [String], on site: String) async -> Bool {
+        let unasked = labels.filter { !allowedClicks.contains($0, on: site) }
+        if unasked.isEmpty { return true }
+        let action = unasked.joined(separator: "”, “")
+        let answer = await ask(abandonedAs: ClickAnswer.refused) { .approve(action: action, site: site, answer: $0) }
+        if answer == .always { unasked.forEach { allowedClicks.allow($0, on: site) } }
+        return answer != .refused
     }
 
-    /// A click, first asked about when it would be hard to take back.
+    /// A click, first asked about when it spends or destroys and has not been allowed for good.
     private func click(_ target: ElementTarget) async throws -> ToolResult {
-        guard let label = explorer.riskyLabel(of: target) else {
+        let site = explorer.currentHost
+        guard let label = explorer.riskyLabel(of: target), !allowedClicks.contains(label, on: site) else {
             return .json(try await explorer.perform(.click(target)))
         }
         try refuseIfBusy()
-        let site = explorer.currentHost
         return .json(job("Asking before “\(label)”") { [self] progress in
             progress(.waiting_for_person, "Waiting for you to allow “\(label)”")
-            guard await mayClick(label, on: site) else {
+            guard await mayClick([label], on: site) else {
                 throw StoryboardError.invalid("They did not allow clicking “\(label)”. Do not try to do it another way.")
             }
             progress(.running, "Clicking “\(label)”")
@@ -551,6 +606,9 @@ final class StudioToolbox: ObservableObject {
     }
 
     func refuseIfBusy() throws {
+        if explorer.isHandedOver && !jobs.isBusy {
+            throw StoryboardError.invalid("They have the browser. Wait until they hand it back.")
+        }
         if jobs.isBusy { throw StoryboardError.invalid("Something is still running; wait for it with job_status.") }
     }
 
@@ -712,10 +770,11 @@ final class StudioToolbox: ObservableObject {
             // The take opens the same browser profile, which only one browser can hold.
             await explorer.close()
             let risky = RiskyAction.labels(in: spec)
-            if !risky.isEmpty {
+            let site = spec.startURL.host() ?? "this site"
+            if risky.contains(where: { !allowedClicks.contains($0, on: site) }) {
                 let what = risky.joined(separator: "”, “")
                 progress(.waiting_for_person, "Waiting for you to allow “\(what)”")
-                guard await mayClick(what, on: spec.startURL.host() ?? "this site") else {
+                guard await mayClick(risky, on: site) else {
                     throw StoryboardError.invalid("They did not allow clicking “\(what)”. Leave that click out of the scene.")
                 }
             }

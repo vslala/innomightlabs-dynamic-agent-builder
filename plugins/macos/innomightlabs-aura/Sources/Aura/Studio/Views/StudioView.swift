@@ -44,20 +44,27 @@ private struct ProjectWorkspace: View {
             Divider()
             VSplitView {
                 HSplitView {
-                    ExplorerView(model: model, session: session, openSettings: { openSettings(.agent) })
-                        .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
+                    // While it browses, the file list and the timeline make way for the page.
+                    if !session.isBrowsing {
+                        ExplorerView(model: model, session: session, openSettings: { openSettings(.agent) })
+                            .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
+                    }
                     PreviewPane(session: session, openSettings: openSettings)
                         .frame(minWidth: 420, idealWidth: 1600, maxWidth: .infinity)
                     InspectorView(studio: model, session: session, log: session.toolbox.log)
-                        .frame(minWidth: 400, idealWidth: 460, maxWidth: 680)
+                        .frame(minWidth: 380, idealWidth: 420, maxWidth: 480)
                 }
                 .frame(minHeight: 300, idealHeight: 760, maxHeight: .infinity)
 
-                TimelinePane(session: session)
-                    .frame(minHeight: 240, idealHeight: 300, maxHeight: .infinity)
+                if !session.isBrowsing {
+                    TimelinePane(session: session)
+                        .frame(minHeight: 240, idealHeight: 300, maxHeight: .infinity)
+                }
             }
         }
         // Puts the whole video together as scenes are recorded, moved or removed.
         .task(id: session.scenes) { await session.syncTimeline() }
+        .onAppear(perform: session.live.follow)
+        .onDisappear(perform: session.live.stop)
     }
 }

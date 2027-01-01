@@ -22,6 +22,8 @@ struct ChatItem: Identifiable, Codable, Equatable, Sendable {
         /// Files sent with a message.
         case attached([String])
         case notice(String)
+        /// A site the agent's browser was signed into with the saved sign-in.
+        case signedIn(String)
     }
 
     var id = UUID()

@@ -1,53 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The page the person has been handed, where the video usually is. The site's name is always
-/// shown, read from the browser, because what they type goes to it.
-struct BrowserScreenView: View {
-    @ObservedObject var screen: BrowserScreen
-    let handOver: HandOver
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: AuraTheme.Space.sm) {
-            HStack(spacing: AuraTheme.Space.sm) {
-                Button { screen.send(.back) } label: { Image(systemName: "chevron.left") }.help("Back")
-                Button { screen.send(.reload) } label: { Image(systemName: "arrow.clockwise") }.help("Reload")
-                Image(systemName: screen.address?.scheme == "https" ? "lock.fill" : "globe")
-                    .foregroundStyle(AuraTheme.textSecondary)
-                Text(screen.host).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.head)
-                    .textSelection(.enabled)
-                Spacer()
-                if let openWindow = handOver.openWindow {
-                    Button("Open in a Window", action: openWindow).help("For a page that will not work here")
-                }
-                Button("Hand Back to Aura", action: handOver.resume).buttonStyle(.borderedProminent)
-            }
-            Text("\(handOver.reason) What you type goes to this site. It is not saved or shown to the agent.")
-                .font(.system(size: 11))
-                .foregroundStyle(AuraTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            BrowserSurface(screen: screen)
-                .overlay { if screen.needsOwnWindow { ownWindowNotice } }
-        }
-        .padding(AuraTheme.Space.sm)
-    }
-
-    private var ownWindowNotice: some View {
-        VStack(spacing: AuraTheme.Space.md) {
-            Text("\(screen.host) only accepts a sign-in in a normal window.").font(.system(size: 14, weight: .semibold))
-            if let openWindow = handOver.openWindow {
-                Button("Open Window", action: openWindow).buttonStyle(.borderedProminent)
-            } else {
-                Text("Choose Brave, Chrome or Edge in Settings, under Browser.").foregroundStyle(AuraTheme.textSecondary)
-            }
-        }
-        .multilineTextAlignment(.center)
-        .padding(AuraTheme.Space.lg)
-        .background(AuraTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: AuraTheme.Radius.lg))
-    }
-}
-
-private struct BrowserSurface: NSViewRepresentable {
+struct BrowserSurface: NSViewRepresentable {
     @ObservedObject var screen: BrowserScreen
 
     func makeNSView(context: Context) -> BrowserSurfaceView { BrowserSurfaceView() }
@@ -55,6 +9,14 @@ private struct BrowserSurface: NSViewRepresentable {
     func updateNSView(_ view: BrowserSurfaceView, context: Context) {
         view.send = { [weak screen] in screen?.send($0) }
         view.picture = screen.picture
+        if let ask = screen.ask {
+            // Menus and panels run their own event loop, which a view update must not be inside.
+            Task { @MainActor in
+                guard screen.ask == ask else { return }
+                screen.asked()
+                view.put(ask)
+            }
+        }
     }
 }
 
@@ -141,6 +103,32 @@ final class BrowserSurfaceView: NSView {
         ) else { return super.keyDown(with: event) }
         send(input)
     }
+
+    /// Shows here what the browser would have opened a window of its own for.
+    func put(_ ask: BrowserAsk) {
+        switch ask {
+        case .choose(let options, let selected, let point):
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            for (index, title) in options.enumerated() {
+                let item = NSMenuItem(title: title, action: #selector(chose), keyEquivalent: "")
+                item.target = self
+                item.tag = index
+                item.state = index == selected ? .on : .off
+                menu.addItem(item)
+            }
+            let frame = Self.fit(picture?.size ?? bounds.size, in: bounds)
+            menu.popUp(positioning: nil, at: CGPoint(x: frame.minX + point.x * frame.width,
+                                                     y: frame.minY + point.y * frame.height), in: self)
+        case .files(let multiple):
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = multiple
+            panel.message = "Choose what to give this page."
+            if panel.runModal() == .OK { send(.files(panel.urls)) }
+        }
+    }
+
+    @objc private func chose(_ item: NSMenuItem) { send(.choose(item.tag)) }
 
     // The Edit menu takes these before they arrive as keys.
     @objc func paste(_ sender: Any?) {

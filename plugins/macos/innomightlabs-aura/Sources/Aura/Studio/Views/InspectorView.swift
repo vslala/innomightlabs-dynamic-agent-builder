@@ -6,7 +6,6 @@ enum InspectorTab: String, CaseIterable {
     case chat = "Chat"
     case transcript = "Transcript"
     case activity = "Activity"
-    case live = "Live"
     case scripts = "Scripts"
     case segments = "Segments"
     case library = "Library"
@@ -47,7 +46,6 @@ struct InspectorView: View {
                     .foregroundStyle(AuraTheme.textTertiary)
             }
         case .activity: ActivityList(entries: log.entries)
-        case .live: LiveBrowserView(session: session)
         case .scripts: ScriptList(session: session)
         case .segments: SegmentList(session: session)
         case .library: LibraryView(session: session)
@@ -76,58 +74,6 @@ struct InspectorView: View {
         }
         .padding(.horizontal, AuraTheme.Space.xs)
         .padding(.top, AuraTheme.Space.sm)
-    }
-}
-
-/// What the agent's browser shows right now, without a window taking over the screen.
-private struct LiveBrowserView: View {
-    @ObservedObject var session: ProjectSession
-    @AppStorage(BrowserWindow.preference) private var showsWindow = false
-    @State private var picture: NSImage?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: AuraTheme.Space.md) {
-            ZStack {
-                RoundedRectangle(cornerRadius: AuraTheme.Radius.md).fill(AuraTheme.surfaceElevated)
-                if let picture {
-                    Image(nsImage: picture).resizable().interpolation(.high).scaledToFit()
-                } else {
-                    Text("The agent's browser appears here while it explores and records.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(AuraTheme.textTertiary)
-                        .multilineTextAlignment(.center)
-                        .padding(AuraTheme.Space.md)
-                }
-            }
-            .aspectRatio(16.0 / 9, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: AuraTheme.Radius.md))
-            if let activity = session.toolbox.activity {
-                Text(activity).font(.system(size: 12)).foregroundStyle(AuraTheme.textSecondary)
-            }
-            Toggle("Show the browser window while exploring", isOn: $showsWindow)
-                .font(.system(size: 12))
-                .toggleStyle(.switch)
-            Text("Recording always happens out of sight, at 4K.")
-                .font(.system(size: 11))
-                .foregroundStyle(AuraTheme.textTertiary)
-            Spacer(minLength: 0)
-        }
-        .padding(AuraTheme.Space.md)
-        .onChange(of: showsWindow) { _, _ in session.browserPreferenceChanged() }
-        .task(id: session.project.id) { await follow(session.store.liveView(session.project.id)) }
-    }
-
-    /// The browser replaces one file as it goes.
-    private func follow(_ file: URL) async {
-        var seen: Date?
-        while !Task.isCancelled {
-            let changed = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
-            if changed != seen {
-                seen = changed
-                picture = changed == nil ? nil : NSImage(contentsOf: file) ?? picture
-            }
-            try? await Task.sleep(for: .milliseconds(150))
-        }
     }
 }
 

@@ -1,4 +1,5 @@
 import AgentKit
+import AppKit
 import Foundation
 import Darwin
 
@@ -11,8 +12,8 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
     private let scriptURL: URL
     private let workingDirectory: URL
     private let browserURL: URL
-    /// The person's browser with Aura's shared profile, rather than the test browser.
-    private let personal: Bool
+    /// Set for the person's browser with Aura's shared profile, rather than the test browser.
+    private let personalExtension: BrowserExtension?
     private var process: Process?
     private var input: FileHandle?
     private var output: FileHandle?
@@ -23,12 +24,16 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
     private var pending: (id: Int, continuation: CheckedContinuation<Data, Error>)?
     private var generation = UUID()
     /// Set while the person uses the page through Aura.
-    private var frames: AsyncStream<BrowserFrame>.Continuation?
+    private var steering: AsyncStream<SteeringEvent>.Continuation?
+    private var browserProcess: Int32 = 0
+    /// When Aura last did something to the page, and whether Aura was in front as it did.
+    private var drove: (at: Date, fromFront: Bool)?
     /// Commands and the person's input share one pipe, so they are written one at a time.
     private let writer = DispatchQueue(label: "com.innomightlabs.aura.browser-host")
 
-    init(nodeURL: URL, scriptURL: URL, workingDirectory: URL, browserURL: URL, personal: Bool = false) {
-        self.personal = personal
+    init(nodeURL: URL, scriptURL: URL, workingDirectory: URL, browserURL: URL,
+         personalExtension: BrowserExtension? = nil) {
+        self.personalExtension = personalExtension
         self.nodeURL = nodeURL; self.scriptURL = scriptURL; self.workingDirectory = workingDirectory
         self.browserURL = browserURL
         let stream = AsyncStream<BrowserEvent>.makeStream(bufferingPolicy: .bufferingNewest(16384))
@@ -59,18 +64,56 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         request.pagesDir = configuration.pagesDirectory?.path
         request.preview = configuration.preview?.path
         request.sound = configuration.sound
-        if personal {
-            request.personal = true
+        // The person's browser takes the screen as it starts; Aura goes back in front of it.
+        var wasInFront = false
+        if var files = personalExtension {
+            (wasInFront, files.window) = await MainActor.run { (NSApp.isActive, Self.placeBehindAura()) }
+            request.`extension` = files
             request.keep = SignInPolicy.keptSignedIn
         }
         do {
             let response: LaunchResponse = try await send(request, timeout: 40)
             guard response.chromePid > 0 else { throw BrowserHostError.invalidResponse }
-            return BrowserSession(chromeProcessID: response.chromePid, restored: response.restored.flatMap(URL.init(string:)))
+            if personalExtension != nil { browserProcess = response.chromePid }
+            // Deprecated, but the cooperative `activate()` is refused to the app that just lost the screen.
+            if wasInFront { await MainActor.run { NSApp.activate(ignoringOtherApps: true) } }
+            return BrowserSession(chromeProcessID: response.chromePid)
         } catch { stop(error: error); throw error }
     }
 
+    private func noteDriving() async {
+        guard browserProcess > 0 else { return }
+        let inFront = await MainActor.run { NSApp.isActive }
+        drove = (Date(), inFront)
+    }
+
+    /// A window a page opens brings the browser to the front. Aura goes back there when what opened
+    /// it was done from Aura; a click in the browser's own window is left alone.
+    private func stayInFront() {
+        guard browserProcess > 0, let drove, drove.fromFront, Date().timeIntervalSince(drove.at) < 5 else { return }
+        let browser = browserProcess
+        Task { @MainActor in
+            // The window can take the screen a moment after it is reported.
+            for _ in 0..<6 {
+                if NSWorkspace.shared.frontmostApplication?.processIdentifier == browser {
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+
+    /// Centred on Aura's window, so the browser's is as much behind it as it can be.
+    @MainActor private static func placeBehindAura() -> BrowserExtension.Place? {
+        guard let aura = NSApp.mainWindow?.frame, let screen = NSScreen.screens.first?.frame else { return nil }
+        let size = SceneScript.window
+        return BrowserExtension.Place(
+            left: max(Int(aura.midX) - size.width / 2, 0),
+            top: max(Int(screen.maxY - aura.midY) - size.height / 2, 0))
+    }
+
     func perform(_ action: DemoAction, pacing: ActionPacing) async throws -> ActionOutcome {
+        await noteDriving()
         var request = Request(cmd: "perform"); request.action = action; request.pacing = pacing
         return try await send(request, timeout: 140)
     }
@@ -126,6 +169,20 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         try await send(Request(cmd: "inspect"), timeout: 30)
     }
 
+    func codeForm() async throws -> CodeForm? {
+        let response: CodeFormResponse = try await send(Request(cmd: "codeForm"), timeout: 20)
+        guard let host = response.host, let label = response.label else { return nil }
+        return CodeForm(host: host, label: label)
+    }
+
+    func enterCode(_ code: String, host: String) async throws {
+        await noteDriving()
+        var request = Request(cmd: "enterCode")
+        request.code = code
+        request.host = host
+        let _: EmptyResponse = try await send(request, timeout: 30)
+    }
+
     func address() async throws -> URL {
         let response: AddressResponse = try await send(Request(cmd: "address"), timeout: 15)
         guard let url = URL(string: response.url) else { throw BrowserHostError.invalidResponse }
@@ -138,10 +195,11 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         return data
     }
 
-    func startSteering() async throws -> AsyncStream<BrowserFrame> {
-        let stream = AsyncStream<BrowserFrame>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        frames?.finish()
-        frames = stream.continuation
+    func startSteering() async throws -> AsyncStream<SteeringEvent> {
+        // Room for a question among the pictures, which are only ever a few behind.
+        let stream = AsyncStream<SteeringEvent>.makeStream(bufferingPolicy: .bufferingNewest(8))
+        steering?.finish()
+        steering = stream.continuation
         var request = Request(cmd: "steer")
         request.on = true
         let _: EmptyResponse = try await send(request, timeout: 20)
@@ -152,15 +210,16 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
     func steer(_ action: BrowserInput) async {
         var request = Request(cmd: "input")
         request.input = action
-        guard frames != nil, let input, var bytes = try? JSONEncoder().encode(request) else { return }
+        guard steering != nil, let input, var bytes = try? JSONEncoder().encode(request) else { return }
+        if action.kind != .move { await noteDriving() }
         bytes.append(10)
         let payload = bytes
         writer.async { try? input.write(contentsOf: payload) }
     }
 
     func stopSteering() async throws {
-        frames?.finish()
-        frames = nil
+        steering?.finish()
+        steering = nil
         var request = Request(cmd: "steer")
         request.on = false
         let _: EmptyResponse = try await send(request, timeout: 20)
@@ -174,7 +233,13 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         return try await send(request, timeout: 140)
     }
 
-    func close() async { stop(error: BrowserHostError.terminated) }
+    /// Waits for the browser to have quit, so what was signed into is written and its profile free.
+    func close() async {
+        if pending == nil, process?.isRunning == true {
+            let _: EmptyResponse? = try? await send(Request(cmd: "close"), timeout: 8)
+        }
+        stop(error: BrowserHostError.terminated)
+    }
 
     private func start() throws {
         let child = Process(), stdinPipe = Pipe(), stdoutPipe = Pipe()
@@ -263,7 +328,16 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
                 if message.event == "frame" {
                     guard let jpeg = message.data.flatMap({ Data(base64Encoded: $0) }),
                           let address = message.url.flatMap(URL.init(string:)) else { throw BrowserHostError.invalidResponse }
-                    frames?.yield(BrowserFrame(jpeg: jpeg, address: address))
+                    steering?.yield(.frame(BrowserFrame(jpeg: jpeg, address: address)))
+                } else if message.event == "choose" {
+                    guard let options = message.options, let x = message.x, let y = message.y else {
+                        throw BrowserHostError.invalidResponse
+                    }
+                    steering?.yield(.ask(.choose(options: options, selected: message.selected ?? -1, at: CGPoint(x: x, y: y))))
+                } else if message.event == "files" {
+                    steering?.yield(.ask(.files(multiple: message.multiple ?? false)))
+                } else if message.event == "popup" {
+                    stayInFront()
                 } else if message.event != nil {
                     try publish(message)
                 } else {
@@ -303,7 +377,7 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
     private func stop(error: Error) {
         let child = process; process = nil; generation = UUID()
         if child != nil { eventContinuation.yield(.closed(reason: "Browser host stopped")) }
-        frames?.finish(); frames = nil
+        steering?.finish(); steering = nil
         timeoutTask?.cancel(); timeoutTask = nil
         reader?.cancel(); reader = nil
         output?.readabilityHandler = nil
@@ -317,7 +391,7 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
 
     private nonisolated static func terminate(_ child: Process) {
         child.terminate()
-        // Node normally closes Chrome within 1s. A blocked Node event loop cannot handle SIGTERM,
+        // Node normally closes the browser within 3s. A blocked Node event loop cannot handle SIGTERM,
         // so the fallback must reap its descendants too, before killing their parent.
         DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
             guard child.isRunning else { return }
@@ -366,9 +440,10 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         var pacing: ActionPacing? = nil
         var expectation: Expectation? = nil
         var timeout: Double? = nil
-        var personal: Bool? = nil
+        var `extension`: BrowserExtension? = nil
         var keep: [String]? = nil
         var others: [String: String]? = nil
+        var code: String? = nil
         var call: String? = nil
         var options: JSONValue? = nil
         var output: String? = nil
@@ -380,10 +455,14 @@ actor PlaywrightBrowserHost: BrowserExploring, StageBrowsing {
         var x: Double?; var y: Double?; var url: String?
         var clean: Bool?
         var data: String?
+        var options: [String]?
+        var selected: Int?
+        var multiple: Bool?
     }
     private struct ScreenshotResponse: Decodable { let jpeg: String }
-    private struct LaunchResponse: Decodable { var chromePid: Int32; var restored: String? }
+    private struct LaunchResponse: Decodable { var chromePid: Int32 }
     private struct AddressResponse: Decodable { let url: String }
+    private struct CodeFormResponse: Decodable { let host: String?; let label: String? }
     private struct CheckResponse: Decodable { var satisfied: Bool }
     private struct EmptyResponse: Decodable {}
 }

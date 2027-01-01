@@ -476,7 +476,6 @@ final class ReplayEngine: ObservableObject {
 
         let form = try await browser.signInForm()
         let host = form.host
-        guard !SignInPolicy.byHandOnly(host) else { throw ReplayError.signInNeedsPerson }
         var credential = form.needsSomethingNew ? nil : try vault.credential(for: host)
         let isNew = credential == nil
         if credential == nil {

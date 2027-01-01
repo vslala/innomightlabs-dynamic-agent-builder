@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Aura",
+  "description": "Lets Aura use this browser for you. It talks only to the Aura app on this Mac.",
+  "version": "1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApp20kgX9w8LIDt0AbyyFDjtKNfQvMzhwuRNMB9y7gKbUGbfiu0bc1DWtxOm3XTWX5IwHpM9uLSCu42+jA4QQE0B4EIQCY7Y+rW9yBK16r9HenPCekRkP/pG6LqUytmMurSoqaH0E6tQdbTjBs3x/1wJsSKVJk/o+mpMUSAHhTt7D9hoSifp97wM7zaqpCxTevboEIp/gzkU9zsAmHlBojESAURLhAEQkWAEGAdM/TqKg4XNShiaUTx0w+qHtTrvrLxpLlbecLeOx3O32EuVbSilSpqw7jpcbAE2ebOURcK7U8fSFx0IltdLU6ZiJNanoHG1MFgJk7BP/Wga0heGUnQIDAQAB",
+  "permissions": ["debugger", "tabs", "nativeMessaging"],
+  "background": { "service_worker": "background.js" }
+}

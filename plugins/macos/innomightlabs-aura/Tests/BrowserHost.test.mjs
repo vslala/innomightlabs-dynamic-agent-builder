@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once, EventEmitter } from 'node:events';
 import { BrowserHost, navigationAllowed, origin, resolveTarget,
-  inputIdentity, installDocumentGuard, sensitiveInput, quietPreferences, secureForSignIn, validateCandidate, validateLaunch, whenSettled, validatePacing } from '../Sources/Aura/Resources/aura-browser-host.mjs';
+  inputIdentity, installDocumentGuard, isCodeField, sensitiveInput, quietPreferences, secureForSignIn, validateCandidate, validateLaunch, whenSettled, validatePacing } from '../Sources/Aura/Resources/aura-browser-host.mjs';
 
 const allowed = new Set(['https://example.com']);
 const launch = () => ({ executablePath: '/tmp/browser', profileDir: '/tmp/aura-test-profile', startURL: 'https://example.com/start',
@@ -239,4 +239,15 @@ test('the browser profile never offers to save passwords, and keeps its other se
   assert.equal(saved.credentials_enable_service, false);
   assert.equal(saved.profile.password_manager_enabled, false);
   assert.equal(saved.profile.exit_type, 'Crashed');
+});
+
+test('a field asks for a one-time code, and other kinds of code do not', () => {
+  for (const info of [{ autocomplete: 'one-time-code' }, { label: 'Enter Verification Code' }, { name: 'otp' },
+    { placeholder: '6-digit code' }, { label: 'Security code' }, { id: 'smsCode' }, { label: 'Enter the code we texted you' }]) {
+    assert.equal(isCodeField(info), true, JSON.stringify(info));
+  }
+  for (const info of [{ label: 'Postal code' }, { name: 'postcode' }, { label: 'Promo code' }, { placeholder: 'Discount code' },
+    { label: 'Country code' }, { label: 'Search' }, { name: 'sort_code' }, { label: 'Email' }, {}]) {
+    assert.equal(isCodeField(info), false, JSON.stringify(info));
+  }
 });

@@ -207,7 +207,7 @@ final class PronunciationTests: XCTestCase {
 @MainActor
 final class BrowserExplorerTests: XCTestCase {
     private final class Browser: BrowserExploring, @unchecked Sendable {
-        func startSteering() async throws -> AsyncStream<BrowserFrame> { AsyncStream { $0.finish() } }
+        func startSteering() async throws -> AsyncStream<SteeringEvent> { AsyncStream { $0.finish() } }
         func steer(_ input: BrowserInput) async {}
         func stopSteering() async throws {}
         let events = AsyncStream<BrowserEvent> { $0.finish() }
@@ -242,34 +242,26 @@ final class BrowserExplorerTests: XCTestCase {
 
     private let folder = FileManager.default.temporaryDirectory
 
-    func testIsHiddenUnlessThePersonAsksToSeeItAndMovesWhenTheyChangeTheirMind() async throws {
+    func testExploresOutOfTheWayAndKeepsOneBrowser() async throws {
         let browser = Browser()
-        var shows = false
-        let explorer = BrowserExplorer(profile: self.folder, pages: self.folder, preview: folder.appendingPathComponent("p.jpg"),
-                                       showsWindow: { shows }) { browser }
+        let explorer = BrowserExplorer(profile: self.folder, pages: self.folder,
+                                       preview: folder.appendingPathComponent("p.jpg")) { browser }
 
         _ = try await explorer.open(URL(string: "https://example.com/a")!)
-        XCTAssertEqual(browser.launches.map(\.scale), [1], "hidden")
+        _ = try await explorer.open(URL(string: "https://example.com/b")!)
+
+        XCTAssertEqual(browser.launches.map(\.scale), [1])
         XCTAssertNotNil(browser.launches[0].preview)
-
-        shows = true
-        try await explorer.apply()
-        XCTAssertEqual(browser.launches.map(\.scale), [1, nil], "on screen")
-        XCTAssertEqual(browser.visited.last?.absoluteString, "https://example.com/a", "where it was")
-
-        try await explorer.apply()
-        XCTAssertEqual(browser.launches.count, 2, "nothing changed")
         await explorer.close()
     }
 
     func testHandingOverKeepsThePageAndAHandOverLeftOpenIsClosed() async throws {
         let browser = Browser()
-        let explorer = BrowserExplorer(profile: self.folder, pages: self.folder, showsWindow: { false }) { browser }
+        let explorer = BrowserExplorer(profile: self.folder, pages: self.folder) { browser }
         _ = try await explorer.open(URL(string: "https://example.com/code")!)
 
-        let screen = try await explorer.handOver()
-        XCTAssertNotNil(screen)
-        XCTAssertEqual(browser.launches.map(\.scale), [1], "nothing opens on screen")
+        _ = try await explorer.handOver()
+        XCTAssertEqual(browser.launches.count, 1, "the same page")
 
         await explorer.endHandOver()
         _ = try await explorer.open(URL(string: "https://example.com/")!)

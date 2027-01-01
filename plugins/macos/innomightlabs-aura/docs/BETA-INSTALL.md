@@ -33,7 +33,7 @@ macOS asks the first time Aura uses your microphone or camera. For screen record
 **System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording**, then quit and reopen Aura.
 
 When the agent first records the sound of a page, macOS asks to let Aura record audio from other apps. Allow it; Aura
-records only its own hidden browser.
+records only the browser it is driving.
 
 ## The agent
 
@@ -50,7 +50,7 @@ curl https://cursor.com/install -fsS | bash
 agent login
 ```
 
-Then, in the chat, press **Set Up…** to download the agent's own browser (about 260 MB). Animated scenes are drawn
+Then, in the chat, press **Set Up…** to download Aura's own browser (about 260 MB). Animated scenes are drawn
 with it too.
 
 Try: *“Make a 30-second anime-style video with two characters you invent, a few lines of dialogue and music.”*
@@ -62,11 +62,28 @@ under your account. It works through Aura's own tools and cannot open your other
 Do not give it documents you would not send to that service. When a site needs signing in, Aura
 keeps the sign-in in your Keychain and the agent never sees it.
 
+## The browser
+
+Websites open in a browser that stays behind Aura; you see and use its page inside Aura. While the agent works, the
+page fills the left of the window with the chat beside it, and **Take Control** hands it to you. When a site sends you a
+one-time code, type it into the card in the chat: Aura enters it and the agent never sees it. Aura gives the browser a profile of its own, so the agent sees only
+what you sign into there, never your everyday browsing.
+
+**Settings ▸ Browser** shows which one. Your default browser is used if it can be:
+
+- **Brave or Microsoft Edge** work as they are.
+- **Google Chrome**, or another browser built on Chromium (**Choose Another Browser…**), needs Aura's extension added
+  once. Press **Open**, and in that window go to `chrome://extensions`, turn on **Developer mode**, drag in the folder
+  that **Show Extension Folder** reveals, then press **Done**.
+- **Safari and Firefox** cannot be used. Aura uses its own browser instead.
+
+Aura asks you before a click that pays for or deletes something.
+
 ## Downloads you may see
 
 | What | Size | When |
 | --- | --- | --- |
-| Agent browser | about 260 MB | When you press **Set Up…** |
+| Aura's browser | about 260 MB | When you press **Set Up…** |
 | Transcription model | about 150 MB | The first time Aura writes down what was said, without asking |
 | Voice Studio (narration in your voice) | about 1.9 GB | Only if you turn it on |
 | Speech Replacement (rewrite what you said) | about 700 MB | Only if you turn it on; free, non-commercial use only |

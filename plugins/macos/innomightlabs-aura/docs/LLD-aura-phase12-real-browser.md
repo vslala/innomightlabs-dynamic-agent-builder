@@ -1,6 +1,8 @@
 # Aura phase 12: the person's own browser, sign-in and hand-over
 
-Status: built. Proven with Brave and Gmail; Chrome and Edge are not tried.
+Status: built. How websites are driven is now [phase 13](LLD-aura-phase13-extension.md), which
+replaces the plain window, the hand-over to it and the rule that Google is signed into by hand. The
+rest stands.
 
 ## Why
 
@@ -25,7 +27,7 @@ uses, without ever seeing their passwords.
    codes are never saved. Google, and any refused sign-in, goes to the person.
 5. **One holder per profile.** A browser can have a profile open once, so whoever wants it asks
    `ProfileLeases`: an idle explorer lets go, a take or a sign-in window does not.
-6. **Ask before what cannot be undone.** A click on a button that sends, deletes, pays or publishes
+6. **Ask before spending or destroying.** A click on a button that deletes or pays
    waits for the person. It goes by the button's words: a safeguard, not a guarantee. Keyboard
    shortcuts and buttons without words are not caught.
 

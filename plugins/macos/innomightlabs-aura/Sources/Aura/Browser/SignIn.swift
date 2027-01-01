@@ -53,12 +53,8 @@ enum SignInAnswer: Sendable {
     case cancelled
 }
 
-/// Sites that only accept a sign-in typed by the person. They turn away anything automated, so
-/// Aura does not try: it opens their own browser for them instead.
 enum SignInPolicy {
-    static let byHandHosts: Set<String> = ["accounts.google.com"]
-    /// Cookie domains a take never clears from the shared profile, since Aura could not sign back in.
+    /// Cookie domains a take never clears from the shared profile: signing back into them takes the
+    /// person, with their phone or a passkey.
     static let keptSignedIn = ["google.com", "youtube.com"]
-
-    static func byHandOnly(_ host: String) -> Bool { byHandHosts.contains(host.lowercased()) }
 }

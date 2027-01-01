@@ -312,7 +312,7 @@ test('keeps a small live picture while hidden, and goes on doing so while it fil
 
     await host.perform({ action: 'goto', url: `${base}/red` }, pacing);
     const red = await look();
-    assert.deepEqual(jpegSize(red), [960, 540]);
+    assert.deepEqual(jpegSize(red), [1440, 810]);
     await host.perform({ action: 'goto', url: `${base}/blue` }, pacing);
     assert.notDeepEqual(await look(), red, 'it follows the page');
 
@@ -509,4 +509,212 @@ test('real pinned engine: the person uses the page by picture, click and key, po
     await host.steer({ on: false });
     await host.input({ kind: 'type', text: 'x' });
     assert.equal(await value(), 'z', 'nothing gets in after it is handed back');
+  });
+
+// AURA_EXTENSION_BROWSER runs this one in another browser, such as Brave, which reads its native
+// messaging manifest from Google Chrome's folder and so has one written there.
+const extensionBrowser = process.env.AURA_EXTENSION_BROWSER;
+const extensionHostDirs = extensionBrowser
+  ? [join(process.env.HOME, 'Library/Application Support/Google/Chrome/NativeMessagingHosts')] : [];
+
+test('through the extension: a normal browser that does not say it is automated, with no port open',
+  { skip: !available, timeout: 120000 }, async t => {
+    const previousCwd = process.cwd(), directory = await mkdtemp(join(tmpdir(), 'aura-browser-host-extension-'));
+    const at = 'position:absolute;width:200px;height:40px';
+    const site = createServer((request, response) => {
+      if (request.url === '/set') response.setHeader('Set-Cookie', ['session=kept-over-restarts; Max-Age=600', 'short=until-quit']);
+      response.setHeader('Content-Type', 'text/html');
+      response.end(request.url === '/popup'
+        ? `<body style="margin:0"><button style="${at};left:0;top:0" onclick="window.close()">Done</button></body>`
+        : `<body style="margin:0;height:3000px"><input id="code" style="${at};left:100px;top:100px">
+          <button style="${at};left:100px;top:200px" onclick="window.open('/popup')">Sign in with</button></body>`);
+    });
+    const base = await listen(site);
+    const away = createServer((request, response) => response.end('elsewhere'));
+    const elsewhere = await listen(away);
+    const frames = [], events = [];
+    const launch = async (extra = {}) => {
+      const host = new BrowserHost(event => (event.event === 'frame' ? frames : events).push(event));
+      await host.launch({ executablePath: extensionBrowser ?? chrome, profileDir: join(directory, 'profile'), startURL: `${base}/`,
+        allowedOrigins: [base], window: { width: 1280, height: 720 }, scale: 1,
+        extension: { directory: join(previousCwd, 'Sources/Aura/Resources/extension'),
+          script: join(previousCwd, 'Sources/Aura/Resources/aura-native-host.mjs'), bridgeDir: join(directory, 'bridge'),
+          hostDirs: extensionHostDirs },
+        ...extra });
+      await host.perform({ action: 'goto', url: `${base}/` }, pacing);
+      return host;
+    };
+    const hosts = [];
+    t.after(async () => {
+      for (const host of hosts) await host.close().catch(() => {});
+      for (const server of [site, away]) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+      process.chdir(previousCwd);
+      await rm(directory, { recursive: true, force: true }).catch(() => {});
+    });
+    process.chdir(engine);
+    const until = async (what, check) => {
+      for (let i = 0; i < 250; i++) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 20)); }
+      assert.fail(`never ${what}`);
+    };
+    const click = css => ({ action: 'click', target: { candidates: [{ css }] } });
+
+    let host = await launch(); hosts.push(host);
+    // Chrome for Testing all but stops drawing while the Mac's screen is locked, and clicks wait on frames.
+    const drawn = await host.page.evaluate(() => new Promise(resolve => {
+      let frames = 0;
+      (function count() { frames++; requestAnimationFrame(count); })();
+      setTimeout(() => resolve(frames), 1000);
+    }));
+    if (drawn < 10) return t.skip('the browser is not drawing; unlock the screen');
+    assert.equal(await host.page.evaluate(() => navigator.webdriver), false);
+    assert.deepEqual(await host.page.evaluate(() => [innerWidth, innerHeight]), [1280, 720]);
+    const listening = () => {
+      try { return execFileSync('/usr/sbin/lsof', ['-nP', '-a', '-p', String(host.chromePid), '-iTCP', '-sTCP:LISTEN'], { encoding: 'utf8' }); }
+      catch { return ''; }
+    };
+    assert.equal(listening(), '', 'nothing to connect to');
+
+    await host.perform({ action: 'fill', target: { candidates: [{ css: '#code' }] }, value: { literal: 'typed' } }, pacing);
+    assert.equal(await host.page.locator('#code').inputValue(), 'typed');
+    assert.ok((await host.inspect()).elements.some(e => e.name === 'Sign in with'));
+    assert.ok((await host.screenshot()).jpeg.length > 1000);
+
+    await host.perform(click('button'), pacing);
+    await until('worked in the popup', () => host.page.url() === `${base}/popup`);
+    await host.perform(click('button'), pacing);
+    await until('came back from the popup', () => host.page.url() === `${base}/`);
+
+    await assert.rejects(host.perform({ action: 'goto', url: `${elsewhere}/` }, pacing), /originRefused/);
+    await host.page.evaluate(url => { location.href = url; }, `${elsewhere}/`);
+    await until('refused the way out', () => events.some(e => e.event === 'navigationRefused' && e.url === `${elsewhere}/`));
+    await new Promise(resolve => setTimeout(resolve, 500));
+    await host.perform({ action: 'goto', url: `${base}/` }, pacing);
+
+    await host.steer({ on: true });
+    await until('sent a picture', () => frames.length > 0);
+    for (const kind of ['down', 'up']) await host.input({ kind, x: 150 / 1280, y: 120 / 720, button: 'left', clicks: 1 });
+    for (const character of 'a@€') await host.input({ kind: 'type', text: character });
+    assert.equal(await host.page.locator('#code').inputValue(), 'a@€');
+    await host.steer({ on: false });
+
+    await host.perform({ action: 'goto', url: `${base}/set` }, pacing);
+    await host.close();
+    host = await launch(); hosts.push(host);
+    assert.match(await host.page.evaluate(() => document.cookie), /session=kept-over-restarts/, 'signed in still');
+    assert.deepEqual(await host.clearSession(), {});
+    assert.equal(await host.page.evaluate(() => document.cookie), '');
+    await host.close();
+
+    host = await launch({ scale: 2, window: { width: 1280, height: 720 } }); hosts.push(host);
+    const take = join(directory, 'frames');
+    await mkdir(take);
+    await host.startFrames({ dir: take });
+    await host.page.evaluate(() => { let n = 0; setInterval(() => { document.body.style.background = ++n % 2 ? '#fff' : '#eee'; }, 50); });
+    const latest = async () => {
+      const name = (await readdir(take)).filter(name => name.endsWith('.jpg')).sort().at(-1);
+      if (!name) return null;
+      const picture = await readFile(join(take, name));
+      for (let i = 2; i < picture.length;) {
+        const marker = picture[i + 1];
+        if (marker >= 0xc0 && marker <= 0xc3) return [picture.readUInt16BE(i + 7), picture.readUInt16BE(i + 5)];
+        i += 2 + picture.readUInt16BE(i + 2);
+      }
+      return null;
+    };
+    // The first frames can be a few pixels short while the window is still settling.
+    await until('filmed at the full size', async () => String(await latest()) === '2560,1440');
+  });
+
+test('drop-down lists and file pickers are put to the person, never opened in the browser',
+  { skip: !available, timeout: 60000 }, async t => {
+    const previousCwd = process.cwd(), directory = await mkdtemp(join(tmpdir(), 'aura-browser-host-lists-'));
+    const site = createServer((request, response) => {
+      response.setHeader('Content-Type', 'text/html');
+      response.end(`<body style="margin:0"><select id="s" style="position:absolute;left:100px;top:100px;width:200px;height:40px"
+        onchange="document.title=this.value"><option value="a">Alpha</option><option value="b">Beta</option></select>
+        <input type="file" id="f" style="position:absolute;left:100px;top:200px;width:300px;height:40px"
+        onchange="this.files[0].text().then(text => document.title = this.files[0].name + ':' + text)">`);
+    });
+    const base = await listen(site);
+    const events = [];
+    const host = new BrowserHost(event => events.push(event));
+    t.after(async () => {
+      await host.close().catch(() => {});
+      site.closeAllConnections(); await new Promise(resolve => site.close(resolve));
+      process.chdir(previousCwd);
+      await rm(directory, { recursive: true, force: true });
+    });
+    const note = join(directory, 'note.txt');
+    await writeFile(note, 'hello');
+    process.chdir(engine);
+    await host.launch({ executablePath: chrome, profileDir: join(directory, 'profile'), startURL: `${base}/`,
+      allowedOrigins: [base], window: { width: 1000, height: 600 }, scale: 1 });
+    await host.perform({ action: 'goto', url: `${base}/` }, pacing);
+    const until = async (what, check) => {
+      for (let i = 0; i < 250; i++) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 20)); }
+      assert.fail(`never ${what}`);
+    };
+    const click = async (x, y) => {
+      for (const kind of ['down', 'up']) await host.input({ kind, x: x / 1000, y: y / 600, button: 'left', clicks: 1 });
+    };
+    await host.steer({ on: true });
+    await until('sent a picture', () => events.some(e => e.event === 'frame'));
+
+    await click(150, 120);
+    const list = events.find(e => e.event === 'choose');
+    assert.deepEqual([list.options, list.selected], [['Alpha', 'Beta'], 0]);
+    await host.input({ kind: 'choose', index: 1 });
+    await until('chose', async () => await host.page.title() === 'b');
+
+    await click(150, 220);
+    await until('asked for a file', () => events.some(e => e.event === 'files'));
+    assert.equal(events.find(e => e.event === 'files').multiple, false);
+    await host.input({ kind: 'files', paths: [note] });
+    await until('read the file', async () => await host.page.title() === 'note.txt:hello');
+  });
+
+test('types a one-time code into one box or a row of them, and only on the host asked about',
+  { skip: !available, timeout: 60000 }, async t => {
+    const previousCwd = process.cwd(), directory = await mkdtemp(join(tmpdir(), 'aura-browser-host-code-'));
+    const site = createServer((request, response) => {
+      response.setHeader('Content-Type', 'text/html');
+      response.end(request.url === '/boxes'
+        ? `<div id="row">${'<input maxlength="1" style="width:30px">'.repeat(6)}</div><script>
+            const boxes = [...document.querySelectorAll('input')];
+            boxes.forEach((box, i) => box.addEventListener('input', () => {
+              boxes[i + 1]?.focus();
+              document.title = boxes.map(b => b.value).join('');
+            }));</script>`
+        : request.url === '/plain' ? '<input placeholder="Search"><input name="postcode">'
+        : `<form onsubmit="event.preventDefault(); document.title = 'sent ' + c.value">
+            <label>Verification code <input id="c"></label><button>Verify</button></form>`);
+    });
+    const base = await listen(site);
+    const host = new BrowserHost();
+    t.after(async () => {
+      await host.close().catch(() => {});
+      site.closeAllConnections(); await new Promise(resolve => site.close(resolve));
+      process.chdir(previousCwd);
+      await rm(directory, { recursive: true, force: true });
+    });
+    process.chdir(engine);
+    await host.launch({ executablePath: chrome, profileDir: join(directory, 'profile'), startURL: `${base}/`,
+      allowedOrigins: [base], window: { width: 1000, height: 600 }, scale: 1 });
+    const open = path => host.perform({ action: 'goto', url: `${base}${path}` }, pacing);
+    const at = new URL(base).host;
+
+    await open('/');
+    assert.deepEqual(await host.codeForm(), { host: at, label: 'Verification code' });
+    await assert.rejects(host.enterCode({ code: '123456', host: 'evil.test' }), /signInHostChanged/);
+    assert.equal(await host.page.locator('#c').inputValue(), '', 'nothing typed on the wrong host');
+    await host.enterCode({ code: '123 456', host: at });
+    assert.equal(await host.page.title(), 'sent 123456');
+
+    await open('/boxes');
+    assert.deepEqual(await host.codeForm(), { host: at, label: 'Code' });
+    await host.enterCode({ code: '482913', host: at });
+    assert.equal(await host.page.title(), '482913');
+
+    await open('/plain');
+    assert.deepEqual(await host.codeForm(), {});
   });

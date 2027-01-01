@@ -8,11 +8,12 @@ struct PersonRequestCard: View {
         switch request {
         case .signIn(let form, let answer):
             SignInCard(form: form, answer: answer).id(form.host)
+        case .code(let form, let answer):
+            CodeCard(form: form, answer: answer).id(form.host)
         case .takeOver(let handOver):
             CardFrame {
                 Text(handOver.reason).fixedSize(horizontal: false, vertical: true)
-                Text(handOver.screen == nil ? "Finish it in the browser window, then hand it back."
-                     : "Finish it on the page in the middle of Aura, then hand it back.")
+                Text("Finish it on the page in the middle of Aura, then hand it back.")
                     .foregroundStyle(AuraTheme.textSecondary)
                 Button("Hand Back to Aura", action: handOver.resume).buttonStyle(.borderedProminent)
             }
@@ -20,18 +21,56 @@ struct PersonRequestCard: View {
             CardFrame {
                 Text("Allow Aura to click “\(action)” on \(site)?").font(.system(size: 14, weight: .semibold))
                 Text("""
-                This may send, delete, pay or publish something and be hard to undo. When a scene is \
-                recorded it happens twice: once rehearsing and once filming.
+                This may delete or pay for something and be hard to undo. When a scene is recorded it happens \
+                twice: once rehearsing and once filming.
                 """)
                 .font(.system(size: 11))
                 .foregroundStyle(AuraTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button("Allow Once") { answer(true) }
-                    Button("Don't Allow") { answer(false) }.buttonStyle(.borderedProminent)
+                    Button("Allow Once") { answer(.once) }
+                    Button("Always Allow") { answer(.always) }
+                        .help("Stop asking about this button on \(site). Settings, under Browser, undoes it.")
+                    Spacer()
+                    Button("Don't Allow") { answer(.refused) }.buttonStyle(.borderedProminent)
                 }
             }
         }
+    }
+}
+
+/// Asks for a one-time code. It is typed into the page by Aura and shown to nobody.
+private struct CodeCard: View {
+    let form: CodeForm
+    let answer: (CodeAnswer) -> Void
+    @State private var code = ""
+
+    var body: some View {
+        CardFrame {
+            Label("Code for \(form.host)", systemImage: "lock.shield").font(.system(size: 14, weight: .semibold))
+            Text("Aura types it into the page. It is not saved, and the agent never sees it.")
+                .font(.system(size: 11)).foregroundStyle(AuraTheme.textSecondary)
+            SecureField(form.label, text: $code)
+                .textContentType(.oneTimeCode)
+                .onSubmit(send)
+            HStack {
+                Button("Enter Code", action: send)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(cleaned.isEmpty)
+                Button("I'll Type It Myself") { answer(.byHand) }
+                Spacer()
+                Button("Cancel") { answer(.cancelled) }
+            }
+        }
+    }
+
+    private var cleaned: String { code.filter { $0.isLetter || $0.isNumber } }
+
+    private func send() {
+        guard !cleaned.isEmpty else { return }
+        let given = cleaned
+        code = ""
+        answer(.entered(given))
     }
 }
 

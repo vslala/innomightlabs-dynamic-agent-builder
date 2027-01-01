@@ -7,19 +7,40 @@ import Combine
 final class ProjectSession: ObservableObject {
     @Published private(set) var project: StudioProject
     @Published private(set) var items: [ChatItem]
-    @Published private(set) var isWorking = false
+    @Published private(set) var isWorking = false {
+        didSet { if isWorking != oldValue { showsBrowser = nil } }
+    }
     /// Something outside Aura's tools the agent wants to do.
     @Published private(set) var permission: PermissionRequest?
     @Published private(set) var scenes: [VideoScene]
     /// The scene last jumped to, highlighted in the panels.
     @Published var selectedScene: String?
     @Published var tab = InspectorTab.chat
+    /// Whether the person asked for the browser or the video in the middle. Nil follows the agent:
+    /// the browser while it works, the video otherwise.
+    @Published var showsBrowser: Bool?
+    /// What the agent's browser shows.
+    lazy var live: LiveBrowser = {
+        let live = LiveBrowser(file: store.liveView(project.id))
+        live.onOpenChange = { [weak self] open in
+            self?.browserIsOpen = open
+            if !open { self?.showsBrowser = nil }
+        }
+        return live
+    }()
+    @Published private(set) var browserIsOpen = false
+
+    /// Whether the browser has the middle of the studio: the person has it, or it is open and either
+    /// they asked for it or the agent is at work.
+    var isBrowsing: Bool {
+        if case .takeOver = toolbox.request { return true }
+        return browserIsOpen && (showsBrowser ?? isWorking)
+    }
     /// Words to add to what is being written, such as a library asset picked to use.
     @Published var mentioned: String?
     /// Counts changes to the library, so the panel showing it reads it again.
     @Published private(set) var libraryRevision = 0
     var assets: AssetLibrary { takes.assets }
-    private let handBack = HandBackPanel()
     /// Choices made on a question card and not yet sent.
     @Published var drafts: [UUID: [String: QuestionSet.Answer]] = [:]
     /// Files chosen and not yet sent.
@@ -73,7 +94,14 @@ final class ProjectSession: ObservableObject {
         toolbox.onScenesChanged = { [weak self] scene in self?.refreshScenes(show: scene) }
         toolbox.onExport = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
         toolbox.onLibraryChanged = { [weak self] in self?.libraryRevision += 1 }
-        toolbox.$request.dropFirst().sink { [handBack] request in handBack.follow(request) }.store(in: &subscriptions)
+        toolbox.onSignedIn = { [weak self] host in
+            self?.append(.signedIn(host))
+            self?.startsNewMessage = true
+            self?.save()
+        }
+        toolbox.$request.dropFirst().sink { request in
+            if request != nil { NSApp.requestUserAttention(.informationalRequest) }
+        }.store(in: &subscriptions)
         toolbox.onQuestions = { [weak self] questions in
             self?.append(.questions(questions))
             // What the agent says after asking belongs below the card.
@@ -193,9 +221,9 @@ final class ProjectSession: ObservableObject {
     }
     private let latest: Latest
 
-    func browserPreferenceChanged() {
-        guard !isWorking else { return }
-        Task { await toolbox.browserPreferenceChanged() }
+    /// The person takes the agent's browser for themselves.
+    func takeOver() {
+        Task { await toolbox.takeOver() }
     }
 
     func rename(_ title: String) {
