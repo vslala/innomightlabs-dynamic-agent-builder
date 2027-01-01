@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | 🚧 In progress |
+| Status | ✅ Implemented |
 | Owner | vslala |
 | Last reviewed | 2027-01-01 |
 | Depends on | [LLD-railway-api-migration.md](../api/docs/LLD-railway-api-migration.md), [LLD-plugin-downloads-release.md](../api/docs/LLD-plugin-downloads-release.md) (the existing GitHub OIDC provider) |
@@ -16,20 +16,27 @@
 
 ## Implementation notes
 
-Built on 2027-01-01. The first deploy from GitHub is still to run. Where the code differs from the design below:
+Built and first deployed from GitHub on 2027-01-01 (`api-v1.0.46`). The code is the source of truth; where it
+differs from the snippets below:
 
 - **Releases.** After a deploy the workflow publishes a GitHub Release for the new `api-v<version>` tag, with the
   commit subjects since the previous tag that touched what Railway runs.
 - **Log level.** `.envrc` now has `PROD_LOG_LEVEL=INFO`.
-- **Same fingerprint on both systems.** The deploy script sorts with `LC_ALL=C`. macOS and Linux otherwise order
-  the files differently, which redeploys services on every switch of route. The CLI runner redeploys once for it.
-- **`grep -q` race.** The service lookup no longer pipes into `grep -q`, which `pipefail` could report as
-  "service not found".
-- **Hardening in the workflow.** The values whose names look secret are registered with GitHub's log masking; the
-  Railway CLI is installed before the AWS credentials exist; `setup-uv` is pinned to a commit; a missing
-  `RAILWAY_TOKEN` fails with a clear message.
-- **Token.** A Railway CLI login can't create a project token (Railway answers "Not Authorized"), so it is made in
-  the dashboard.
+- **Same fingerprint on both systems.** The deploy script sorts with `LC_ALL=C`; macOS and Linux otherwise order
+  the files differently, which redeploys services on every switch of route.
+- **Failed service lookup.** It now ends the deploy. Before, it read as "service missing" and the script went on to
+  create one. The lookup also no longer pipes into `grep -q`, which `pipefail` could report the same way.
+- **Railway CLI.** The workflow downloads the release binary and checks its checksum. The npm package fetches the
+  binary from an install script, which the runner's npm blocks, so the first run failed (nothing changed).
+- **Hardening.** Values whose names look secret are registered with GitHub's log masking; the CLI is installed
+  before the AWS credentials exist; `setup-uv` is pinned to a commit; a missing `RAILWAY_TOKEN` says so.
+- **Token.** A Railway CLI login can't create a project token ("Not Authorized"), so it is made in the dashboard.
+- **Upgrading the CLI.** Change the version and checksum together in the workflow.
+
+### Rolling back
+
+Redeploy an earlier deployment from the Railway dashboard (service → Deployments → Redeploy), or check out an
+earlier `api-v<version>` tag and run the local deploy with `FORCE_DEPLOY=true`.
 
 ## Context and problem
 
@@ -443,13 +450,12 @@ Rolling back is deleting the workflow; the local route doesn't change.
 | Check | How | State |
 | --- | --- | --- |
 | Filtered file gives the same Railway variables | Deploy script against a fake `railway`, both files | Done: identical |
-| Helper uploads only what the deploy reads | `python3 scripts/test_publish_deploy_env.py` | Done |
-| Deploy script calls the upload, and survives its failure | `scripts/test_deploy_prod_railway.py` | Done: 13 script tests pass on macOS and Linux |
-| API tests | `uv run pytest` | Done on macOS: 3,914 pass |
-| What a GitHub deploy would change | Uploaded parameter and live variables, fake `railway` | Done: only `LOG_LEVEL` and the version |
-| API tests on Linux | First workflow run | Open |
-| Project token can drive the script | First deploy | Open |
-| Workflow logs hold no secrets | Search the first run's log for every secret value | Open |
+| Upload, deploy script and lookup failures | `python3 -m unittest discover -s scripts -p 'test_*deploy*.py'` | Done: 14 pass on macOS and Linux |
+| API tests | `uv run pytest`, locally and in the workflow | Done: pass on macOS and Linux |
+| Project token can drive the script | First deploy | Done |
+| Production after the first GitHub deploy | Health, A2A discovery, service logs, variable changes | Done: only `LOG_LEVEL`, version and fingerprints changed |
+| Local route agrees with the GitHub deploy | Local script against a fake `railway` and live variables | Done: API and CLI runner unchanged |
+| Workflow logs hold no secrets | Every secret value searched for in the run logs | Done: none found |
 
 ## Security
 

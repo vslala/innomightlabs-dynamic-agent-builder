@@ -102,7 +102,7 @@ jobs:
           fi
           env -i HOME="$HOME" PATH="$PATH" RAILWAY_TOKEN="$RAILWAY_TOKEN" \
             VERSION_BUMP="$BUMP" FORCE_DEPLOY="$FORCE" PUBLISH_DEPLOY_ENV=false \
-            bash scripts/deploy_prod_railway.sh < <(yes yes)
+            bash scripts/deploy_prod_railway.sh < <(yes yes 2>/dev/null)
 
       - name: Publish the release
         env:
