@@ -76,3 +76,46 @@ resource "aws_iam_role_policy" "github_actions_artifact_publisher" {
     ]
   })
 }
+
+# The GitHub API deploy (.github/workflows/deploy-api.yml) may read the one parameter holding its values.
+resource "aws_iam_role" "github_actions_api_deployer" {
+  name = "${var.project_name}-github-api-deployer"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Federated = aws_iam_openid_connect_provider.github_actions.arn }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = {
+          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub" = "repo:${var.github_actions_repository}:environment:production-api"
+        }
+      }
+    }]
+  })
+
+  tags = {
+    Name        = "${var.project_name}-github-api-deployer"
+    Environment = var.environment
+  }
+}
+
+resource "aws_iam_role_policy" "github_actions_api_deployer" {
+  name = "read-deploy-env"
+  role = aws_iam_role.github_actions_api_deployer.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "ssm:GetParameter"
+      Resource = "arn:aws:ssm:us-east-1:${data.aws_caller_identity.current.account_id}:parameter/innomightlabs/prod/deploy-env"
+    }]
+  })
+}
+
+output "github_actions_api_deployer_role_arn" {
+  value = aws_iam_role.github_actions_api_deployer.arn
+}

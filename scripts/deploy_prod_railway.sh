@@ -25,11 +25,12 @@ command -v railway >/dev/null 2>&1 || {
 }
 
 railway_service_exists() {
-  local service_name="$1"
-  railway service list \
+  local service_name="$1" services
+  services="$(railway service list \
     --project "$RAILWAY_PROJECT_ID" \
     --environment "$RAILWAY_ENVIRONMENT" \
-    --json | grep -q "\"name\"[[:space:]]*:[[:space:]]*\"$service_name\""
+    --json)" || return 1
+  grep -q "\"name\"[[:space:]]*:[[:space:]]*\"$service_name\"" <<<"$services"
 }
 
 require_railway_service() {
@@ -76,7 +77,7 @@ fingerprint() {
   local dir="$1"
   shift
   {
-    (cd "$dir" && git ls-files -z --cached --others --exclude-standard | sort -z | xargs -0 shasum -a 256 2>/dev/null) || true
+    (cd "$dir" && git ls-files -z --cached --others --exclude-standard | LC_ALL=C sort -z | xargs -0 shasum -a 256 2>/dev/null) || true
     printf '%s\n' "$@"
   } | shasum -a 256 | cut -d' ' -f1
 }
@@ -560,6 +561,12 @@ if [[ "$REPLY" != "yes" ]]; then
   echo ""
   echo "Deployment cancelled."
   exit 1
+fi
+
+# GitHub deploys read their values from Parameter Store; keep that copy current (docs/LLD-ci-backend-deploy.md).
+if [[ "${PUBLISH_DEPLOY_ENV:-true}" == "true" ]]; then
+  "$SCRIPT_DIR/publish_deploy_env.sh" ||
+    echo "Warning: couldn't upload the deploy values. GitHub deploys will use the last uploaded ones." >&2
 fi
 
 if [[ "${deploy_cli_runner:-false}" == "true" ]]; then

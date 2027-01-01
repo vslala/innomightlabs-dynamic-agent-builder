@@ -154,6 +154,14 @@ Each one:
 4. Prompts before `terraform apply`  
    (prod requires a stronger confirmation)
 
+### Backend (API on Railway)
+Two routes run the same script:
+- **Local:** `scripts/deploy_prod_railway.sh`. It also uploads the values the deploy reads to AWS Parameter Store.
+- **GitHub:** Actions → *Deploy API to Railway* → *Run workflow* on `main`. It ships what is on `main`, so push
+  first. Each deploy of the API is tagged `api-v<version>` and published as a release.
+
+Design: [`docs/LLD-ci-backend-deploy.md`](docs/LLD-ci-backend-deploy.md).
+
 ### Local env shortcut
 For local development, source:
 ```bash

@@ -310,6 +310,9 @@ def test_backfill_indexes_legacy_unfinished_rows_once(dynamodb_table):
         is_agent2agent_enabled=True, **agent_fields(OWNER),
     )
     table.put_item(Item=agent.to_dynamo_item())
+    # Production still holds agents' rows from before accounts, beside their current ones: never index those.
+    leftover = {key: value for key, value in agent.to_dynamo_item().items() if key not in ("account_id", "owner_id")}
+    table.put_item(Item={**leftover, "pk": f"User#{OWNER}"})
     # A finished row is not the reaper's business.
     table.put_item(Item=_crawl_job(CrawlJobStatus.COMPLETED).to_dynamo_item())
 

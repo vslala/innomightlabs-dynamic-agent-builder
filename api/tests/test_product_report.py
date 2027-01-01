@@ -8,7 +8,10 @@ import boto3
 from moto import mock_aws
 import pytest
 
-from scripts.product_report import FIELDS, build_report, main, parse_time, render_html, scan_metadata
+# The report script is gitignored, so a clean checkout (CI) doesn't have it.
+pytest.importorskip("scripts.product_report")
+
+from scripts.product_report import FIELDS, build_report, main, parse_time, render_html, scan_metadata  # noqa: E402
 
 END = datetime(2026, 10, 24, 12, tzinfo=UTC)
 START = END - timedelta(days=30)

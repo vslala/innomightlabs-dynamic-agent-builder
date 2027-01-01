@@ -95,7 +95,8 @@ def writes_for(item: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
             target_pk=item["pk"], target_sk=item["sk"],
             queued_at=str(item.get("created_at") or ""),
         )))
-    if entity_type == "Agent" and item.get("is_agent2agent_enabled"):
+    # Only the account's row is the agent: rows under User# are leftovers from before accounts, and can't be read.
+    if entity_type == "Agent" and item.get("is_agent2agent_enabled") and item["pk"].startswith("Account#"):
         writes.append(("marker", work_queue.marker_item(
             A2A_DIRECTORY, item["agent_id"],
             target_pk=item["pk"], target_sk=item["sk"],

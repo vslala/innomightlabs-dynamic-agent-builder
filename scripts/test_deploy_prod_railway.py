@@ -68,6 +68,10 @@ class DeployProductionTests(unittest.TestCase):
         shutil.copy2(SCRIPT, self.root / "scripts" / SCRIPT.name)
         self.executable("scripts/generate_tfvars.sh", "#!/bin/sh\nexit 0\n")
         self.executable(
+            "scripts/publish_deploy_env.sh",
+            "#!/bin/sh\necho published >> publish.log\nexit ${MOCK_PUBLISH_EXIT:-0}\n",
+        )
+        self.executable(
             "scripts/next_version.sh",
             f"#!{sys.executable}\nfrom pathlib import Path\n"
             "p = Path('version-counter')\n"
@@ -198,6 +202,16 @@ class DeployProductionTests(unittest.TestCase):
         self.assertEqual(self.state()["uploads"], SERVICES + ["InnomightLabs API"])
         self.successful_deploy()
         self.assertEqual(self.state()["uploads"], SERVICES + ["InnomightLabs API"])
+
+    def test_deploy_uploads_the_values_for_github_unless_told_not_to(self) -> None:
+        self.successful_deploy()
+        self.successful_deploy(PUBLISH_DEPLOY_ENV="false")
+        self.assertEqual((self.root / "publish.log").read_text(), "published\n")
+
+    def test_failed_upload_warns_and_still_deploys(self) -> None:
+        result = self.successful_deploy(MOCK_PUBLISH_EXIT="1")
+        self.assertIn("couldn't upload the deploy values", result.stderr)
+        self.assertEqual(self.state()["uploads"], SERVICES)
 
     def test_force_deploy_still_redeploys_all_services(self) -> None:
         self.successful_deploy()

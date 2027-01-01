@@ -1,0 +1,109 @@
+name: Deploy API to Railway
+
+# The second deploy route (docs/LLD-ci-backend-deploy.md): the same script as a local deploy, with the values each
+# local deploy uploads to Parameter Store. This repository is public, so these logs are too.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "API version bump"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      force:
+        description: "Redeploy services even if unchanged"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One deploy at a time, and never cancel one halfway.
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v10.4.2
+
+      - name: API tests
+        working-directory: api
+        run: uv run --frozen pytest -q
+
+      - name: Deploy script tests
+        run: python3 -m unittest discover -s scripts -p 'test_*deploy*.py' -v
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment: production-api
+    permissions:
+      contents: write # the api-v<version> tag and its release
+      id-token: write # the AWS role
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Before the AWS credentials exist, so the package's install script can't see them.
+      - name: Install the Railway CLI
+        run: npm install -g @railway/cli@4.61.1
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: us-east-1
+
+      - name: Read the production values
+        run: |
+          umask 077
+          aws ssm get-parameter --name /innomightlabs/prod/deploy-env --with-decryption \
+            --query Parameter.Value --output text | base64 -d | gunzip > .envrc
+          # GitHub only masks its own secrets. Have it redact these too, in case anything ever echoes one.
+          # shellcheck disable=SC2016 # the inner shell expands these
+          env -i bash -c '
+            set -a; source ./.envrc; set +a
+            for name in $(compgen -e); do
+              case "$name" in *SECRET* | *KEY* | *TOKEN* | *PASSWORD*) ;; *) continue ;; esac
+              while IFS= read -r line; do
+                if ((${#line} >= 8)); then echo "::add-mask::${line//%/%25}"; fi
+              done <<<"${!name}"
+            done'
+
+      - name: Deploy
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          BUMP: ${{ inputs.bump }}
+          FORCE: ${{ inputs.force }}
+        # A clean environment, so the runner's own AWS and GitHub tokens are never forwarded to production.
+        run: |
+          if [[ -z "$RAILWAY_TOKEN" ]]; then
+            echo "::error::Add the RAILWAY_TOKEN secret to the production-api environment (a Railway project token)."
+            exit 1
+          fi
+          env -i HOME="$HOME" PATH="$PATH" RAILWAY_TOKEN="$RAILWAY_TOKEN" \
+            VERSION_BUMP="$BUMP" FORCE_DEPLOY="$FORCE" PUBLISH_DEPLOY_ENV=false \
+            bash scripts/deploy_prod_railway.sh < <(yes yes)
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The deploy script tags HEAD only when it deployed the API.
+          tag="$(git tag --points-at HEAD --list 'api-v*' --sort=-v:refname | head -n1)"
+          if [[ -z "$tag" ]] || gh release view "$tag" >/dev/null 2>&1; then
+            echo "No new API version to release."
+            exit 0
+          fi
+          previous="$(git tag --list 'api-v*' --sort=-v:refname | grep -x -A1 "$tag" | sed -n 2p)"
+          git log --no-merges --pretty='- %s (%h)' "${previous:+$previous..}$tag" -- \
+            api infra-cli-runner ollama-embeddings scripts/deploy_prod_railway.sh > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" --verify-tag --title "API ${tag#api-v}" --notes-file "$RUNNER_TEMP/notes.md"
