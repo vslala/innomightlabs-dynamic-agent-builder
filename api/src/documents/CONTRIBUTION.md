@@ -30,6 +30,11 @@ documents/
 - **Documents sent with a message** (a conversation's): `submit(..., sent_with_a_message=True)` records
   `attached_at = 0`; `attach` sets when it was sent; `sweep_unsent` removes those never sent. `None` means the owner
   doesn't attach documents (a knowledge base) or the document predates attaching: the sweep never touches it.
+- **The reaper and the unsent sweep never scan.** An in-flight document carries `gsi2_pk=DocumentInFlight`
+  (set in `to_dynamo_item`, removed by `save_in_flight` when a worker finishes it, re-set by `claim`/`renew`);
+  an unsent one has a work-queue marker (`Work#DocumentUnsent#{kind}`, `src/common/work_queue.py`), because a
+  document can be in flight and unsent at once and has only one `gsi2_pk`. `save` syncs the marker;
+  `mark_attached` and `delete` remove it.
 - **A worker saves only its own fields** (`save_in_flight` is an update without `attached_at`): the owner can change
   a document while it is being read.
 

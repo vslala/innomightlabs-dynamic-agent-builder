@@ -16,7 +16,7 @@ db/
   `self.dynamodb = get_dynamodb_resource(); self.table = self.dynamodb.Table(settings.dynamodb_table)`.
   Never call `boto3.resource("dynamodb")` directly: an uncached resource costs a new connection pool and TLS handshake.
 - The cache is per thread (`threading.local`), not global: boto3 resources are not documented thread-safe and some
-  repository work runs in `asyncio.to_thread`.
+  repository work runs in `asyncio.to_thread`. Creating one takes a lock: boto3's default session isn't thread-safe.
 - `settings.dynamodb_endpoint` set means local DynamoDB (dummy credentials); otherwise AWS in `settings.aws_region`.
   See `../LOCAL_DYNAMODB.md`.
 - Key design, item shapes and queries belong in the owning module's `repository.py`, not here. Decimal handling is in `src/utils/dynamodb.py`.

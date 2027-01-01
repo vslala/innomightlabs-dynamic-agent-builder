@@ -28,7 +28,7 @@ src/scheduler/
 - **Timing is a strategy list.** `timing.py` has `TIMINGS` and `timing_for`. A schedule with `run_at` is one-time and becomes `COMPLETED` after its run; otherwise it needs a 5-field `cron_expression`. Do not add `if run_at` branches elsewhere.
 - **Idempotent dispatch.** `ScheduleRun.deterministic_run_id` plus `save_run_once` (conditional put) means two processes ticking the same minute produce one run; the loser records `SKIPPED` (`duplicate_dispatch`). `mark_dispatched` runs in `finally`, so a failed run still advances `next_run_at`.
 - **Backends.** `SCHEDULER_BACKEND` (default `in_app`) selects the adapter in `backends/factory.py`. `SCHEDULER_RUNTIME_ENABLED` turns the runtime off (tests, Lambda). Both are in `config/settings.py`.
-- **Reapers.** Intervals come from settings (`crawl_job_reaper_interval_seconds`, `chat_turn_reaper_interval_seconds`, ...). `_reap` swallows exceptions so one failing reaper cannot stop the scheduler. Import heavy modules inside the reaper method (see `_recover_blueprint_applies`).
+- **Reapers.** Intervals come from settings (`crawl_job_reaper_interval_seconds`, `chat_turn_reaper_interval_seconds`, ...). `_reap` runs each in a thread (they are blocking boto3, and the scheduler shares the API's event loop) and swallows exceptions so one failing reaper cannot stop the scheduler. Create repositories inside the function it runs. Work that schedules tasks, like starting an automation run, stays on the loop. Import heavy modules inside the reaper method (see `_recover_blueprint_applies`).
 - `executors.PhaseOneTargetExecutor` is not wired into the dispatcher; do not copy it.
 
 ```mermaid

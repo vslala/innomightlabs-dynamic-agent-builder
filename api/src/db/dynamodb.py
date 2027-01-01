@@ -24,6 +24,9 @@ import boto3
 from src.config import settings
 
 _local = threading.local()
+#: Caching per thread isn't enough: boto3 builds every resource and client from one default session,
+#: which two threads can't safely do at once (the reapers fall due together, each on its own thread).
+_building = threading.Lock()
 
 
 def _connection_kwargs() -> dict[str, str]:
@@ -49,7 +52,8 @@ def get_dynamodb_resource():
     """
     resource = getattr(_local, "resource", None)
     if resource is None:
-        resource = boto3.resource("dynamodb", **_connection_kwargs())
+        with _building:
+            resource = boto3.resource("dynamodb", **_connection_kwargs())
         _local.resource = resource
     return resource
 
@@ -66,7 +70,8 @@ def get_dynamodb_client():
     """
     client = getattr(_local, "client", None)
     if client is None:
-        client = boto3.client("dynamodb", **_connection_kwargs())
+        with _building:
+            client = boto3.client("dynamodb", **_connection_kwargs())
         _local.client = client
     return client
 

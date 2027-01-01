@@ -79,7 +79,10 @@ use it, so put new lifecycle behaviour there, not in the route. Repository: only
 Agents belong to an account and have an `owner_id`; names are unique per owner. `AgentRepository.get(agent_id)` uses
 the GSI, which is eventually consistent, so right after a write read with `find_in_account`. Turn rows share a
 partition with messages; they never collide because message queries filter on `MESSAGE#`.
-`list_agent2agent_enabled` is a scan by design (documented in its docstring); do not copy it.
+`list_agent2agent_enabled` reads one marker per enabled agent (`Work#A2AAgent`), kept by `save` / `delete`. A turn's and a tool
+job's `gsi2` keys are spent on get-by-id, so their reapers find unfinished work through a work-queue marker
+(`src/common/work_queue.py`, queues `ConversationTurn` / `ToolJob`): written in the same transaction as the row,
+deleted when it settles, orphans cleaned up by the reaper. Never scan for stale turns or jobs.
 
 **Access.** Dashboard routes get the agent through `require_agent(principal, agent_id, "agents:<Action>")` or
 `Depends(agent_with("agents:Update"))`: 404 if the agent is not in the caller's account, 403 if the IAM action

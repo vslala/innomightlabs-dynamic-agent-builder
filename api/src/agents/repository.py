@@ -1,5 +1,5 @@
 from ..db import get_dynamodb_resource
-from boto3.dynamodb.conditions import Key, Attr
+from boto3.dynamodb.conditions import Key
 from datetime import datetime, timezone
 from typing import Any, Optional
 import logging
@@ -7,9 +7,13 @@ import logging
 from pydantic import BaseModel, Field
 
 from src.agents.models import Agent
+from src.common import work_queue
 from src.config import settings
 
 log = logging.getLogger(__name__)
+
+#: One marker per A2A-enabled agent (`src/common/work_queue.py`), so public discovery never scans the table.
+A2A_DIRECTORY = "A2AAgent"
 
 
 class AgentPage(BaseModel):
@@ -26,6 +30,7 @@ class AgentRepository:
         sk: Agent#{agent_id}
         gsi2: Agent#{agent_id} / Agent   agent ids are global, so credentials, schedules and
               automations find an agent by id alone and act as its account and owner
+        A2A-enabled agents also have a marker (gsi2_pk Work#A2AAgent) for public discovery
 
     Finding an agent is not authorizing its use: dashboard routes check the caller's permissions
     (`principal.require`), credentials are bound to the agent they were issued for.
@@ -45,6 +50,13 @@ class AgentRepository:
             agent.updated_at = datetime.now(timezone.utc)
 
         self.table.put_item(Item=agent.to_dynamo_item())
+        if agent.is_agent2agent_enabled:
+            work_queue.put_marker(
+                self.table, A2A_DIRECTORY, agent.agent_id,
+                target_pk=agent.pk, target_sk=agent.sk, queued_at=agent.created_at.isoformat(),
+            )
+        elif existing and existing.is_agent2agent_enabled:
+            work_queue.delete_marker(self.table, A2A_DIRECTORY, agent.agent_id)
         log.info(f"Saved agent {agent.agent_id} in account {agent.account_id}")
         return agent
 
@@ -106,6 +118,7 @@ class AgentRepository:
     def delete(self, account_id: str, agent_id: str) -> bool:
         try:
             self.table.delete_item(Key={"pk": f"Account#{account_id}", "sk": f"Agent#{agent_id}"})
+            work_queue.delete_marker(self.table, A2A_DIRECTORY, agent_id)
             log.info(f"Deleted agent {agent_id} from account {account_id}")
             return True
         except Exception as e:
@@ -118,55 +131,23 @@ class AgentRepository:
         limit: int = 50,
         cursor: Optional[dict] = None,
     ) -> AgentPage:
-        """
-        List agents enabled for public Agent2Agent discovery.
-
-        V1 intentionally scans Agent rows to avoid duplicating agent metadata or
-        adding pointer items. If discovery volume grows, replace this with a GSI
-        on the Agent row keyed by is_agent2agent_enabled.
-        """
-        bounded_limit = max(1, min(limit, 100))
+        """A page of the agents enabled for public Agent2Agent discovery, through their markers. A marker whose
+        agent is gone or no longer enabled is deleted here."""
+        markers, next_cursor = work_queue.page_markers(
+            self.table, A2A_DIRECTORY, limit=max(1, min(limit, 100)), cursor=cursor
+        )
+        targets = work_queue.get_targets(self.dynamodb, self.table.name, markers)
         agents: list[Agent] = []
-        exclusive_start_key = cursor
-
-        while len(agents) < bounded_limit:
-            scan_kwargs = {
-                "FilterExpression": Attr("entity_type").eq("Agent")
-                & Attr("is_agent2agent_enabled").eq(True),
-                "Limit": bounded_limit,
-            }
-            if exclusive_start_key:
-                scan_kwargs["ExclusiveStartKey"] = exclusive_start_key
-
-            response = self.table.scan(**scan_kwargs)
-            agents.extend(
-                Agent.from_dynamo_item(item)
-                for item in response.get("Items", [])
-            )
-            exclusive_start_key = response.get("LastEvaluatedKey")
-            if not exclusive_start_key:
-                break
-
-        return AgentPage(items=agents[:bounded_limit], cursor=exclusive_start_key)
+        for marker in markers:
+            item = targets.get((marker["target_pk"], marker["target_sk"]))
+            agent = Agent.from_dynamo_item(item) if item else None
+            if agent is None or not agent.is_agent2agent_enabled:
+                work_queue.delete_marker(self.table, A2A_DIRECTORY, marker["marker_id"])
+                continue
+            agents.append(agent)
+        return AgentPage(items=agents, cursor=next_cursor)
 
     def find_agent2agent_enabled_by_id(self, agent_id: str) -> Optional[Agent]:
-        """Find a single A2A-enabled agent by id using the v1 scan-based discovery path."""
-        exclusive_start_key = None
-        while True:
-            scan_kwargs = {
-                "FilterExpression": Attr("entity_type").eq("Agent")
-                & Attr("is_agent2agent_enabled").eq(True)
-                & Attr("agent_id").eq(agent_id),
-                "Limit": 100,
-            }
-            if exclusive_start_key:
-                scan_kwargs["ExclusiveStartKey"] = exclusive_start_key
-
-            response = self.table.scan(**scan_kwargs)
-            items = response.get("Items", [])
-            if items:
-                return Agent.from_dynamo_item(items[0])
-
-            exclusive_start_key = response.get("LastEvaluatedKey")
-            if not exclusive_start_key:
-                return None
+        """A single A2A-enabled agent by id: the gsi2 id lookup, not a scan."""
+        agent = self.get(agent_id)
+        return agent if agent and agent.is_agent2agent_enabled else None

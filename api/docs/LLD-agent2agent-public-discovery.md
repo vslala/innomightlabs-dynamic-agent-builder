@@ -126,7 +126,7 @@ Do not duplicate existing agent metadata into A2A-specific fields. The Agent Car
 - `agent_id` -> Agent Card service URL
 - `agent_provider` and `agent_model` stay internal and are not published unless a future version explicitly exposes safe capability metadata.
 
-V1 can discover enabled agents by adding a repository method that scans existing Agent rows and filters `is_agent2agent_enabled = true`. This keeps the data model simple and avoids new DynamoDB item types while the feature proves usage. If A2A discovery volume grows, add a GSI on the same Agent row later; do not add duplicate pointer rows.
+Discovery lists enabled agents through one marker item per agent (`pk = Work#A2AAgent#{agent_id}`, `gsi2_pk = Work#A2AAgent`, `src/common/work_queue.py`), written and removed by `AgentRepository.save` / `delete`. The agents are then batch-read, so a public request never scans the table. The first version scanned Agent rows; the Agent row's own `gsi2` keys are spent on get-by-id.
 
 ## A2A Task Model
 
@@ -539,8 +539,7 @@ Add to `AgentRepository`:
 
 ```python
 def list_agent2agent_enabled(self, *, limit: int, cursor: str | None = None) -> tuple[list[Agent], str | None]:
-    # V1: scan Agent rows and filter is_agent2agent_enabled.
-    # Future: replace with a GSI on the Agent row if discovery volume requires it.
+    # A page of the Work#A2AAgent markers on gsi2, then a batch read of those agents.
 ```
 
 For known `agent_id` requests, avoid public unauthenticated lookup when possible:

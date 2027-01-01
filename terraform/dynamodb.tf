@@ -2,12 +2,19 @@
 # pk = partition key (e.g., User#{email})
 # sk = sort key (e.g., User#Metadata, User#Agent#{agent_id})
 resource "aws_dynamodb_table" "main" {
-  name         = "${var.project_name}-main"
-  billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "pk"
-  range_key    = "sk"
+  name             = "${var.project_name}-main"
+  billing_mode     = "PAY_PER_REQUEST"
+  hash_key         = "pk"
+  range_key        = "sk"
   stream_enabled   = true
   stream_view_type = "NEW_AND_OLD_IMAGES"
+
+  # Everything lives in this one table: refuse to delete it, and keep continuous backups that can be
+  # restored (into a new table) to any second of the last 35 days.
+  deletion_protection_enabled = true
+  point_in_time_recovery {
+    enabled = true
+  }
 
   attribute {
     name = "pk"

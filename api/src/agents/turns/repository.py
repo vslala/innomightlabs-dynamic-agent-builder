@@ -4,6 +4,10 @@ See api/docs/LLD-async-chat-turns.md ("Data Model") for why these three access
 patterns need no new GSI: `gsi2` already exists for id lookups, and turn rows
 live in the same `CONVERSATION#` partition as messages without colliding with
 any message query (all of which filter on the `MESSAGE#` sort-key prefix).
+
+The turn's own `gsi2` keys are spent on that id lookup, so the reaper finds
+running turns through a work-queue marker instead (`src/common/work_queue.py`):
+written with the turn, deleted when it finishes.
 """
 
 from __future__ import annotations
@@ -12,14 +16,18 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from boto3.dynamodb.conditions import Attr, Key
+from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
 from src.agents.turns.models import ConversationTurn, ConversationTurnStatus
+from src.common import work_queue
 from src.config import settings
 from src.db import get_dynamodb_resource
 
 log = logging.getLogger(__name__)
+
+#: The work queue running turns are in, for the reaper.
+TURN_QUEUE = "ConversationTurn"
 
 _STALE_TURN_ERROR = (
     "This response stopped before it finished because the server restarted. "
@@ -33,11 +41,24 @@ class ConversationTurnRepository:
         self.table = self.dynamodb.Table(settings.dynamodb_table)
 
     def create(self, turn: ConversationTurn) -> ConversationTurn:
-        self.table.put_item(
-            Item=turn.to_dynamo_item(),
-            ConditionExpression="attribute_not_exists(pk) AND attribute_not_exists(sk)",
-        )
+        # The turn and its reaper marker, all or nothing: a running turn with no
+        # marker would never be reaped if its process died.
+        writes: list[dict[str, Any]] = [
+            {"Put": {"TableName": self.table.name, "Item": turn.to_dynamo_item(),
+                     "ConditionExpression": "attribute_not_exists(pk) AND attribute_not_exists(sk)"}},
+        ]
+        if turn.status == ConversationTurnStatus.RUNNING:
+            writes.append({"Put": {"TableName": self.table.name, "Item": self._marker(turn)}})
+        self.table.meta.client.transact_write_items(TransactItems=writes)
         return turn
+
+    @staticmethod
+    def _marker(turn: ConversationTurn) -> dict[str, Any]:
+        return work_queue.marker_item(
+            TURN_QUEUE, turn.turn_id,
+            target_pk=turn.pk, target_sk=turn.sk,
+            queued_at=turn.created_at.isoformat(), ttl=turn.ttl,
+        )
 
     def find_by_id(self, turn_id: str) -> ConversationTurn | None:
         response = self.table.query(
@@ -89,7 +110,11 @@ class ConversationTurnRepository:
         turn.completed_at = datetime.now(timezone.utc)
         if assistant_message_id:
             turn.assistant_message_id = assistant_message_id
-        self.table.put_item(Item=turn.to_dynamo_item())
+        self.table.meta.client.transact_write_items(TransactItems=[
+            {"Put": {"TableName": self.table.name, "Item": turn.to_dynamo_item()}},
+            {"Delete": {"TableName": self.table.name,
+                        "Key": work_queue.marker_key(TURN_QUEUE, turn.turn_id)}},
+        ])
         return turn
 
     def fail_stale_turns(self, *, now: datetime | None = None) -> int:
@@ -112,23 +137,19 @@ class ConversationTurnRepository:
         return failed_count
 
     def _find_running(self) -> list[ConversationTurn]:
-        scan_args: dict[str, Any] = {
-            "FilterExpression": (
-                Attr("entity_type").eq("ConversationTurn")
-                & Attr("status").eq(ConversationTurnStatus.RUNNING.value)
-            )
-        }
-        items: list[dict] = []
-
-        while True:
-            response = self.table.scan(**scan_args)
-            items.extend(response.get("Items", []))
-            last_evaluated_key = response.get("LastEvaluatedKey")
-            if not last_evaluated_key:
-                break
-            scan_args["ExclusiveStartKey"] = last_evaluated_key
-
-        return [ConversationTurn.from_dynamo_item(item) for item in items]
+        """Running turns, through their work-queue markers. A marker whose turn
+        is gone or finished is an orphan and is deleted here."""
+        markers = work_queue.list_markers(self.table, TURN_QUEUE)
+        targets = work_queue.get_targets(self.dynamodb, self.table.name, markers)
+        running: list[ConversationTurn] = []
+        for marker in markers:
+            item = targets.get((marker["target_pk"], marker["target_sk"]))
+            turn = ConversationTurn.from_dynamo_item(item) if item else None
+            if turn is None or turn.status != ConversationTurnStatus.RUNNING:
+                work_queue.delete_marker(self.table, TURN_QUEUE, marker["marker_id"])
+                continue
+            running.append(turn)
+        return running
 
     def _mark_failed_if_heartbeat_unchanged(
         self, turn: ConversationTurn, *, failed_at: datetime
@@ -158,6 +179,7 @@ class ConversationTurnRepository:
                 ExpressionAttributeNames={"#status": "status", "#error": "error"},
                 ExpressionAttributeValues=expression_values,
             )
+            work_queue.delete_marker(self.table, TURN_QUEUE, turn.turn_id)
             return True
         except ClientError as exc:
             if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":

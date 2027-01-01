@@ -224,11 +224,7 @@ async def test_scheduler_runtime_registers_active_schedules_on_start(dynamodb_ta
 
 @pytest.mark.asyncio
 async def test_scheduler_runtime_registers_global_crawl_job_reaper(dynamodb_table):
-    crawl_job_state_service = SimpleNamespace(fail_stale_jobs=lambda: 0)
-    runtime = SchedulerRuntime(
-        repository=SchedulerRepository(),
-        crawl_job_state_service=crawl_job_state_service,
-    )
+    runtime = SchedulerRuntime(repository=SchedulerRepository())
 
     await runtime.start()
     try:
@@ -239,7 +235,7 @@ async def test_scheduler_runtime_registers_global_crawl_job_reaper(dynamodb_tabl
 
 @pytest.mark.asyncio
 async def test_a_reaper_that_starts_late_still_runs(dynamodb_table):
-    """Reapers fall due together and block the loop in turn; APScheduler's default 1 s grace would skip the late ones."""
+    """Reapers fall due together and a busy loop starts some late; APScheduler's default 1 s grace would skip them."""
     runtime = SchedulerRuntime(repository=SchedulerRepository())
 
     await runtime.start()
@@ -253,11 +249,7 @@ async def test_a_reaper_that_starts_late_still_runs(dynamodb_table):
 
 @pytest.mark.asyncio
 async def test_scheduler_runtime_registers_global_dream_run_reaper(dynamodb_table):
-    dream_repository = SimpleNamespace(fail_stale_runs=lambda: 0)
-    runtime = SchedulerRuntime(
-        repository=SchedulerRepository(),
-        dream_repository=dream_repository,
-    )
+    runtime = SchedulerRuntime(repository=SchedulerRepository())
 
     await runtime.start()
     try:

@@ -132,8 +132,16 @@ class LeadEventDispatcher:
     def dispatch_due(self, now: datetime | None = None) -> int:
         """Handle the events that are due; how many this pass took."""
         now = now or datetime.now(timezone.utc)
+        return self.dispatch(self.due(now), now)
+
+    def due(self, now: datetime | None = None) -> list[LeadEvent]:
+        return self.events.due(now or datetime.now(timezone.utc), BATCH)
+
+    def dispatch(self, events: list[LeadEvent], now: datetime | None = None) -> int:
+        """Claim and handle these events. Must run on the event loop: starting a run schedules a task on it."""
+        now = now or datetime.now(timezone.utc)
         taken = 0
-        for event in self.events.due(now, BATCH):
+        for event in events:
             claimed = self.events.claim(event, now)
             if claimed is None:  # another worker has it
                 continue

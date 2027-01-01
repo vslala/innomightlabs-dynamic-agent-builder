@@ -1109,6 +1109,9 @@ source (`get_graph`, the four reaper scans, the A2A scans, `PendingEmail.list_al
 
 ### F1. Full-table scans (about 7 on timers, 2 on public traffic)
 
+> **Fixed (January 2027).** No code under `api/src` scans; `api/tests/test_no_table_scans.py` keeps it so. The table
+> below records what there was. By then the timed scans were 375M read units a month, $47 of a $47 DynamoDB bill.
+
 Every scan reads the whole table (chunks, messages and so on) to find a handful of rows, and its cost
 grows with the whole table, not with the result.
 
@@ -1421,6 +1424,15 @@ changes or deletes stored items and needs a migration or sweep script.
 1. Does the newest-10 rule cover schedule, crawl and dream history, or only automation runs (O12)?
 
 ## Rollout and compatibility
+
+**Done:** O2 and O7, January 2027. Where O7 shipped differently from the sketch above:
+
+- Crawl jobs, dream runs and in-flight documents carry sparse `gsi2` keys on the item, which is free on those three.
+  Turns, tool jobs and unsent documents use `Work#{type}#{id}` markers.
+- A2A discovery markers hold only the agent's keys, not its card fields; the listed agents are batch-read.
+- The reapers switched over without a scan fallback. Run `api/scripts/backfill_reaper_indexes.py --apply` once,
+  after the deploy.
+- The reapers also run in threads now, off the API's event loop.
 
 - **Phase 1** is a set of ordinary code changes, tested against moto, with no data migration.
 - **Phase 2** needs no Terraform change, because markers use the existing `gsi2`.

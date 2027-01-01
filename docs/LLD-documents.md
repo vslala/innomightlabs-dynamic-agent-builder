@@ -242,8 +242,9 @@ The follow-up functions live in their owning module (`knowledge/documents.py`) a
 `RESOLVERS`, so `documents` imports nobody.
 
 A reaper in `scheduler/runtime.py` (`DOCUMENT_REAPER_ID`) puts documents whose lease lapsed back to `pending` up to
-`document_max_attempts` (3), then `failed` with the last error, like `fail_stale_jobs` for crawls. It finds them by the
-same filtered scan the crawl reaper uses; documents in flight are few.
+`document_max_attempts` (3), then `failed` with the last error, like `fail_stale_jobs` for crawls. It finds them by
+querying gsi2 `DocumentInFlight`, keys only in-flight documents carry. The hourly sweep of unsent uploads reads
+work-queue markers (`src/common/work_queue.py`). Neither scans the table.
 
 `PARSER_VERSION` in `documents/reader.py` is bumped when parsers change meaningfully; a script re-submits `ready`
 documents with an older version (like the crawler's `READER_VERSION`).

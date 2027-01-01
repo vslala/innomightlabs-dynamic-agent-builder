@@ -376,7 +376,7 @@ def claim_orphaned_batch_items(self, *, now: datetime) -> list[ToolJob]:
 - A `running` item that is not idempotent becomes `interrupted` with `retry_safe: false`. The result tells the model to check the outside system before trying again. **We never rerun a side effect we cannot prove is safe.**
 - The reaper starts the claimed item with `ToolJobService.execute_skill_action_job`, exactly as a fresh job runs.
 
-`ToolJobRepository._find_unfinished` is a full table scan today. v1 reuses it, filtered to batch items, and leaves the reaper interval unchanged; a status index is a later optimisation (section 10).
+`ToolJobRepository._find_unfinished` reads unfinished jobs through their work-queue markers (`src/common/work_queue.py`). v1 reuses it, filtered to batch items, and leaves the reaper interval unchanged.
 
 #### Deadline and the dead turn
 
@@ -612,7 +612,7 @@ Manual check on a non-production agent: enable it by id, ask for five independen
 2. **Which actions to mark first.** Read-only searches and listings are the obvious start. Which writes are idempotent needs each provider's semantics (does it accept an idempotency key?).
 3. **The dead turn.** v1 leaves results of a batch that finished after its turn died unannounced. A small follow-up: on the next turn, add a system note listing recent batches whose turn ended abnormally, with their statuses. Is that wanted, and where in the prompt does it belong?
 4. **Detach and the audit view.** A detached item's result arrives after its audit row. Should a later `check_tool_job` result also produce an audit update?
-5. **Full-table scan in the reaper.** `ToolJobRepository._find_unfinished` scans the table. It is acceptable at today's volume. A status index would remove it if tool jobs grow.
+5. **Reaper cost.** Resolved: the reaper no longer scans. A new unfinished status must keep the job's marker, which `ToolJobRepository` writes for `queued` and `running` only.
 6. **Final tool name.** `parallel_actions` is the working name. Names matter to the model: confirm against how it describes itself in prompts before building.
 
 ## 11. Related documentation

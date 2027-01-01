@@ -230,7 +230,7 @@ class ConversationTurn(BaseModel):
 | --- | --- |
 | Is there an active turn for this conversation? | `Query(pk="CONVERSATION#{cid}", sk begins_with "TURN#", ScanIndexForward=False, Limit=1)` then check status. Constant cost on the hot send path; correct because at most one turn per conversation is active. |
 | Fetch a turn by id — tail and stop endpoints only have `turn_id` | `Query(IndexName="gsi2", gsi2_pk="ConversationTurn#{turn_id}", Limit=1)`, copying `ToolJobRepository.find_by_id`. |
-| List stale `running` turns for the reaper | Paginated `scan` with `Attr("entity_type").eq("ConversationTurn") & Attr("status").eq("running")`, copying `CrawlJobRepository.find_in_progress` (`src/knowledge/repository.py:209-226`). |
+| List stale `running` turns for the reaper | `Query(IndexName="gsi2", gsi2_pk="Work#ConversationTurn")` for the work-queue markers, then `BatchGetItem` the turns (`src/common/work_queue.py`). A marker is written in the same transaction as the turn and deleted when it settles. Never a scan. |
 
 Co-locating turn rows in the `CONVERSATION#` partition is safe because **every** message query filters `begins_with("MESSAGE#")` (`src/messages/repositories/dynamodb.py:46,63,76,113,149`), so turn rows are invisible to message reads. `delete_by_conversation` (line 156) will not remove turn rows; the 7-day TTL handles that, exactly as it does for `ToolJob`.
 
@@ -451,7 +451,7 @@ The heartbeat is a **plain ticker, not event-driven**, and **there is no wall-cl
 
 > A turn is stale iff `status == running` **and** `(last_heartbeat_at or started_at or created_at) < now - chat_turn_stale_timeout_seconds`.
 
-`fail_stale_turns` scans running turns, skips fresh ones, and fails each with a conditional update guarded on `status = :running AND last_heartbeat_at = :observed` — the `mark_failed_if_heartbeat_unchanged` pattern (`src/knowledge/repository.py:228-249`) — so a heartbeat that lands between scan and write always wins the race.
+`fail_stale_turns` reads running turns through their markers, skips fresh ones, and fails each with a conditional update guarded on `status = :running AND last_heartbeat_at = :observed` — the `mark_failed_if_heartbeat_unchanged` pattern (`src/knowledge/repository.py:228-249`) — so a heartbeat that lands between read and write always wins the race.
 
 Stored error text: `"This response stopped before it finished because the server restarted. Please send the message again."`
 
@@ -574,7 +574,7 @@ Only the LLM boundary is faked: monkeypatch `src.agents.turns.run.get_agent_arch
 - `heartbeat` persists `last_heartbeat_at`.
 - **The reaper fails an abandoned turn**: a `running` turn with an old `last_heartbeat_at` → `fail_stale_turns()` returns 1, status `failed`, error set, **and no assistant `Message` written**.
 - A fresh turn and a terminal turn are untouched.
-- The conditional write loses to a concurrent heartbeat (heartbeat first, then attempt the fail with the stale observed value → no transition), covering the scan/write race.
+- The conditional write loses to a concurrent heartbeat (heartbeat first, then attempt the fail with the stale observed value → no transition), covering the read/write race.
 - `is_stale` falls back through `last_heartbeat_at → started_at → created_at`.
 
 ### `tests/test_agents_router.py` — additions

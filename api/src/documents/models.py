@@ -104,6 +104,12 @@ class DocumentStatus(str, Enum):
 #: A worker may take a document in these states; the reaper looks at them too.
 IN_FLIGHT = (DocumentStatus.PENDING, DocumentStatus.PARSING, DocumentStatus.INDEXING)
 
+#: Only in-flight documents are in this gsi2 partition, so the reaper queries it
+#: instead of scanning the whole table every five minutes. Unsent documents use a
+#: work-queue marker instead (`src/common/work_queue.py`): a document can be in
+#: flight and unsent at once, and it has only one `gsi2_pk`.
+DOCUMENT_IN_FLIGHT_INDEX_PK = "DocumentInFlight"
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -176,6 +182,9 @@ class Document(BaseModel):
     def to_dynamo_item(self) -> dict[str, Any]:
         item = self.model_dump(mode="json")
         item.update(pk=self.pk, sk=self.sk, entity_type="Document")
+        if self.status in IN_FLIGHT:
+            item["gsi2_pk"] = DOCUMENT_IN_FLIGHT_INDEX_PK
+            item["gsi2_sk"] = self.sk
         return item
 
     @classmethod

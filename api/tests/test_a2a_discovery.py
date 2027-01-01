@@ -221,3 +221,38 @@ def test_blocking_a2a_handlers_run_off_the_event_loop():
 
     for handler in (list_a2a_agents, get_agent_card, list_a2a_tasks, get_a2a_task):
         assert not inspect.iscoroutinefunction(handler), handler.__name__
+
+
+def test_the_registry_pages_follows_changes_and_never_scans(dynamodb_table):
+    from src.agents.models import Agent
+    from src.agents.repository import AgentRepository
+    from tests.mock_data import TEST_USER_EMAIL
+
+    repository = AgentRepository()
+    first, second, third = [
+        repository.save(
+            Agent(
+                agent_name=name,
+                agent_architecture=AGENT_CREATE_REQUEST["agent_architecture"],
+                agent_provider=AGENT_CREATE_REQUEST["agent_provider"],
+                agent_persona="persona",
+                **agent_fields(TEST_USER_EMAIL),
+                is_agent2agent_enabled=True,
+            )
+        )
+        for name in ("First", "Second", "Third")
+    ]
+
+    page = repository.list_agent2agent_enabled(limit=2)
+    assert [agent.agent_name for agent in page.items] == ["First", "Second"]
+    rest = repository.list_agent2agent_enabled(limit=2, cursor=page.cursor)
+    assert [agent.agent_name for agent in rest.items] == ["Third"]
+
+    first.is_agent2agent_enabled = False
+    repository.save(first)
+    repository.delete(second.account_id, second.agent_id)
+    # Removed by some other path, which leaves its marker behind
+    dynamodb_table.delete_item(Key={"pk": third.pk, "sk": third.sk})
+
+    assert repository.list_agent2agent_enabled().items == []
+    assert "Item" not in dynamodb_table.get_item(Key={"pk": f"Work#A2AAgent#{third.agent_id}", "sk": "Work"})

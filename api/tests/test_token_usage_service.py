@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from src.agents.repository import AgentRepository
 from src.token_usage.models import TokenUsagePeriod
@@ -22,7 +22,7 @@ def test_get_usage_returns_range_and_respects_boundaries(dynamodb_table):
     response = service.get_usage(
         agent=AgentRepository().get("agent-2"),
         period=TokenUsagePeriod.DAY,
-        from_at=datetime.now(timezone.utc).replace(day=1),
+        from_at=datetime.now(timezone.utc) - timedelta(days=1),
         to_at=datetime.now(timezone.utc),
     )
 
