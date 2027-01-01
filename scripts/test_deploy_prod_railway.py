@@ -27,6 +27,14 @@ state_path = Path(os.environ["MOCK_RAILWAY_STATE"])
 state = json.loads(state_path.read_text())
 service = args[args.index("--service") + 1] if "--service" in args else None
 if args[:2] == ["service", "list"]:
+    # The first MOCK_SERVICE_LOOKUPS_THAT_WORK lookups succeed, the rest fail.
+    if os.environ.get("MOCK_SERVICE_LOOKUPS_THAT_WORK") is not None:
+        seen = state.get("lookups", 0)
+        state["lookups"] = seen + 1
+        state_path.write_text(json.dumps(state))
+        if seen >= int(os.environ["MOCK_SERVICE_LOOKUPS_THAT_WORK"]):
+            print("mock service lookup failed", file=sys.stderr)
+            sys.exit(1)
     print(json.dumps([{"name": name} for name in state["variables"]]))
 elif args[:2] == ["variable", "list"]:
     if os.environ.get("MOCK_VARIABLE_ERROR"):
@@ -217,6 +225,15 @@ class DeployProductionTests(unittest.TestCase):
         self.successful_deploy()
         self.successful_deploy(FORCE_DEPLOY="true")
         self.assertEqual(self.state()["uploads"], SERVICES * 2)
+
+    def test_failed_service_lookup_never_creates_a_service(self) -> None:
+        for lookups in ["0", "1"]:
+            with self.subTest(lookups_that_work=lookups):
+                result = self.deploy(MOCK_SERVICE_LOOKUPS_THAT_WORK=lookups)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("couldn't list the services", result.stderr)
+                self.assertNotIn("Creating it", result.stdout)
+                self.assertEqual(self.state()["uploads"], [])
 
     def test_lookup_failure_aborts_without_rotating_or_deploying(self) -> None:
         state = self.state()

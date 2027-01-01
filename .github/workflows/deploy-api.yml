@@ -53,9 +53,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Before the AWS credentials exist, so the package's install script can't see them.
+      # The release binary, checked against its published checksum. The npm package fetches it from an install script,
+      # which npm no longer runs by default. To upgrade, change the version and the checksum together.
       - name: Install the Railway CLI
-        run: npm install -g @railway/cli@4.61.1
+        env:
+          VERSION: 4.61.1
+          SHA256: 589798906abb41a6d57e4cb903628ae0cccc52832743cc283e0248ec00ede647
+        run: |
+          asset="railway-v$VERSION-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$asset" "https://github.com/railwayapp/cli/releases/download/v$VERSION/$asset"
+          echo "$SHA256  $RUNNER_TEMP/$asset" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/bin"
+          "$RUNNER_TEMP/bin/railway" --version
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - uses: aws-actions/configure-aws-credentials@v6
         with:

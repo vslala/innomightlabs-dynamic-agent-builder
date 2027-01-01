@@ -24,12 +24,16 @@ command -v railway >/dev/null 2>&1 || {
   exit 1
 }
 
+# A lookup that fails ends the deploy: read as "missing", it would have the script create a service that exists.
 railway_service_exists() {
   local service_name="$1" services
   services="$(railway service list \
     --project "$RAILWAY_PROJECT_ID" \
     --environment "$RAILWAY_ENVIRONMENT" \
-    --json)" || return 1
+    --json)" || {
+    echo "Error: couldn't list the services of Railway project '$RAILWAY_PROJECT_ID'." >&2
+    exit 1
+  }
   grep -q "\"name\"[[:space:]]*:[[:space:]]*\"$service_name\"" <<<"$services"
 }
 
