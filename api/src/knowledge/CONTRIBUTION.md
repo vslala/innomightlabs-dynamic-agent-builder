@@ -28,6 +28,9 @@ src/knowledge/
 - Keys (documented at the top of `models.py` and `repository.py`):
   - KB: `pk=Account#{account_id}`, `sk=KnowledgeBase#{kb_id}`. Always read through `find_in_account`.
   - CrawlJob / ContentChunk / uploads: `pk=KnowledgeBase#{kb_id}`, `sk=CrawlJob#{id}` / `Chunk#{id}` / `Upload#...`.
+    An in-progress crawl job also carries `gsi2_pk=CrawlJobInProgress`, `gsi2_sk=CrawlJob#{id}`: the stale-job
+    reaper queries that partition, never scans. Partial updates that end a job (`cancel_if_active`,
+    `mark_failed_if_heartbeat_unchanged`) must `REMOVE gsi2_pk, gsi2_sk`; the heartbeat re-sets them.
     Job ids are random, so the newest job is found by reading the partition's jobs and sorting (`find_all_by_kb`).
   - KnowledgePage (a page as it is now: its chunk ids, state (live, failing, gone, duplicate), validators): `pk=KnowledgeBase#{kb_id}`,
     `sk=KnowledgePage#{url_hash}`, saved conditionally on its `version`. `sk=KnowledgePagesAdopted` marks a KB whose

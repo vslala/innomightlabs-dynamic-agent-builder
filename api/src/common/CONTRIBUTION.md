@@ -9,6 +9,8 @@ common/
   __init__.py     Re-exports Paginated, PaginationParams, as_aware_utc and the constants
   constants.py    CAPACITY_WARNING_THRESHOLD, COMPACTION_TARGET, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_TOOL_ITERATIONS
   pagination.py   PaginationParams, Paginated[T], encode_cursor / decode_cursor, InvalidCursor
+  work_queue.py   Work-queue markers: a small item that exists only while work is unfinished, so a
+                  reaper queries gsi2 for it instead of scanning the table (see its docstring)
   sse.py          sse_response(events): StreamingResponse with SSE headers
   time.py         as_aware_utc(): naive datetime is UTC; aware is converted to UTC
   outbound.py     async_client() / sync_client(): httpx clients that refuse non-public destinations

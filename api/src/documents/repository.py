@@ -6,8 +6,9 @@
     - Save progress: UpdateItem of the worker's fields, if still in flight (a delete in between wins)
     - Renew the lease while working: UpdateItem lease_expires_at, if still in flight
     - Mark sent with a message: UpdateItem attached_at, if it was waiting to be sent
-    - In flight, for the reaper: Scan entity_type=Document, status in flight (few at any time, like crawl jobs)
-    - Waiting to be sent, for the unsent sweep: Scan entity_type=Document, owner_kind, attached_at = 0
+    - In flight, for the reaper: Query gsi2 gsi2_pk=DocumentInFlight (only in-flight documents carry it)
+    - Waiting to be sent, for the unsent sweep: work-queue markers `Work#DocumentUnsent#{kind}`
+      (a document can be in flight and unsent at once, so unsent cannot also be its gsi2 partition)
 """
 
 import logging
@@ -17,13 +18,19 @@ from typing import Any, Optional
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
+from src.common import work_queue
 from src.config import settings
 from src.db import get_dynamodb_resource
-from src.documents.models import IN_FLIGHT, Document, DocumentOwner, DocumentStatus, OwnerKind
+from src.documents.models import DOCUMENT_IN_FLIGHT_INDEX_PK, IN_FLIGHT, Document, DocumentOwner, DocumentStatus, OwnerKind
 
 log = logging.getLogger(__name__)
 
 IN_FLIGHT_VALUES = [status.value for status in IN_FLIGHT]
+
+
+def unsent_queue(kind: OwnerKind) -> str:
+    """The work queue a kind's unsent documents are in, for the unsent sweep."""
+    return f"DocumentUnsent#{kind.value}"
 #: Fields a worker never writes: the owner sets them while the worker reads the file, and a worker's save from its
 #: copy at claim time would otherwise undo them (a document sent with a message while it was still being read).
 NOT_THE_WORKERS = {"pk", "sk", "attached_at"}
@@ -35,20 +42,39 @@ def _conditional_failed(exc: ClientError) -> bool:
 
 class DocumentRepository:
     def __init__(self) -> None:
-        self.table = get_dynamodb_resource().Table(settings.dynamodb_table)
+        self.dynamodb = get_dynamodb_resource()
+        self.table = self.dynamodb.Table(settings.dynamodb_table)
 
     def save(self, document: Document) -> Document:
         self.table.put_item(Item=document.to_dynamo_item())
+        self._sync_unsent_marker(document)
         return document
+
+    def _sync_unsent_marker(self, document: Document) -> None:
+        """The unsent marker exists exactly while the document waits to be sent."""
+        queue = unsent_queue(document.owner_kind)
+        # Even while deleting: if the delete half-fails, the unsent sweep is
+        # what retries it, and it finds the document through this marker.
+        if document.unsent:
+            work_queue.put_marker(
+                self.table, queue, document.document_id,
+                target_pk=document.pk, target_sk=document.sk,
+                queued_at=document.created_at.isoformat(),
+            )
+        else:
+            work_queue.delete_marker(self.table, queue, document.document_id)
 
     def save_in_flight(self, document: Document) -> Optional[Document]:
         """Save a worker's progress, unless the document stopped being in flight (it is being deleted)."""
         fields = [(key, value) for key, value in document.to_dynamo_item().items() if key not in NOT_THE_WORKERS]
+        # A worker finishing the document takes it out of the reaper's index in the
+        # same update; a save that stays in flight carries the index keys in `fields`.
+        remove = "" if any(key == "gsi2_pk" for key, _ in fields) else " REMOVE gsi2_pk, gsi2_sk"
         # `#w`/`:w`: boto3 names the condition's own placeholders `#n0`, `:v0`...
         try:
             self.table.update_item(
                 Key={"pk": document.pk, "sk": document.sk},
-                UpdateExpression="SET " + ", ".join(f"#w{n} = :w{n}" for n in range(len(fields))),
+                UpdateExpression="SET " + ", ".join(f"#w{n} = :w{n}" for n in range(len(fields))) + remove,
                 ConditionExpression=Attr("status").is_in(IN_FLIGHT_VALUES),
                 ExpressionAttributeNames={f"#w{n}": key for n, (key, _) in enumerate(fields)},
                 ExpressionAttributeValues={f":w{n}": value for n, (_, value) in enumerate(fields)},
@@ -87,7 +113,10 @@ class DocumentRepository:
         try:
             response = self.table.update_item(
                 Key={"pk": owner.pk, "sk": f"Document#{document_id}"},
-                UpdateExpression="SET #status = :parsing, lease_expires_at = :lease, attempts = attempts + :one, updated_at = :at",
+                UpdateExpression=(
+                    "SET #status = :parsing, lease_expires_at = :lease, attempts = attempts + :one, "
+                    "updated_at = :at, gsi2_pk = :index_pk, gsi2_sk = :index_sk"
+                ),
                 ConditionExpression=Attr("status").is_in(IN_FLIGHT_VALUES) & Attr("lease_expires_at").lte(now),
                 ExpressionAttributeNames={"#status": "status"},
                 ExpressionAttributeValues={
@@ -95,6 +124,9 @@ class DocumentRepository:
                     ":lease": now + lease_seconds,
                     ":one": 1,
                     ":at": datetime.now(timezone.utc).isoformat(),
+                    # Also indexes a document written before the reaper index existed.
+                    ":index_pk": DOCUMENT_IN_FLIGHT_INDEX_PK,
+                    ":index_sk": f"Document#{document_id}",
                 },
                 ReturnValues="ALL_NEW",
             )
@@ -109,9 +141,13 @@ class DocumentRepository:
         try:
             self.table.update_item(
                 Key={"pk": document.pk, "sk": document.sk},
-                UpdateExpression="SET lease_expires_at = :lease",
+                UpdateExpression="SET lease_expires_at = :lease, gsi2_pk = :index_pk, gsi2_sk = :index_sk",
                 ConditionExpression=Attr("status").is_in(IN_FLIGHT_VALUES),
-                ExpressionAttributeValues={":lease": now + lease_seconds},
+                ExpressionAttributeValues={
+                    ":lease": now + lease_seconds,
+                    ":index_pk": DOCUMENT_IN_FLIGHT_INDEX_PK,
+                    ":index_sk": document.sk,
+                },
             )
         except ClientError as exc:
             if _conditional_failed(exc):
@@ -131,22 +167,41 @@ class DocumentRepository:
         except ClientError as exc:
             if not _conditional_failed(exc):
                 raise
+        # Sent (or already sent): no longer waiting, so no unsent marker.
+        work_queue.delete_marker(self.table, unsent_queue(document.owner_kind), document.document_id)
 
     def delete(self, document: Document) -> None:
         self.table.delete_item(Key={"pk": document.pk, "sk": document.sk})
+        work_queue.delete_marker(self.table, unsent_queue(document.owner_kind), document.document_id)
 
     def in_flight(self) -> list[Document]:
-        return self._scan(Attr("status").is_in(IN_FLIGHT_VALUES))
-
-    def unsent(self, kind: OwnerKind) -> list[Document]:
-        return self._scan(Attr("owner_kind").eq(kind.value) & Attr("attached_at").eq(0))
-
-    def _scan(self, condition: Any) -> list[Document]:
-        scan: dict[str, Any] = {"FilterExpression": Attr("entity_type").eq("Document") & condition}
+        """Documents a worker may take, for the reaper: only in-flight documents
+        carry the index keys, so this never scans the table."""
+        query: dict[str, Any] = {
+            "IndexName": "gsi2",
+            "KeyConditionExpression": Key("gsi2_pk").eq(DOCUMENT_IN_FLIGHT_INDEX_PK),
+        }
         documents: list[Document] = []
         while True:
-            response = self.table.scan(**scan)
+            response = self.table.query(**query)
             documents.extend(Document.from_dynamo_item(item) for item in response.get("Items", []))
             if "LastEvaluatedKey" not in response:
                 return documents
-            scan["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+            query["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+
+    def unsent(self, kind: OwnerKind) -> list[Document]:
+        """Documents waiting to be sent with a message, through their work-queue
+        markers. A marker whose document is gone or already sent is an orphan
+        and is deleted here."""
+        queue = unsent_queue(kind)
+        markers = work_queue.list_markers(self.table, queue)
+        targets = work_queue.get_targets(self.dynamodb, self.table.name, markers)
+        documents: list[Document] = []
+        for marker in markers:
+            item = targets.get((marker["target_pk"], marker["target_sk"]))
+            document = Document.from_dynamo_item(item) if item else None
+            if document is None or document.owner_kind != kind or not document.unsent:
+                work_queue.delete_marker(self.table, queue, marker["marker_id"])
+                continue
+            documents.append(document)
+        return documents

@@ -513,6 +513,11 @@ class KnowledgeBase(BaseModel):
         )
 
 
+#: Only in-progress crawl jobs are in this gsi2 partition, so the stale-job reaper
+#: queries it instead of scanning the whole table every five minutes.
+CRAWL_JOB_IN_PROGRESS_INDEX_PK = "CrawlJobInProgress"
+
+
 class CrawlJob(BaseModel):
     """Crawl job entity for tracking web crawling progress."""
 
@@ -539,7 +544,7 @@ class CrawlJob(BaseModel):
         return f"CrawlJob#{self.job_id}"
 
     def to_dynamo_item(self) -> dict[str, Any]:
-        return dynamo_item({
+        item = dynamo_item({
             "pk": self.pk,
             "sk": self.sk,
             "job_id": self.job_id,
@@ -564,6 +569,10 @@ class CrawlJob(BaseModel):
             "created_at": self.created_at.isoformat(),
             "entity_type": "CrawlJob",
         })
+        if self.status == CrawlJobStatus.IN_PROGRESS:
+            item["gsi2_pk"] = CRAWL_JOB_IN_PROGRESS_INDEX_PK
+            item["gsi2_sk"] = self.sk
+        return item
 
     @classmethod
     def from_dynamo_item(cls, item: dict[str, Any]) -> "CrawlJob":
