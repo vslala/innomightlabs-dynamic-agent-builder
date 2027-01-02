@@ -56,6 +56,11 @@ describe("public pages", () => {
     }
   });
 
+  it("indexes the discovery session with its own canonical URL", () => {
+    expect(headFor("/book-demo")).toMatchObject({ title: "Free AI Discovery Session | InnoMight Labs", canonical: `${SITE_ORIGIN}/book-demo` });
+    expect(buildSitemap(indexablePaths())).toContain(`<loc>${SITE_ORIGIN}/book-demo</loc>`);
+  });
+
   it("publishes the WordPress AI Search reviewer URL as an indexed static page", () => {
     const path = "/downloads/plugins/wordpress-ai-search";
     expect(indexablePages()).toContainEqual(expect.objectContaining({

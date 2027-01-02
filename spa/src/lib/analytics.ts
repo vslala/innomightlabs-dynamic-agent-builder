@@ -18,3 +18,8 @@ export function trackSubscribeConversion(sessionId: string): void {
   sessionStorage.setItem(key, "1");
   window.gtag?.("event", "conversion", { send_to: "AW-880600478/SYbjCNTo-4odEJ7L86MD", transaction_id: sessionId });
 }
+
+/** A lead was recorded successfully, not merely a CTA click or a confirmed calendar booking. No contact details are sent. */
+export function trackDiscoveryRequest(): void {
+  window.gtag?.("event", "generate_lead", { lead_type: "ai_discovery_session" });
+}
