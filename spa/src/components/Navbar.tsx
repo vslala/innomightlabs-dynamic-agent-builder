@@ -45,6 +45,7 @@ export function Navbar() {
         <img className={styles.logoMark} src={logo} alt="" />
         <span className={styles.logoText}>InnomightLabs</span>
       </Link>
+      <Link to="/book-demo" className={`${styles.ctaLink} ${styles.mobileCta}`} onClick={close}>Book a free session</Link>
       <button ref={menuButton} type="button" className={styles.menuButton} aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={mobileOpen} aria-controls="public-navigation" onClick={() => { setMobileOpen(open => !open); setFeaturesOpen(false); }}>
         {mobileOpen ? <X size={22} /> : <Menu size={22} />}
       </button>
@@ -61,8 +62,8 @@ export function Navbar() {
         {platform().commerce.canSellSubscriptions && <NavLink to="/pricing" className={navClass} onClick={close}>Pricing</NavLink>}
         <NavLink to="/downloads" className={navClass} onClick={close}>Downloads</NavLink>
         <NavLink to="/docs/quick-start" className={navClass} onClick={close}>Docs</NavLink>
-        <NavLink to="/contact" className={navClass} onClick={close}>Contact</NavLink>
-        <Link to={isAuthenticated ? '/dashboard' : '/login'} className={styles.ctaLink} data-session-unknown={isAuthenticated === undefined || undefined} onClick={close}>{isAuthenticated ? 'Dashboard' : 'Try it free'}</Link>
+        <Link to={isAuthenticated ? '/dashboard' : '/login'} className={`${styles.link} ${styles.sessionLink}`} data-session-unknown={isAuthenticated === undefined || undefined} onClick={close}>{isAuthenticated ? 'Dashboard' : 'Sign in'}</Link>
+        <Link to="/book-demo" className={`${styles.ctaLink} ${styles.desktopCta}`} onClick={close}>Book a free session</Link>
       </div>
     </div>
   </nav>;

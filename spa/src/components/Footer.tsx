@@ -15,6 +15,8 @@ export function Footer() {
       <Link to="/">Home</Link>
       {FEATURES.map(feature => <Link key={feature.path} to={feature.path}>{feature.title}</Link>)}
       {platform().commerce.canSellSubscriptions && <Link to="/pricing">Pricing</Link>}
+      <Link to="/book-demo">Book a free session</Link>
+      <Link to="/contact">Contact</Link>
       <Link to="/docs/quick-start">Docs</Link>
       <Link to="/whats-new">What's New</Link>
       <Link to="/legal/privacy">Privacy Policy</Link>

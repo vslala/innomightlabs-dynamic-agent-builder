@@ -35,6 +35,7 @@ const FAQ = lazyRoute(PUBLIC_PAGE_MODULES['/docs/faq'].load, 'FAQ');
 const Terms = lazyRoute(PUBLIC_PAGE_MODULES['/legal/terms'].load, 'Terms');
 const PricingPolicy = lazyRoute(PUBLIC_PAGE_MODULES['/legal/pricing'].load, 'PricingPolicy');
 const Privacy = lazyRoute(PUBLIC_PAGE_MODULES['/legal/privacy'].load, 'Privacy');
+const BookDemo = lazyRoute(PUBLIC_PAGE_MODULES['/book-demo'].load, 'BookDemo');
 const Contact = lazyRoute(PUBLIC_PAGE_MODULES['/contact'].load, 'Contact');
 const DownloadsPage = lazyRoute(PUBLIC_PAGE_MODULES['/downloads'].load, 'DownloadsPage');
 const PluginDetailsPage = lazyRoute(PUBLIC_PAGE_MODULES['/downloads/plugins/wordpress-ai-search'].load, 'PluginDetailsPage');
@@ -121,6 +122,7 @@ const publicPageElements: Record<PublicPath, ReactElement> = {
   '/features/leads': <LeadsPage />,
   '/features/automations': <AutomationsPage />,
   '/pricing': <Pricing />,
+  '/book-demo': <BookDemo />,
   '/contact': <Contact />,
   '/downloads': <DownloadsPage />,
   '/downloads/plugins/wordpress-ai-search': <PluginDetailsPage />,

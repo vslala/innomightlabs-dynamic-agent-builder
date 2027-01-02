@@ -25,7 +25,7 @@
 .dropdown .link { padding: 10px 12px; }
 .ctaLink { display: inline-flex; justify-content: center; align-items: center; min-width: 112px; min-height: 44px; padding: 0 16px; border-radius: 10px; background: var(--button-primary-bg); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; }
 /* A prerendered page offers sign-up until the app knows the session: not to someone who has a token. */
-:global(html[data-has-token]) .ctaLink[data-session-unknown] { visibility: hidden; }
+:global(html[data-has-token]) .sessionLink[data-session-unknown] { visibility: hidden; }
 .ctaLink:hover { background: var(--button-primary-bg-hover, #0055cc); }
 .navbar :is(a, button):focus-visible { outline: 2px solid var(--gradient-start); outline-offset: 3px; }
 @media (min-width: 900px) {
@@ -37,3 +37,9 @@
   .ctaLink { min-height: 36px; margin-left: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .features svg { transition: none; } }
+
+.desktopCta { display: none; }
+.mobileCta { min-width: 0; margin-left: auto; padding-inline: 10px; font-size: 12px; }
+@media (max-width: 899px) { .container { gap: 8px; padding-inline: 12px; } .logoText { font-size: 14px; } }
+@media (max-width: 379px) { .logoText { display: none; } }
+@media (min-width: 900px) { .mobileCta { display: none; } .desktopCta { display: inline-flex; } }

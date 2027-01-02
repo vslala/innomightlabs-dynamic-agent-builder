@@ -94,3 +94,15 @@
 @media (prefers-reduced-motion: reduce) {
   .stop, .layer, .field, .done-list li, .ver, .more, .sw, .sw::after { transition: none; }
 }
+
+.sessionNote { color: var(--text-muted); font-size: 14px; margin: 16px 0 4px; }
+.solutions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.solution { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 20px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-card); color: var(--text-primary); }
+.solution:hover { border-color: var(--gradient-start); }
+.solution:focus-visible { outline: 2px solid var(--gradient-start); outline-offset: 4px; }
+.solution > svg { color: var(--gradient-start); width: 24px; height: 24px; }
+.solution h3 { font-size: 18px; font-weight: 600; margin: 0; }
+.solution p { color: var(--text-secondary); font-size: 14px; margin: 0; }
+.solution span { display: flex; align-items: center; gap: 4px; margin-top: auto; padding-top: 8px; color: var(--link-color); font-size: 13px; font-weight: 600; }
+@media (max-width: 479px) { .solutions { grid-template-columns: 1fr; } }
+@media (min-width: 900px) { .solutions { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

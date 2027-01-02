@@ -32,7 +32,7 @@ export interface PublicPage {
 export const SITE_ORIGIN = "https://innomightlabs.com";
 
 export const PUBLIC_PAGES = [
-  { path: "/", indexed: true, title: "Home", section: "Product", description: "Build AI agents with InnomightLabs. Tell Ila what you need: she plans and builds agents, knowledge bases and chat widgets as a kit you can change or roll back." },
+  { path: "/", indexed: true, title: "Home", section: "Product", description: "Automate customer enquiries, lead capture and business workflows with Innomight Labs. Book a free, personalised 60-minute AI discovery session." },
   ...FEATURES.map(feature => ({
     path: feature.path,
     indexed: true,
@@ -40,6 +40,7 @@ export const PUBLIC_PAGES = [
     section: 'Product' as const,
     description: feature.seoDescription,
   })),
+  { path: "/book-demo", indexed: true, title: "Free AI Discovery Session", section: "Product", description: "Request a free 60-minute AI discovery session with Innomight Labs. Explore business automation opportunities and see a tailored demonstration." },
   { path: "/pricing", indexed: true, title: "Pricing", section: "Product", description: "InnomightLabs pricing: start free with the whole AI agent platform, then scale with paid plans for agents, knowledge bases, automations and chat widgets." },
   { path: "/downloads", indexed: true, title: "Downloads", section: "Product", description: "Download InnomightLabs apps and plugins, including the Innomight AI Search plugin for WordPress." },
   { path: "/downloads/plugins/wordpress-ai-search", indexed: true, title: "Innomight AI Search for WordPress", section: "Product", description: "Innomight AI Search for WordPress: add AI-powered search and answers grounded in your own site content to your WordPress website." },
@@ -106,7 +107,7 @@ export interface PageMeta {
 }
 
 const BRAND = "InnoMight Labs";
-const HOME_TITLE = "InnoMight Labs - Tell Ila what you need. She builds it, you ship it.";
+const HOME_TITLE = "InnoMight Labs | AI Automation for Businesses";
 
 /** Search/social metadata for an indexed public page. */
 export function pageMeta(page: PublicPage, origin: string = SITE_ORIGIN): PageMeta {

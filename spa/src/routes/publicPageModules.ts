@@ -16,6 +16,7 @@ export const PUBLIC_PAGE_MODULES = {
   "/features/leads": { file: "src/pages/features/LeadsPage.tsx", load: () => import("../pages/features/LeadsPage") },
   "/features/automations": { file: "src/pages/features/AutomationsPage.tsx", load: () => import("../pages/features/AutomationsPage") },
   "/pricing": { file: "src/pages/Pricing.tsx", load: () => import("../pages/Pricing") },
+  "/book-demo": { file: "src/pages/BookDemo.tsx", load: () => import("../pages/BookDemo") },
   "/contact": { file: "src/pages/Contact.tsx", load: () => import("../pages/Contact") },
   "/downloads": { file: "src/pages/DownloadsPage.tsx", load: () => import("../pages/DownloadsPage") },
   "/downloads/plugins/wordpress-ai-search": { file: "src/pages/PluginDetailsPage.tsx", load: () => import("../pages/PluginDetailsPage") },
